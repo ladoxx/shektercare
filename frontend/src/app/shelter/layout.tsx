@@ -1,0 +1,176 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/auth';
+import { UserRole } from '@/types';
+import { cn } from '@/lib/utils';
+import {
+  LayoutDashboard, Building2, PawPrint, Users, BarChart3,
+  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon,
+} from 'lucide-react';
+import LoadingSpinner from '@/components/ui/LoadingSpinner';
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: any;
+  adminOnly?: boolean;
+}
+
+const navItems: NavItem[] = [
+  { href: '/shelter/dashboard', label: '대시보드', icon: LayoutDashboard },
+  { href: '/shelter/shelters', label: '보호소 관리', icon: Building2 },
+  { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint },
+  { href: '/shelter/users', label: '사용자 관리', icon: Users, adminOnly: true },
+  { href: '/shelter/reports', label: '보고서', icon: BarChart3 },
+];
+
+export default function ShelterLayout({ children }: { children: React.ReactNode }) {
+  const { user, isLoading, isAuthenticated, logout } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <LoadingSpinner size="lg" text="로딩 중..." />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) return null;
+
+  const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+
+  const handleLogout = () => {
+    logout();
+    router.push('/login');
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex">
+      {/* Sidebar Overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-20 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside className={cn(
+        'fixed top-0 left-0 h-full w-64 bg-gray-900 text-white z-30 transition-transform duration-300',
+        'lg:translate-x-0 lg:static lg:h-screen lg:flex lg:flex-col',
+        sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+      )}>
+        {/* Logo */}
+        <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-700/50">
+          <div className="w-9 h-9 bg-korean-500 rounded-xl flex items-center justify-center">
+            <PawPrintIcon className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <p className="font-bold text-sm">보호소 관리</p>
+            <p className="text-xs text-gray-400">Animal Org</p>
+          </div>
+          <button onClick={() => setSidebarOpen(false)} className="ml-auto lg:hidden text-gray-400 hover:text-white">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {navItems.map(item => {
+            if (item.adminOnly && !isAdmin) return null;
+            const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setSidebarOpen(false)}
+                className={cn(
+                  'flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-sm font-medium',
+                  isActive
+                    ? 'bg-korean-600 text-white'
+                    : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                )}
+              >
+                <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
+                {item.label}
+                {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto" />}
+              </Link>
+            );
+          })}
+
+          {isAdmin && (
+            <Link
+              href="/admin"
+              onClick={() => setSidebarOpen(false)}
+              className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-800"
+            >
+              <Globe className="w-4.5 h-4.5 flex-shrink-0" />
+              사이트 관리
+            </Link>
+          )}
+        </nav>
+
+        {/* User */}
+        <div className="px-4 py-4 border-t border-gray-700/50">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-9 h-9 bg-korean-600 rounded-full flex items-center justify-center text-sm font-bold">
+              {user?.name?.[0] || '?'}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-white truncate">{user?.name}</p>
+              <p className="text-xs text-gray-400 truncate">{user?.email}</p>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 rounded-xl transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            로그아웃
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* TopBar */}
+        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="lg:hidden p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="flex-1">
+            <h2 className="text-sm font-semibold text-gray-700 hidden lg:block">
+              {navItems.find(n => pathname === n.href || pathname.startsWith(n.href + '/'))?.label || '보호소 관리'}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <div className="w-8 h-8 bg-korean-100 rounded-full flex items-center justify-center text-korean-700 font-bold text-xs">
+              {user?.name?.[0] || '?'}
+            </div>
+            <span className="hidden sm:block text-gray-700 font-medium">{user?.name}</span>
+          </div>
+        </header>
+
+        {/* Page Content */}
+        <main className="flex-1 overflow-auto p-4 md:p-6">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

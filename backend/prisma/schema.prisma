@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  phone     String?
+  role      String   @default("READ_ONLY")
+  shelterId String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shelter         Shelter?       @relation("ShelterManager", fields: [shelterId], references: [id])
+  managedShelters Shelter[]      @relation("ShelterManagedBy")
+  dogStatusLogs   DogStatusLog[]
+}
+
+model Shelter {
+  id          String   @id @default(uuid())
+  name        String
+  address     String?
+  description String?
+  managerId   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  manager  User?            @relation("ShelterManagedBy", fields: [managerId], references: [id])
+  staff    User[]           @relation("ShelterManager")
+  sections ShelterSection[]
+  dogs     Dog[]
+}
+
+model ShelterSection {
+  id          String   @id @default(uuid())
+  shelterId   String
+  name        String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shelter Shelter @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  cages   Cage[]
+  dogs    Dog[]
+}
+
+model Cage {
+  id          String   @id @default(uuid())
+  sectionId   String
+  number      Int
+  status      String   @default("EMPTY")
+  notes       String?
+  lastUpdated DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  section ShelterSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  dog     Dog?
+}
+
+model Dog {
+  id                 String    @id @default(uuid())
+  name               String
+  photo              String?
+  registrationNumber String?
+  breed              String?
+  gender             String    @default("MALE")
+  age                Int?
+  weight             Float?
+  color              String?
+  character          String?
+  healthStatus       String?
+  vaccineStatus      String?
+  neutered           Boolean   @default(false)
+  arrivalDate        DateTime  @default(now())
+  shelterId          String
+  sectionId          String?
+  cageId             String?   @unique
+  status             String    @default("IN_SHELTER")
+  isHospital         Boolean   @default(false)
+  hospitalDate       DateTime?
+  returnDate         DateTime?
+  specialCare        Boolean   @default(false)
+  adopted            Boolean   @default(false)
+  adoptionDate       DateTime?
+  notes              String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  shelter         Shelter         @relation(fields: [shelterId], references: [id])
+  section         ShelterSection? @relation(fields: [sectionId], references: [id])
+  cage            Cage?           @relation(fields: [cageId], references: [id])
+  statusLogs      DogStatusLog[]
+  hospitalRecords HospitalRecord[]
+  adoptionRecord  AdoptionRecord?
+}
+
+model DogStatusLog {
+  id        String   @id @default(uuid())
+  dogId     String
+  status    String
+  notes     String?
+  userId    String?
+  createdAt DateTime @default(now())
+
+  dog  Dog   @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id])
+}
+
+model HospitalRecord {
+  id           String    @id @default(uuid())
+  dogId        String
+  hospitalDate DateTime
+  returnDate   DateTime?
+  reason       String?
+  notes        String?
+  createdAt    DateTime  @default(now())
+
+  dog Dog @relation(fields: [dogId], references: [id], onDelete: Cascade)
+}
+
+model AdoptionRecord {
+  id             String   @id @default(uuid())
+  dogId          String   @unique
+  adopterName    String
+  adopterContact String?
+  adoptionDate   DateTime
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  dog Dog @relation(fields: [dogId], references: [id], onDelete: Cascade)
+}
+
+model WebsiteContent {
+  id        String   @id @default(uuid())
+  section   String
+  title     String?
+  content   String?
+  imageUrl  String?
+  order     Int      @default(0)
+  isVisible Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model GalleryImage {
+  id        String   @id @default(uuid())
+  url       String
+  caption   String?
+  order     Int      @default(0)
+  isVisible Boolean  @default(true)
+  createdAt DateTime @default(now())
+}

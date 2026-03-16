@@ -11,12 +11,14 @@ function getApiUrl(): string {
 }
 
 const api = axios.create({
-  baseURL: getApiUrl(),
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api',
   headers: { 'Content-Type': 'application/json' },
 });
 
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
+    // 매 요청마다 현재 호스트 기준으로 baseURL 동적 설정
+    config.baseURL = getApiUrl();
     const token = localStorage.getItem('auth_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

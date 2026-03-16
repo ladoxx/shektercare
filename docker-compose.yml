@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  backend:
+    build: ./backend
+    container_name: sheltercare-backend
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=file:/app/data/dev.db
+      - JWT_SECRET=your-super-secret-jwt-key-change-in-production-2024
+      - PORT=3001
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+    volumes:
+      - db_data:/app/data
+      - uploads_data:/app/uploads
+    restart: unless-stopped
+    networks:
+      - sheltercare-net
+
+  frontend:
+    build: ./frontend
+    container_name: sheltercare-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      # Bu değeri homelab IP'nize göre .env dosyasından alır
+      - NEXT_PUBLIC_API_URL=${API_URL:-http://localhost:3001/api}
+      - NEXT_PUBLIC_UPLOADS_URL=${UPLOADS_URL:-http://localhost:3001/uploads}
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - sheltercare-net
+
+networks:
+  sheltercare-net:
+    driver: bridge
+
+volumes:
+  db_data:
+  uploads_data:

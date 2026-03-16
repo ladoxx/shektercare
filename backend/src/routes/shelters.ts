@@ -7,6 +7,20 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+// GET /api/shelters/public - 공개 (자원봉사 폼용)
+router.get('/public', async (_req, res: Response): Promise<void> => {
+  try {
+    const shelters = await prisma.shelter.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, address: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ shelters });
+  } catch (error) {
+    res.status(500).json({ error: '조회 중 오류가 발생했습니다.' });
+  }
+});
+
 // GET /api/shelters
 router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {

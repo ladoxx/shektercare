@@ -34,10 +34,11 @@ model Shelter {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  manager  User?            @relation("ShelterManagedBy", fields: [managerId], references: [id])
-  staff    User[]           @relation("ShelterManager")
-  sections ShelterSection[]
-  dogs     Dog[]
+  manager              User?                  @relation("ShelterManagedBy", fields: [managerId], references: [id])
+  staff                User[]                 @relation("ShelterManager")
+  sections             ShelterSection[]
+  dogs                 Dog[]
+  volunteerApplications VolunteerApplication[]
 }
 
 model ShelterSection {
@@ -119,6 +120,8 @@ model DogStatusLog {
 model HospitalRecord {
   id           String    @id @default(uuid())
   dogId        String
+  hospitalName String?
+  department   String?
   hospitalDate DateTime
   returnDate   DateTime?
   reason       String?
@@ -159,4 +162,24 @@ model GalleryImage {
   order     Int      @default(0)
   isVisible Boolean  @default(true)
   createdAt DateTime @default(now())
+}
+
+model VolunteerApplication {
+  id           String   @id @default(uuid())
+  name         String
+  email        String
+  phone        String
+  age          Int?
+  shelterId    String
+  availability String   @default("상관없음")
+  visitType    String   @default("개인")
+  groupSize    Int?
+  visitDate    String?
+  motivation   String?
+  status       String   @default("PENDING")
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shelter Shelter @relation(fields: [shelterId], references: [id])
 }

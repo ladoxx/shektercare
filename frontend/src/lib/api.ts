@@ -102,6 +102,8 @@ export const dogsApi = {
     api.post(`/dogs/${id}/transfer`, data).then(r => r.data),
   unadopt: (id: string) =>
     api.post(`/dogs/${id}/unadopt`).then(r => r.data),
+  getHospitalList: (params?: any) =>
+    api.get('/dogs/hospital/list', { params }).then(r => r.data),
 };
 
 // Users
@@ -160,6 +162,15 @@ export const uploadApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(r => r.data);
   },
+};
+
+// Volunteers
+export const volunteersApi = {
+  submit: (data: any) => api.post('/volunteers', data).then(r => r.data),
+  getAll: (params?: any) => api.get('/volunteers', { params }).then(r => r.data),
+  updateStatus: (id: string, status: string, notes?: string) =>
+    api.patch(`/volunteers/${id}`, { status, notes }).then(r => r.data),
+  delete: (id: string) => api.delete(`/volunteers/${id}`).then(r => r.data),
 };
 
 export default api;

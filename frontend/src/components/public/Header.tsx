@@ -22,6 +22,7 @@ export default function Header() {
     { href: '/about', label: '단체 소개' },
     { href: '/gallery', label: '갤러리' },
     { href: '/contact', label: '문의하기' },
+    { href: '/volunteer', label: '자원봉사' },
   ];
 
   return (

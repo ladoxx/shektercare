@@ -8,7 +8,7 @@ import { UserRole } from '@/types';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Building2, PawPrint, Users, BarChart3,
-  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon,
+  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 
@@ -23,6 +23,8 @@ const navItems: NavItem[] = [
   { href: '/shelter/dashboard', label: '대시보드', icon: LayoutDashboard },
   { href: '/shelter/shelters', label: '보호소 관리', icon: Building2 },
   { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint },
+  { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope },
+  { href: '/shelter/volunteers', label: '자원봉사 신청', icon: Heart },
   { href: '/shelter/users', label: '사용자 관리', icon: Users, adminOnly: true },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3 },
 ];

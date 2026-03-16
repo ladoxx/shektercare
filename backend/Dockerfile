@@ -1,19 +1,25 @@
 FROM node:20-alpine
 
-RUN apk add --no-cache bash
-
 WORKDIR /app
 
+# Bağımlılıkları yükle
 COPY package*.json ./
 RUN npm install
 
+# Prisma
 COPY prisma ./prisma
 RUN npx prisma generate
 
+# Kaynak kodları kopyala
 COPY . .
 
-RUN chmod +x docker-start.sh
+# Data ve uploads klasörleri
+RUN mkdir -p /app/data /app/uploads
 
 EXPOSE 3001
 
-CMD ["sh", "docker-start.sh"]
+CMD ["sh", "-c", "\
+  npx prisma db push --skip-generate && \
+  node -e \"const {PrismaClient}=require('@prisma/client');const p=new PrismaClient();p.user.count().then(c=>{if(c===0){const {execSync}=require('child_process');console.log('Seeding...');execSync('npx tsx src/scripts/seed.ts',{stdio:'inherit'});}else{console.log('DB exists, skip seed.');}p.\$disconnect();}).catch(e=>{console.error(e);p.\$disconnect();});\" && \
+  npm run dev \
+"]

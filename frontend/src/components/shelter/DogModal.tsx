@@ -44,6 +44,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [hospitalReason, setHospitalReason] = useState('');
+  const [hospitalName, setHospitalName] = useState('');
+  const [hospitalDept, setHospitalDept] = useState('');
   const [adopterName, setAdopterName] = useState('');
   const [adopterContact, setAdopterContact] = useState('');
   // Transfer state (다른 보호소 이동)
@@ -113,10 +115,12 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const handleHospital = async () => {
     if (!dog) return;
     try {
-      await dogsApi.sendToHospital(dog.id, { reason: hospitalReason });
+      await dogsApi.sendToHospital(dog.id, { reason: hospitalReason, hospitalName, department: hospitalDept });
       toast.success('병원으로 이동했습니다.');
       setShowHospitalModal(false);
       setHospitalReason('');
+      setHospitalName('');
+      setHospitalDept('');
       loadDog();
       onUpdate?.();
     } catch {
@@ -634,6 +638,18 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       {/* Hospital Modal */}
       <Modal isOpen={showHospitalModal} onClose={() => setShowHospitalModal(false)} title="병원 이동" size="sm">
         <div className="space-y-4">
+          <Input
+            label="병원명"
+            value={hospitalName}
+            onChange={e => setHospitalName(e.target.value)}
+            placeholder="예: 서울 동물병원, 행복 동물의료원..."
+          />
+          <Input
+            label="진료과 / 담당의"
+            value={hospitalDept}
+            onChange={e => setHospitalDept(e.target.value)}
+            placeholder="예: 외과, 내과, 피부과..."
+          />
           <Input
             label="입원 사유"
             value={hospitalReason}

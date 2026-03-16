@@ -128,6 +128,34 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
   }
 });
 
+// GET /api/dogs/hospital/list - 현재 병원 입원 중인 강아지 목록
+router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { shelterId: filterShelterId } = req.query;
+    const where: any = { status: 'HOSPITAL' };
+
+    if (req.user?.role === 'SHELTER_MANAGER' && req.user?.shelterId) {
+      where.shelterId = req.user.shelterId;
+    } else if (filterShelterId) {
+      where.shelterId = filterShelterId as string;
+    }
+
+    const dogs = await prisma.dog.findMany({
+      where,
+      include: {
+        shelter: { select: { id: true, name: true } },
+        section: { select: { id: true, name: true } },
+        hospitalRecords: { orderBy: { hospitalDate: 'desc' }, take: 1 },
+      },
+      orderBy: { hospitalDate: 'desc' },
+    });
+
+    res.json({ dogs });
+  } catch (error) {
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
 // GET /api/dogs/:id
 router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -237,7 +265,7 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
 router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { reason, notes } = req.body;
+    const { reason, notes, hospitalName, department } = req.body;
 
     const dog = await prisma.dog.findUnique({ where: { id } });
     if (!dog) {
@@ -260,6 +288,8 @@ router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN
         data: {
           id: uuidv4(),
           dogId: id,
+          hospitalName: hospitalName || null,
+          department: department || null,
           hospitalDate,
           reason,
           notes,

@@ -4,6 +4,7 @@ import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import multer from 'multer';
 
 const router = Router();
 
@@ -15,6 +16,28 @@ const BACKUP_DIR = path.join(__dirname, '..', '..', 'backups');
 const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
 
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+// 업로드된 백업 파일을 임시 저장
+const uploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, BACKUP_DIR),
+  filename: (_req, file, cb) => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.db`;
+    cb(null, name);
+  },
+});
+const uploadBackup = multer({
+  storage: uploadStorage,
+  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
+  fileFilter: (_req, file, cb) => {
+    if (file.originalname.endsWith('.db') || file.mimetype === 'application/octet-stream') {
+      cb(null, true);
+    } else {
+      cb(new Error('.db 파일만 업로드할 수 있습니다.'));
+    }
+  },
+});
 
 function getBackupList() {
   if (!fs.existsSync(BACKUP_DIR)) return [];
@@ -116,6 +139,38 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
     res.status(500).json({ error: '복원에 실패했습니다.' });
   }
 });
+
+// POST /api/backup/upload-restore — .db 파일 업로드 후 즉시 복원
+router.post('/upload-restore',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN),
+  uploadBackup.single('backup'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: '파일이 없습니다.' });
+        return;
+      }
+      const uploadedPath = path.join(BACKUP_DIR, req.file.filename);
+
+      // 복원 전 현재 DB를 자동 백업
+      const safeName = `before_upload_restore_${Date.now()}.db`;
+      fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
+
+      // 업로드된 파일로 DB 교체
+      fs.copyFileSync(uploadedPath, DB_PATH);
+
+      res.json({
+        success: true,
+        message: '복원이 완료되었습니다. 서버를 재시작하면 변경사항이 적용됩니다.',
+        savedBackup: safeName,
+      });
+    } catch (error) {
+      console.error('Upload restore error:', error);
+      res.status(500).json({ error: '복원에 실패했습니다.' });
+    }
+  }
+);
 
 // DELETE /api/backup/:filename
 router.delete('/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {

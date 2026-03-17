@@ -200,6 +200,13 @@ export const backupApi = {
   },
   restore: (filename: string) => api.post(`/backup/restore/${filename}`).then(r => r.data),
   delete: (filename: string) => api.delete(`/backup/${filename}`).then(r => r.data),
+  uploadRestore: (file: File) => {
+    const form = new FormData();
+    form.append('backup', file);
+    return api.post('/backup/upload-restore', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data);
+  },
 };
 
 export default api;

@@ -17,6 +17,8 @@ export default function AdminDashboard() {
   const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
   const [backupLoading, setBackupLoading] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
+  const [uploadingRestore, setUploadingRestore] = useState(false);
+  const [uploadDrag, setUploadDrag] = useState(false);
 
   useEffect(() => {
     contentApi.getAllAuth()
@@ -78,6 +80,24 @@ export default function AdminDashboard() {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  };
+
+  const handleUploadRestore = async (file: File) => {
+    if (!file.name.endsWith('.db')) {
+      toast.error('.db 파일만 업로드할 수 있습니다.');
+      return;
+    }
+    if (!confirm(`"${file.name}" 파일로 데이터를 복원하시겠습니까?\n현재 데이터는 자동으로 백업됩니다.`)) return;
+    setUploadingRestore(true);
+    try {
+      const data = await backupApi.uploadRestore(file);
+      toast.success(data.message);
+      loadBackups();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '복원에 실패했습니다.');
+    } finally {
+      setUploadingRestore(false);
+    }
   };
 
   const handleUpdate = async () => {
@@ -276,6 +296,52 @@ export default function AdminDashboard() {
           </div>
         )}
         <p className="text-xs text-gray-400 mt-3">최대 12개 백업 보관 (약 3개월치). 오래된 백업은 자동 삭제됩니다.</p>
+
+        {/* 파일 업로드 복원 */}
+        <div className="mt-5 border-t border-gray-100 pt-5">
+          <p className="text-sm font-semibold text-gray-700 mb-2">백업 파일로 복원</p>
+          <p className="text-xs text-gray-400 mb-3">PC에 저장된 .db 백업 파일을 업로드하면 데이터가 복원됩니다.</p>
+          <label
+            onDragOver={e => { e.preventDefault(); setUploadDrag(true); }}
+            onDragLeave={() => setUploadDrag(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setUploadDrag(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) handleUploadRestore(file);
+            }}
+            className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-2xl p-8 cursor-pointer transition-colors ${
+              uploadDrag
+                ? 'border-korean-400 bg-korean-50'
+                : 'border-gray-200 hover:border-korean-300 hover:bg-gray-50'
+            }`}
+          >
+            <input
+              type="file"
+              accept=".db"
+              className="hidden"
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) handleUploadRestore(file);
+                e.target.value = '';
+              }}
+            />
+            {uploadingRestore ? (
+              <>
+                <Loader2 className="w-8 h-8 text-korean-500 animate-spin" />
+                <p className="text-sm text-korean-600 font-medium">복원 중...</p>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 bg-gray-100 rounded-2xl flex items-center justify-center">
+                  <Database className="w-6 h-6 text-gray-400" />
+                </div>
+                <p className="text-sm font-medium text-gray-700">클릭하거나 파일을 여기에 드래그</p>
+                <p className="text-xs text-gray-400">.db 파일만 가능 · 최대 100MB</p>
+              </>
+            )}
+          </label>
+        </div>
       </div>
 
       {/* Quick Actions */}

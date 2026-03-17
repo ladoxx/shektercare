@@ -45,7 +45,7 @@ export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunc
 
   const { role, shelterId } = req.user;
 
-  if (role === UserRole.SUPER_ADMIN || role === UserRole.SHELTER_ADMIN) {
+  if (role === UserRole.SUPER_ADMIN || role === UserRole.SHELTER_ADMIN || role === UserRole.ADOPTION_TEAM) {
     next();
     return;
   }

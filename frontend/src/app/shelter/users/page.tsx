@@ -19,13 +19,15 @@ const ROLE_OPTIONS = [
   { value: 'SUPER_ADMIN', label: '최고 관리자' },
   { value: 'SHELTER_ADMIN', label: '보호소 관리자' },
   { value: 'SHELTER_MANAGER', label: '보호소 매니저' },
+  { value: 'ADOPTION_TEAM', label: '입양팀' },
   { value: 'READ_ONLY', label: '읽기 전용' },
 ];
 
-const roleBadgeColor: Record<string, 'purple' | 'blue' | 'green' | 'gray'> = {
+const roleBadgeColor: Record<string, 'purple' | 'blue' | 'green' | 'yellow' | 'gray'> = {
   SUPER_ADMIN: 'purple',
   SHELTER_ADMIN: 'blue',
   SHELTER_MANAGER: 'green',
+  ADOPTION_TEAM: 'yellow',
   READ_ONLY: 'gray',
 };
 

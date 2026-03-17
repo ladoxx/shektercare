@@ -53,7 +53,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
 });
 
 // POST /api/dogs
-router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const {
       name, photo, registrationNumber, breed, gender, age, weight, color,
@@ -191,7 +191,7 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): P
 });
 
 // PUT /api/dogs/:id
-router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const {
@@ -262,7 +262,7 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
 });
 
 // POST /api/dogs/:id/hospital
-router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { reason, notes, hospitalName, department } = req.body;
@@ -331,7 +331,7 @@ router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN
 });
 
 // POST /api/dogs/:id/return
-router.post('/:id/return', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/return', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { notes } = req.body;
@@ -424,7 +424,7 @@ router.get('/:id/logs', authenticateToken, async (req: AuthRequest, res: Respons
 });
 
 // POST /api/dogs/:id/adopt
-router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { adopterName, adopterContact, notes } = req.body;
@@ -503,7 +503,7 @@ router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, U
 });
 
 // POST /api/dogs/:id/unadopt  (입양 취소)
-router.post('/:id/unadopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/unadopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -551,7 +551,7 @@ router.post('/:id/unadopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN,
 });
 
 // POST /api/dogs/:id/transfer  (barınak/bölüm transferi)
-router.post('/:id/transfer', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/transfer', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { newShelterId, newSectionId, newCageId } = req.body;

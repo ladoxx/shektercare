@@ -79,6 +79,7 @@ export function getRoleText(role: UserRole | string): string {
     SUPER_ADMIN: '최고 관리자',
     SHELTER_ADMIN: '보호소 관리자',
     SHELTER_MANAGER: '보호소 매니저',
+    ADOPTION_TEAM: '입양팀',
     READ_ONLY: '읽기 전용',
   };
   return map[role] || role;

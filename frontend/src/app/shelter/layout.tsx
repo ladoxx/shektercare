@@ -8,7 +8,7 @@ import { UserRole } from '@/types';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Building2, PawPrint, Users, BarChart3,
-  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope,
+  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope, HandHeart,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 
@@ -17,6 +17,7 @@ interface NavItem {
   label: string;
   icon: any;
   adminOnly?: boolean;
+  roles?: string[]; // 특정 역할만 보이는 메뉴
 }
 
 const navItems: NavItem[] = [
@@ -24,6 +25,7 @@ const navItems: NavItem[] = [
   { href: '/shelter/shelters', label: '보호소 관리', icon: Building2 },
   { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint },
   { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope },
+  { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart },
   { href: '/shelter/volunteers', label: '자원봉사 신청', icon: Heart },
   { href: '/shelter/users', label: '사용자 관리', icon: Users, adminOnly: true },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3 },
@@ -92,6 +94,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {navItems.map(item => {
             if (item.adminOnly && !isAdmin) return null;
+            if (item.roles && !item.roles.includes(user?.role || '')) return null;
             const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
             return (
               <Link

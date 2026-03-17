@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { contentApi, api } from '@/lib/api';
+import { contentApi } from '@/lib/api';
+import api from '@/lib/api';
 import { FileText, Image, Edit, Plus, ExternalLink, RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2 } from 'lucide-react';
 
 export default function AdminDashboard() {

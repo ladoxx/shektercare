@@ -5,17 +5,30 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X, PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { contentApi } from '@/lib/api';
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [headerData, setHeaderData] = useState<any>({});
   const pathname = usePathname();
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20);
     window.addEventListener('scroll', handleScroll);
+
+    contentApi.getAll().then((data: any) => {
+      const item = data.content?.find((c: any) => c.section === 'header');
+      if (item?.content) {
+        try { setHeaderData(JSON.parse(item.content)); } catch {}
+      }
+    }).catch(() => {});
+
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  const orgName = headerData.orgName || '동물권단체 케어';
+  const logoUrl = headerData.logoUrl || 'https://animalrights.or.kr/images/logo.png';
 
   const navLinks = [
     { href: '/', label: '홈' },
@@ -34,8 +47,8 @@ export default function Header() {
         <div className="flex items-center justify-between h-16">
           <Link href="/" className="flex items-center gap-2 group">
             <img
-              src="https://animalrights.or.kr/images/logo.png"
-              alt="동물권단체 케어"
+              src={logoUrl}
+              alt={orgName}
               className="h-9 w-auto object-contain group-hover:scale-105 transition-transform"
               onError={e => {
                 const t = e.currentTarget;
@@ -48,7 +61,7 @@ export default function Header() {
               <PawPrint className="w-5 h-5 text-white" />
             </div>
             <span className={cn('font-bold text-lg transition-colors', isScrolled ? 'text-gray-900' : 'text-white')}>
-              동물권단체 케어
+              {orgName}
             </span>
           </Link>
 

@@ -43,6 +43,39 @@ async function main() {
       content: '자원봉사, 후원, 입양을 통해 동물들에게 새로운 희망을 선물하세요.',
       order: 1,
     },
+    {
+      section: 'header',
+      title: '동물권단체 케어',
+      content: JSON.stringify({
+        orgName: '동물권단체 케어',
+        logoUrl: 'https://animalrights.or.kr/images/carekorean_white_1.png',
+        slogan: '언제나 동물들의 편으로',
+        volunteerBtnText: '자원봉사 신청',
+      }),
+      order: 1,
+    },
+    {
+      section: 'footer',
+      title: '동물권단체 케어',
+      content: JSON.stringify({
+        orgName: '사단법인 동물권단체 케어',
+        description: '언제나 동물들의 편으로 남겠습니다.',
+        registrationNo: '234-82-00138',
+        representative: '이찬',
+        instagram: 'https://www.instagram.com/care_korea_official/',
+        facebook: 'https://www.facebook.com/CAREanimalKorea',
+        youtube: 'https://www.youtube.com/channel/UC3xG8UBi0oj4NzF5uk2ey-A',
+        naverBlog: 'https://blog.naver.com/story_fromcare',
+        copyright: 'Copyright © 2024 사단법인 동물권단체 케어. All Rights Reserved.',
+      }),
+      order: 1,
+    },
+    {
+      section: 'about_page',
+      title: '동물권단체 케어 소개',
+      content: '사단법인 동물권단체 케어는 2002년 설립된 비영리 동물보호 단체입니다.\n\n동물 구조와 보호, 입양 활동 및 동물권 법안 개정 캠페인을 통해 모든 동물이 존중받는 세상을 만들어 나가고 있습니다.\n\n전문 연구원 12명, 패널리스트 11명, 자문위원 33명이 함께 활동하고 있으며 동물 복지법 개정 5단계 로드맵의 40%를 달성했습니다.',
+      order: 1,
+    },
   ];
 
   for (const c of contents) {

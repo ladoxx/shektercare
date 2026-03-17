@@ -103,6 +103,24 @@ model Dog {
   statusLogs      DogStatusLog[]
   hospitalRecords HospitalRecord[]
   adoptionRecord  AdoptionRecord?
+  fosterRecords   FosterRecord[]
+}
+
+model FosterRecord {
+  id            String    @id @default(uuid())
+  dogId         String
+  fosterName    String
+  fosterContact String?
+  fosterAddress String?
+  startDate     DateTime  @default(now())
+  endDate       DateTime?
+  notes         String?
+  documents     String?   @default("[]")
+  status        String    @default("ACTIVE")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  dog Dog @relation(fields: [dogId], references: [id], onDelete: Cascade)
 }
 
 model DogStatusLog {

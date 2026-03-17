@@ -3,14 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { Cage, Dog } from '@/types';
 import { cagesApi, dogsApi } from '@/lib/api';
 import { cn, getCageStatusText } from '@/lib/utils';
 import DogCard from './DogCard';
 import toast from 'react-hot-toast';
-import { Search, UserMinus } from 'lucide-react';
+import { Search, UserMinus, RefreshCw } from 'lucide-react';
 
 interface CageModalProps {
   cage: Cage | null;
@@ -22,7 +21,7 @@ interface CageModalProps {
 
 export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick }: CageModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Dog[]>([]);
+  const [allUnassigned, setAllUnassigned] = useState<Dog[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [notes, setNotes] = useState(cage?.notes || '');
   const [status, setStatus] = useState(cage?.status || 'EMPTY');
@@ -35,19 +34,35 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
     }
   }, [cage]);
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return;
+  // 빈 케이지 모달 열릴 때 케이지 없는 강아지 자동 로드
+  useEffect(() => {
+    if (isOpen && cage?.status === 'EMPTY') {
+      loadUnassigned();
+    } else {
+      setAllUnassigned([]);
+      setSearchQuery('');
+    }
+  }, [isOpen, cage?.id]);
+
+  const loadUnassigned = async () => {
     setIsSearching(true);
     try {
-      const data = await dogsApi.getAll({ search: searchQuery, status: 'IN_SHELTER' });
+      const data = await dogsApi.getAll({ status: 'IN_SHELTER' });
       const available = (data.dogs || []).filter((d: Dog) => !d.cageId);
-      setSearchResults(available);
+      setAllUnassigned(available);
     } catch {
-      toast.error('검색에 실패했습니다.');
+      toast.error('강아지 목록을 불러오지 못했습니다.');
     } finally {
       setIsSearching(false);
     }
   };
+
+  const searchResults = searchQuery.trim()
+    ? allUnassigned.filter(d =>
+        d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (d.breed || '').toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : allUnassigned;
 
   const handleAssign = async (dogId: string) => {
     if (!cage) return;
@@ -175,25 +190,31 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
           </div>
         ) : cage.status === 'EMPTY' ? (
           <div>
-            <h3 className="font-semibold text-gray-900 mb-3">강아지 배정</h3>
-            <div className="flex gap-2 mb-3">
-              <Input
-                placeholder="강아지 이름으로 검색..."
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-gray-900">강아지 배정</h3>
+              <div className="flex items-center gap-2">
+                {!isSearching && (
+                  <span className="text-xs text-gray-400">케이지 없는 강아지 {allUnassigned.length}마리</span>
+                )}
+                <button onClick={loadUnassigned} className="text-gray-400 hover:text-gray-600" title="새로고침">
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSearching ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+            <div className="relative mb-3">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type="text"
+                placeholder="이름 또는 품종으로 검색..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSearch()}
+                className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
               />
-              <Button
-                variant="outline"
-                onClick={handleSearch}
-                loading={isSearching}
-                className="flex-shrink-0"
-              >
-                <Search className="w-4 h-4" />
-              </Button>
             </div>
-            {searchResults.length > 0 && (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+            {isSearching ? (
+              <p className="text-center text-sm text-gray-400 py-4">불러오는 중...</p>
+            ) : searchResults.length > 0 ? (
+              <div className="space-y-2 max-h-52 overflow-y-auto">
                 {searchResults.map(dog => (
                   <div
                     key={dog.id}
@@ -206,9 +227,10 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
                   </div>
                 ))}
               </div>
-            )}
-            {searchResults.length === 0 && searchQuery && !isSearching && (
-              <p className="text-center text-sm text-gray-400 py-4">검색 결과가 없습니다.</p>
+            ) : (
+              <p className="text-center text-sm text-gray-400 py-4">
+                {allUnassigned.length === 0 ? '케이지 없는 강아지가 없습니다.' : '검색 결과가 없습니다.'}
+              </p>
             )}
           </div>
         ) : null}

@@ -106,6 +106,22 @@ export const dogsApi = {
     api.get('/dogs/hospital/list', { params }).then(r => r.data),
 };
 
+// Foster (임시 보호)
+export const fosterApi = {
+  getAll: (params?: any) => api.get('/foster', { params }).then(r => r.data),
+  getById: (id: string) => api.get(`/foster/${id}`).then(r => r.data),
+  start: (data: any) => api.post('/foster', data).then(r => r.data),
+  end: (id: string, data?: any) => api.patch(`/foster/${id}/end`, data || {}).then(r => r.data),
+  uploadDocument: (id: string, file: File, name: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('name', name);
+    return api.post(`/foster/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
+  },
+  deleteDocument: (id: string, docId: string) =>
+    api.delete(`/foster/${id}/documents/${docId}`).then(r => r.data),
+};
+
 // Users
 export const usersApi = {
   getAll: () => api.get('/users').then(r => r.data),

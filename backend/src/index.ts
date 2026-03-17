@@ -15,6 +15,7 @@ import dashboardRouter from './routes/dashboard.js';
 import contentRouter from './routes/content.js';
 import uploadRouter from './routes/upload.js';
 import volunteersRouter from './routes/volunteers.js';
+import systemRouter from './routes/system.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,6 +52,7 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/content', contentRouter);
 app.use('/api/upload', uploadRouter);
 app.use('/api/volunteers', volunteersRouter);
+app.use('/api/system', systemRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });

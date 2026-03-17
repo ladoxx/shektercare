@@ -76,6 +76,16 @@ async function main() {
       content: '사단법인 동물권단체 케어는 2002년 설립된 비영리 동물보호 단체입니다.\n\n동물 구조와 보호, 입양 활동 및 동물권 법안 개정 캠페인을 통해 모든 동물이 존중받는 세상을 만들어 나가고 있습니다.\n\n전문 연구원 12명, 패널리스트 11명, 자문위원 33명이 함께 활동하고 있으며 동물 복지법 개정 5단계 로드맵의 40%를 달성했습니다.',
       order: 1,
     },
+    {
+      section: 'login_page',
+      title: '로그인 페이지 설정',
+      content: JSON.stringify({
+        title: '동물보호 관리 시스템',
+        subtitle: '로그인하여 보호소를 관리하세요',
+        logoUrl: '',
+      }),
+      order: 1,
+    },
   ];
 
   for (const c of contents) {

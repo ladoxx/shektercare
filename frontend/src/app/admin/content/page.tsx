@@ -8,7 +8,7 @@ import {
   Save, Camera, Plus, Eye, EyeOff, ExternalLink,
   Type, AlignLeft, BarChart2, Megaphone, X, Check,
   Home, Info, Phone, Settings, Layout, ImageIcon,
-  Instagram, Youtube, Globe, Trash2, GripVertical,
+  Instagram, Youtube, Globe, Trash2, GripVertical, LogIn,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -19,6 +19,44 @@ const TABS = [
   { key: 'contact_about', label: '연락처 / 소개', icon: Phone },
   { key: 'gallery_settings', label: '기타', icon: Settings },
 ];
+
+// 컴포넌트 외부에 정의해야 렌더링마다 재생성되지 않아 포커스가 유지됨
+const inputClass = 'w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-400 focus:border-transparent';
+
+function TextInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <input
+      value={value || ''}
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={inputClass}
+    />
+  );
+}
+
+function TextArea({ value, onChange, placeholder, rows = 4 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
+  return (
+    <textarea
+      value={value || ''}
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      rows={rows}
+      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white resize-none focus:outline-none focus:ring-2 focus:ring-korean-400 focus:border-transparent"
+    />
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">
+        {label}
+        {hint && <span className="ml-1 text-gray-400 normal-case font-normal">{hint}</span>}
+      </label>
+      {children}
+    </div>
+  );
+}
 
 export default function ContentPage() {
   const [activeTab, setActiveTab] = useState('main');
@@ -33,7 +71,7 @@ export default function ContentPage() {
       const raw = data.content || [];
       setItems(raw.map((c: any) => {
         let parsed: any = {};
-        if (['header', 'footer'].includes(c.section)) {
+        if (['header', 'footer', 'login_page'].includes(c.section)) {
           try { parsed = JSON.parse(c.content || '{}'); } catch {}
         }
         return { ...c, _parsed: parsed, _editing: false };
@@ -61,7 +99,7 @@ export default function ContentPage() {
     if (!item) return;
     setSaving(section);
     try {
-      const content = ['header', 'footer'].includes(section)
+      const content = ['header', 'footer', 'login_page'].includes(section)
         ? JSON.stringify(item._parsed)
         : item.content;
       await contentApi.update(item.id, { title: item.title, content, imageUrl: item.imageUrl });
@@ -105,6 +143,7 @@ export default function ContentPage() {
   const footer = getSection('footer');
   const contact = getSection('contact');
   const aboutPage = getSection('about_page');
+  const loginPage = getSection('login_page');
 
   const SaveBtn = ({ section }: { section: string }) => (
     <Button size="sm" loading={saving === section} onClick={() => saveSection(section)}>
@@ -147,26 +186,6 @@ export default function ContentPage() {
       </div>
       <div className="p-6 space-y-4">{children}</div>
     </div>
-  );
-
-  const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
-    <div>
-      <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">
-        {label}
-        {hint && <span className="ml-1 text-gray-400 normal-case font-normal">{hint}</span>}
-      </label>
-      {children}
-    </div>
-  );
-
-  const TextInput = ({ value, onChange, placeholder }: any) => (
-    <input value={value || ''} onChange={e => onChange(e.target.value)} placeholder={placeholder}
-      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-400 focus:border-transparent" />
-  );
-
-  const TextArea = ({ value, onChange, placeholder, rows = 4 }: any) => (
-    <textarea value={value || ''} onChange={e => onChange(e.target.value)} placeholder={placeholder} rows={rows}
-      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white resize-none focus:outline-none focus:ring-2 focus:ring-korean-400 focus:border-transparent" />
   );
 
   const ImageField = ({ section, label }: { section: string; label: string }) => {
@@ -520,6 +539,53 @@ export default function ContentPage() {
       {/* ── 기타 ── */}
       {activeTab === 'gallery_settings' && (
         <div className="space-y-5">
+          {/* Login Page */}
+          {loginPage ? (
+            <SectionCard title="로그인 페이지" icon={LogIn} iconColor="bg-korean-100 text-korean-600" section="login_page">
+              <Field label="시스템 이름 (로그인 페이지 타이틀)">
+                <TextInput value={loginPage._parsed?.title} onChange={(v: string) => updateParsed('login_page', 'title', v)}
+                  placeholder="동물보호 관리 시스템" />
+              </Field>
+              <Field label="부제목">
+                <TextInput value={loginPage._parsed?.subtitle} onChange={(v: string) => updateParsed('login_page', 'subtitle', v)}
+                  placeholder="로그인하여 보호소를 관리하세요" />
+              </Field>
+              <Field label="로고 이미지 (선택 — 없으면 발바닥 아이콘 표시)">
+                <div className="flex gap-2">
+                  <input value={loginPage._parsed?.logoUrl || ''} onChange={e => updateParsed('login_page', 'logoUrl', e.target.value)}
+                    placeholder="https://... 또는 파일 업로드"
+                    className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-400" />
+                  <label className="cursor-pointer border border-gray-200 rounded-xl px-3 py-2 text-sm hover:bg-gray-50 flex items-center gap-1 text-gray-700">
+                    <Camera className="w-4 h-4" /> 업로드
+                    <input type="file" accept="image/*" className="hidden"
+                      onChange={async e => {
+                        const f = e.target.files?.[0]; if (!f) return;
+                        const r = await uploadApi.uploadImage(f);
+                        updateParsed('login_page', 'logoUrl', r.url);
+                      }} />
+                  </label>
+                </div>
+                {loginPage._parsed?.logoUrl && (
+                  <div className="flex items-center gap-3 mt-2">
+                    <div className="w-12 h-12 bg-korean-600 rounded-xl overflow-hidden flex-shrink-0">
+                      <img src={loginPage._parsed.logoUrl} alt="logo preview" className="w-full h-full object-cover" />
+                    </div>
+                    <button onClick={() => updateParsed('login_page', 'logoUrl', '')}
+                      className="text-xs text-red-500 hover:text-red-700">삭제</button>
+                  </div>
+                )}
+              </Field>
+            </SectionCard>
+          ) : (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
+              <p className="text-sm text-amber-700">로그인 페이지 설정이 없습니다</p>
+              <Button size="sm" onClick={() => createMissing('login_page', {
+                title: '로그인 페이지 설정',
+                content: JSON.stringify({ title: '동물보호 관리 시스템', subtitle: '로그인하여 보호소를 관리하세요', logoUrl: '' }),
+              })}>생성</Button>
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h2 className="font-semibold text-gray-900 mb-4">갤러리 관리</h2>
             <Link href="/admin/gallery">
@@ -530,7 +596,7 @@ export default function ContentPage() {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h2 className="font-semibold text-gray-900 mb-2">전체 섹션 상태</h2>
             <div className="space-y-2 mt-4">
-              {['hero', 'about', 'stats', 'cta', 'contact', 'header', 'footer', 'about_page'].map(s => {
+              {['hero', 'about', 'stats', 'cta', 'contact', 'header', 'footer', 'about_page', 'login_page'].map(s => {
                 const item = getSection(s);
                 return (
                   <div key={s} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">

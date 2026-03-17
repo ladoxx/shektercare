@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { UserRole } from '@/types';
 import { PawPrint, Eye, EyeOff, LogIn } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { contentApi } from '@/lib/api';
+
+const REMEMBER_KEY = 'remembered_credentials';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -13,21 +15,44 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loginPage, setLoginPage] = useState<{ title?: string; subtitle?: string; logoUrl?: string }>({});
+
+  // 저장된 계정 정보 불러오기
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(REMEMBER_KEY);
+      if (saved) {
+        const { email: savedEmail, password: savedPassword } = JSON.parse(saved);
+        setEmail(savedEmail || '');
+        setPassword(savedPassword || '');
+        setRememberMe(true);
+      }
+    } catch {}
+
+    contentApi.getAll().then((data: any) => {
+      const item = (data.content || []).find((c: any) => c.section === 'login_page');
+      if (item) {
+        try { setLoginPage(JSON.parse(item.content || '{}')); } catch {}
+      }
+    }).catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     try {
       await login(email, password);
-      // Get user from localStorage after login
+      // 나를 기억하기 처리
+      if (rememberMe) {
+        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ email, password }));
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+      }
       const userStr = localStorage.getItem('auth_user');
       const user = userStr ? JSON.parse(userStr) : null;
-      if (user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN || user?.role === UserRole.SHELTER_MANAGER) {
-        router.push('/shelter/dashboard');
-      } else {
-        router.push('/shelter/dashboard');
-      }
+      router.push('/shelter/dashboard');
       toast.success(`환영합니다, ${user?.name || ''}!`);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || '로그인에 실패했습니다.');
@@ -36,29 +61,24 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = (role: string) => {
-    if (role === 'admin') {
-      setEmail('admin@example.com');
-      setPassword('admin123');
-    } else if (role === 'manager1') {
-      setEmail('manager1@example.com');
-      setPassword('manager123');
-    } else {
-      setEmail('manager2@example.com');
-      setPassword('manager123');
-    }
-  };
+  const title = loginPage.title || '동물보호 관리 시스템';
+  const subtitle = loginPage.subtitle || '로그인하여 보호소를 관리하세요';
+  const logoUrl = loginPage.logoUrl;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-korean-50 to-korean-100 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-korean-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-korean-600/30">
-            <PawPrint className="w-8 h-8 text-white" />
+          <div className="w-16 h-16 bg-korean-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-korean-600/30 overflow-hidden">
+            {logoUrl ? (
+              <img src={logoUrl} alt="logo" className="w-full h-full object-cover" />
+            ) : (
+              <PawPrint className="w-8 h-8 text-white" />
+            )}
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">동물보호 관리 시스템</h1>
-          <p className="text-gray-500 text-sm mt-1">로그인하여 보호소를 관리하세요</p>
+          <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
+          <p className="text-gray-500 text-sm mt-1">{subtitle}</p>
         </div>
 
         {/* Login Form */}
@@ -72,7 +92,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
-                placeholder="admin@example.com"
+                placeholder="이메일을 입력하세요"
               />
             </div>
             <div>
@@ -95,6 +115,26 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
+
+            {/* 나를 기억하기 */}
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <div
+                onClick={() => setRememberMe(!rememberMe)}
+                className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors flex-shrink-0 ${
+                  rememberMe
+                    ? 'bg-korean-600 border-korean-600'
+                    : 'border-gray-300 hover:border-korean-400'
+                }`}
+              >
+                {rememberMe && (
+                  <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+              </div>
+              <span className="text-sm text-gray-600">나를 기억하기</span>
+            </label>
+
             <button
               type="submit"
               disabled={isLoading}
@@ -108,31 +148,6 @@ export default function LoginPage() {
               {isLoading ? '로그인 중...' : '로그인'}
             </button>
           </form>
-
-          {/* Demo Accounts */}
-          <div className="mt-6 pt-6 border-t border-gray-100">
-            <p className="text-xs text-gray-500 text-center mb-3">데모 계정으로 빠르게 시작하기</p>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { label: '관리자', key: 'admin' },
-                { label: '매니저 1', key: 'manager1' },
-                { label: '매니저 2', key: 'manager2' },
-              ].map(btn => (
-                <button
-                  key={btn.key}
-                  type="button"
-                  onClick={() => fillDemo(btn.key)}
-                  className="text-xs py-2 px-3 border border-gray-200 rounded-lg hover:border-korean-300 hover:text-korean-600 hover:bg-korean-50 transition-colors"
-                >
-                  {btn.label}
-                </button>
-              ))}
-            </div>
-            <div className="mt-3 p-3 bg-gray-50 rounded-xl text-xs text-gray-500">
-              <p>관리자: admin@example.com / admin123</p>
-              <p>매니저: manager1@example.com / manager123</p>
-            </div>
-          </div>
         </div>
 
         <p className="text-center text-xs text-gray-500 mt-6">

@@ -11,6 +11,7 @@ import {
   Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope, HandHeart,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import OnboardingModal from '@/components/shelter/OnboardingModal';
 
 interface NavItem {
   href: string;
@@ -62,6 +63,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
+      {user && <OnboardingModal userId={user.id} />}
       {/* Sidebar Overlay */}
       {sidebarOpen && (
         <div

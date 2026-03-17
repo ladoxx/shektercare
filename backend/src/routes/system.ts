@@ -18,7 +18,7 @@ function getProjectDir(): string {
 // GET /api/system/status
 router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   const projectDir = getProjectDir();
-  exec(`cd "${projectDir}" && git log -1 --format="%H|%s|%ai" 2>&1`, (err, stdout) => {
+  exec(`git config --global --add safe.directory "${projectDir}" && cd "${projectDir}" && git log -1 --format="%H|%s|%ai" 2>&1`, (err, stdout) => {
     if (err) {
       res.json({ commit: null, message: 'Git 정보를 불러올 수 없습니다.', date: null });
       return;
@@ -32,7 +32,7 @@ router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asyn
 router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   const projectDir = getProjectDir();
 
-  exec(`cd "${projectDir}" && git pull origin main 2>&1`, { timeout: 30000 }, (err, stdout) => {
+  exec(`git config --global --add safe.directory "${projectDir}" && cd "${projectDir}" && git pull origin main 2>&1`, { timeout: 30000 }, (err, stdout) => {
     if (err) {
       res.status(500).json({ error: 'git pull 실패: ' + stdout.trim() });
       return;
@@ -57,7 +57,7 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
     if (process.env.PROJECT_DIR) {
       setTimeout(() => {
         exec(
-          `cd "${projectDir}" && docker compose up -d --build 2>&1`,
+          `git config --global --add safe.directory "${projectDir}" && cd "${projectDir}" && docker compose up -d --build 2>&1`,
           { timeout: 300000 },
           (buildErr, buildStdout) => {
             if (buildErr) console.error('Build error:', buildErr);

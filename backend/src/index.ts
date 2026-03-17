@@ -33,9 +33,22 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }, // 업로드 이미지 외부 접근 허용
 }));
 
-// ── CORS: 모든 출처 허용 (내부망 / 홈랩용) ──────────────────────
+// ── CORS ─────────────────────────────────────────────────────────
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const allowedOrigins = Array.from(new Set([
+  FRONTEND_URL,
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]));
+
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.some(o => origin === o || origin.startsWith(o))) {
+      callback(null, true);
+    } else {
+      callback(null, false);
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],

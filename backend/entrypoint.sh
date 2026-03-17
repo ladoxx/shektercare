@@ -1,6 +1,20 @@
 #!/bin/sh
 set -e
 
+# ── 필수 환경변수 검사 ─────────────────────────────────────────────
+if [ -z "$JWT_SECRET" ]; then
+  echo "❌ 오류: JWT_SECRET 환경변수가 설정되지 않았습니다."
+  echo "   .env 파일에 JWT_SECRET을 추가하세요."
+  echo "   생성 명령어: node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\""
+  exit 1
+fi
+
+if [ -z "$FRONTEND_URL" ]; then
+  echo "❌ 오류: FRONTEND_URL 환경변수가 설정되지 않았습니다."
+  echo "   .env 파일에 FRONTEND_URL=http://서버IP:3000 을 추가하세요."
+  exit 1
+fi
+
 echo "Running prisma db push..."
 npx prisma db push --skip-generate
 

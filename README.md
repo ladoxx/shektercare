@@ -66,9 +66,13 @@ nano .env
 Edit `.env` with your server's IP and project path:
 
 ```env
-# Frontend URL shown in the browser (your server IP or domain)
+# API endpoints (used by the frontend at build time)
 API_URL=http://YOUR_SERVER_IP:3001/api
 UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
+
+# CORS whitelist — must match the exact URL you open in the browser
+# Example: http://192.168.1.100:3000  or  https://sheltercare.example.com
+FRONTEND_URL=http://YOUR_SERVER_IP:3000
 
 # Absolute path to this project folder on your server
 # Example: /home/youruser/shektercare
@@ -79,7 +83,7 @@ HOST_PROJECT_DIR=/home/YOUR_USERNAME/shektercare
 JWT_SECRET=REPLACE_WITH_STRONG_RANDOM_SECRET
 ```
 
-> **Note:** `FRONTEND_URL` is no longer required. The backend accepts requests from all origins, making it suitable for homelabs where the server IP may change.
+> ⚠️ **`JWT_SECRET` and `FRONTEND_URL` are required.** The server will refuse to start without them. Never reuse the example value — it is public on GitHub.
 
 ```bash
 # 3. Start with Docker
@@ -180,7 +184,7 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 | Backend | Express.js, TypeScript, Prisma ORM |
 | Database | SQLite |
 | Auth | JWT (HS256) |
-| Security | Helmet, open CORS (homelab), Rate limiting |
+| Security | Helmet, CORS whitelist, Rate limiting |
 | Container | Docker, Docker Compose |
 | Scheduler | node-cron (weekly auto-backup) |
 
@@ -193,6 +197,7 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 ```env
 API_URL=http://YOUR_SERVER_IP:3001/api
 UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
+FRONTEND_URL=http://YOUR_SERVER_IP:3000
 HOST_PROJECT_DIR=/home/YOUR_USERNAME/shektercare
 JWT_SECRET=YOUR_STRONG_RANDOM_SECRET
 ```

@@ -70,6 +70,10 @@ nano .env
 API_URL=http://서버IP:3001/api
 UPLOADS_URL=http://서버IP:3001/uploads
 
+# CORS 허용 출처 — 브라우저에서 실제로 접속하는 주소와 정확히 일치해야 합니다
+# 예: http://192.168.1.100:3000  또는  https://sheltercare.example.com
+FRONTEND_URL=http://서버IP:3000
+
 # 서버에서 이 프로젝트가 위치한 절대 경로
 # 예: /home/mrtr/shektercare
 HOST_PROJECT_DIR=/home/사용자명/shektercare
@@ -79,7 +83,7 @@ HOST_PROJECT_DIR=/home/사용자명/shektercare
 JWT_SECRET=강력한_랜덤_시크릿으로_교체
 ```
 
-> **참고:** `FRONTEND_URL`은 더 이상 필요하지 않습니다. 백엔드가 모든 출처의 요청을 허용하므로 IP가 자주 바뀌는 홈랩 환경에 적합합니다.
+> ⚠️ **`JWT_SECRET`과 `FRONTEND_URL`은 필수입니다.** 설정하지 않으면 서버가 시작되지 않습니다. GitHub에 공개된 예시 값은 절대 재사용하지 마세요.
 
 ```bash
 # 3. Docker로 시작
@@ -182,7 +186,7 @@ sudo docker compose up -d --build
 | 백엔드 | Express.js, TypeScript, Prisma ORM |
 | 데이터베이스 | SQLite |
 | 인증 | JWT (HS256) |
-| 보안 | Helmet, 전체 허용 CORS (홈랩), Rate Limiting |
+| 보안 | Helmet, CORS 화이트리스트, Rate Limiting |
 | 컨테이너 | Docker, Docker Compose |
 | 스케줄러 | node-cron (주간 자동 백업) |
 
@@ -195,6 +199,7 @@ sudo docker compose up -d --build
 ```env
 API_URL=http://서버IP:3001/api
 UPLOADS_URL=http://서버IP:3001/uploads
+FRONTEND_URL=http://서버IP:3000
 HOST_PROJECT_DIR=/home/사용자명/shektercare
 JWT_SECRET=강력한_랜덤_시크릿
 ```

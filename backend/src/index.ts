@@ -27,28 +27,15 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
 // ── 보안 헤더 (helmet) ──────────────────────────────────────────
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }, // 업로드 이미지 외부 접근 허용
 }));
 
-// ── CORS: 허용된 출처만 ──────────────────────────────────────────
-const allowedOrigins = [
-  FRONTEND_URL,
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-];
+// ── CORS: 모든 출처 허용 (내부망 / 홈랩용) ──────────────────────
 app.use(cors({
-  origin: (origin, callback) => {
-    // 같은 서버(curl, Postman 등)나 허용 목록이면 통과
-    if (!origin || allowedOrigins.some(o => origin.startsWith(o))) {
-      callback(null, true);
-    } else {
-      callback(new Error('CORS 정책에 의해 차단되었습니다.'));
-    }
-  },
+  origin: true,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],

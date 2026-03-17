@@ -11,7 +11,14 @@ const router = Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DB_PATH = path.join(__dirname, '..', '..', 'prisma', 'dev.db');
+// DATABASE_URL 환경변수에서 실제 DB 경로를 읽어옴
+// Docker: file:/app/data/dev.db → /app/data/dev.db
+// 로컬:   file:./prisma/dev.db  → <project>/prisma/dev.db
+const _dbUrl = process.env.DATABASE_URL || 'file:./prisma/dev.db';
+const _dbRelPath = _dbUrl.replace(/^file:/, '');
+const DB_PATH = path.isAbsolute(_dbRelPath)
+  ? _dbRelPath
+  : path.join(__dirname, '..', '..', _dbRelPath);
 const BACKUP_DIR = path.join(__dirname, '..', '..', 'backups');
 const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
 

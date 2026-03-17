@@ -5,6 +5,7 @@ import { dogsApi, sheltersApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Stethoscope, Building2, Calendar, ArrowLeft, Search, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
+import DogModal from '@/components/shelter/DogModal';
 
 export default function HospitalPage() {
   const { user } = useAuth();
@@ -13,6 +14,7 @@ export default function HospitalPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterShelterId, setFilterShelterId] = useState('');
+  const [selectedDogId, setSelectedDogId] = useState<string | null>(null);
 
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SHELTER_ADMIN';
 
@@ -134,7 +136,10 @@ export default function HospitalPage() {
                 return (
                   <tr key={dog.id} className="hover:bg-orange-50/30 transition-colors">
                     <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => setSelectedDogId(dog.id)}
+                        className="flex items-center gap-3 text-left hover:opacity-80 transition-opacity"
+                      >
                         {dog.photo ? (
                           <img src={dog.photo} alt={dog.name} className="w-9 h-9 rounded-full object-cover" />
                         ) : (
@@ -143,10 +148,10 @@ export default function HospitalPage() {
                           </div>
                         )}
                         <div>
-                          <p className="font-semibold text-gray-800">{dog.name}</p>
+                          <p className="font-semibold text-gray-800 hover:text-orange-600 transition-colors">{dog.name}</p>
                           <p className="text-xs text-gray-400">{dog.breed || '-'} {dog.age ? `· ${dog.age}살` : ''}</p>
                         </div>
-                      </div>
+                      </button>
                     </td>
                     <td className="px-4 py-4 hidden sm:table-cell">
                       <span className="flex items-center gap-1 text-gray-600">
@@ -184,6 +189,12 @@ export default function HospitalPage() {
           </table>
         </div>
       )}
+      <DogModal
+        dogId={selectedDogId}
+        isOpen={!!selectedDogId}
+        onClose={() => setSelectedDogId(null)}
+        onUpdate={load}
+      />
     </div>
   );
 }

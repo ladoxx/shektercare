@@ -63,13 +63,12 @@ cp .env.example .env
 nano .env
 ```
 
-Edit `.env` with your server's IP and your project path:
+Edit `.env` with your server's IP and project path:
 
 ```env
-# Your server's IP address or domain
+# Frontend URL shown in the browser (your server IP or domain)
 API_URL=http://YOUR_SERVER_IP:3001/api
 UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
-FRONTEND_URL=http://YOUR_SERVER_IP:3000
 
 # Absolute path to this project folder on your server
 # Example: /home/youruser/shektercare
@@ -79,6 +78,8 @@ HOST_PROJECT_DIR=/home/YOUR_USERNAME/shektercare
 # node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 JWT_SECRET=REPLACE_WITH_STRONG_RANDOM_SECRET
 ```
+
+> **Note:** `FRONTEND_URL` is no longer required. The backend accepts requests from all origins, making it suitable for homelabs where the server IP may change.
 
 ```bash
 # 3. Start with Docker
@@ -141,11 +142,12 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 | Dashboard | Live stats and recent activity |
 | Shelter Management | Shelters → Sections → Cages |
 | Dog Management | Register, update status, transfer, hospital |
-| Hospital Records | Admission / discharge tracking |
+| Hospital Records | Admission / discharge — click a dog's name to open its full detail card |
 | Adoption Management | Foster care → document upload → adoption |
 | Volunteer Applications | Approve / reject volunteer requests |
 | Reports | Excel export for dogs, cages, hospital, adoption |
 | User Management | Role-based access control |
+| Onboarding | Step-by-step tutorial shown to first-time users |
 
 ### Admin Panel (`/admin`)
 | Feature | Description |
@@ -154,7 +156,7 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 | Gallery Management | Upload and order images |
 | Login Page Editor | Title, subtitle, logo |
 | System Update | One-click GitHub pull + Docker rebuild |
-| Database Backup | Weekly auto-backup, manual backup, upload restore |
+| Database Backup | Weekly auto-backup, manual backup, download, upload restore |
 
 ---
 
@@ -178,9 +180,9 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 | Backend | Express.js, TypeScript, Prisma ORM |
 | Database | SQLite |
 | Auth | JWT (HS256) |
-| Security | Helmet, CORS whitelist, Rate limiting |
+| Security | Helmet, open CORS (homelab), Rate limiting |
 | Container | Docker, Docker Compose |
-| Scheduler | node-cron (weekly backup) |
+| Scheduler | node-cron (weekly auto-backup) |
 
 ---
 
@@ -191,7 +193,6 @@ Or use the **"GitHub Update"** button in the Admin Panel → System Update.
 ```env
 API_URL=http://YOUR_SERVER_IP:3001/api
 UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
-FRONTEND_URL=http://YOUR_SERVER_IP:3000
 HOST_PROJECT_DIR=/home/YOUR_USERNAME/shektercare
 JWT_SECRET=YOUR_STRONG_RANDOM_SECRET
 ```

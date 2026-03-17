@@ -66,10 +66,9 @@ nano .env
 `.env` 파일을 서버 IP와 프로젝트 경로에 맞게 수정:
 
 ```env
-# 서버 IP 또는 도메인
+# 브라우저에서 접속할 서버 IP 또는 도메인
 API_URL=http://서버IP:3001/api
 UPLOADS_URL=http://서버IP:3001/uploads
-FRONTEND_URL=http://서버IP:3000
 
 # 서버에서 이 프로젝트가 위치한 절대 경로
 # 예: /home/mrtr/shektercare
@@ -79,6 +78,8 @@ HOST_PROJECT_DIR=/home/사용자명/shektercare
 # node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 JWT_SECRET=강력한_랜덤_시크릿으로_교체
 ```
+
+> **참고:** `FRONTEND_URL`은 더 이상 필요하지 않습니다. 백엔드가 모든 출처의 요청을 허용하므로 IP가 자주 바뀌는 홈랩 환경에 적합합니다.
 
 ```bash
 # 3. Docker로 시작
@@ -142,11 +143,12 @@ sudo docker compose up -d --build
 | 대시보드 | 실시간 통계 및 최근 활동 |
 | 보호소 관리 | 보호소 → 구역 → 케이지 계층 관리 |
 | 강아지 관리 | 등록, 상태 변경, 이송, 병원 |
-| 병원 관리 | 입원/퇴원 기록 |
+| 병원 관리 | 입원/퇴원 기록 — 강아지 이름 클릭 시 상세 카드 열림 |
 | 입양 관리 | 임시 보호 → 서류 업로드 → 입양 처리 |
 | 자원봉사 신청 | 승인 / 거절 처리 |
 | 보고서 | 강아지·케이지·병원·입양 엑셀 내보내기 |
 | 사용자 관리 | 역할 기반 접근 제어 |
+| 온보딩 | 최초 로그인 시 단계별 사용법 안내 |
 
 ### 관리자 패널 (`/admin`)
 
@@ -156,7 +158,7 @@ sudo docker compose up -d --build
 | 갤러리 관리 | 이미지 업로드 및 순서 관리 |
 | 로그인 페이지 편집 | 타이틀, 부제목, 로고 |
 | 시스템 업데이트 | GitHub Pull + Docker 재빌드 원클릭 |
-| 데이터베이스 백업 | 주간 자동 백업, 수동 백업, 파일 업로드 복원 |
+| 데이터베이스 백업 | 주간 자동 백업, 수동 백업, 다운로드, 파일 업로드 복원 |
 
 ---
 
@@ -180,7 +182,7 @@ sudo docker compose up -d --build
 | 백엔드 | Express.js, TypeScript, Prisma ORM |
 | 데이터베이스 | SQLite |
 | 인증 | JWT (HS256) |
-| 보안 | Helmet, CORS 화이트리스트, Rate Limiting |
+| 보안 | Helmet, 전체 허용 CORS (홈랩), Rate Limiting |
 | 컨테이너 | Docker, Docker Compose |
 | 스케줄러 | node-cron (주간 자동 백업) |
 
@@ -193,7 +195,6 @@ sudo docker compose up -d --build
 ```env
 API_URL=http://서버IP:3001/api
 UPLOADS_URL=http://서버IP:3001/uploads
-FRONTEND_URL=http://서버IP:3000
 HOST_PROJECT_DIR=/home/사용자명/shektercare
 JWT_SECRET=강력한_랜덤_시크릿
 ```

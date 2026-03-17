@@ -391,6 +391,23 @@ async function main() {
     });
   }
 
+  // app_settings — sidebar & tab title
+  await prisma.websiteContent.create({
+    data: {
+      id: uuidv4(),
+      section: 'app_settings',
+      title: '앱 설정',
+      content: JSON.stringify({
+        siteTitle: '동물보호 관리 시스템',
+        sidebarTitle: '보호소 관리',
+        orgShortName: 'Animal Org',
+        sidebarLogoUrl: '',
+      }),
+      order: 1,
+      isVisible: true,
+    },
+  });
+
   console.log('웹사이트 콘텐츠 및 갤러리 생성 완료');
   console.log('');
   console.log('=== 시드 완료 ===');

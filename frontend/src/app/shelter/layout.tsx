@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
+import { contentApi } from '@/lib/api';
 
 interface NavItem {
   href: string;
@@ -37,12 +38,26 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [appSettings, setAppSettings] = useState<any>({});
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
     }
   }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    contentApi.getAll().then((data: any) => {
+      const raw = (data.content || []).find((c: any) => c.section === 'app_settings');
+      if (raw) {
+        try { setAppSettings(JSON.parse(raw.content || '{}')); } catch {}
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (appSettings.siteTitle) document.title = appSettings.siteTitle;
+  }, [appSettings.siteTitle]);
 
   if (isLoading) {
     return (
@@ -80,12 +95,16 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
       )}>
         {/* Logo */}
         <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-700/50">
-          <div className="w-9 h-9 bg-korean-500 rounded-xl flex items-center justify-center">
-            <PawPrintIcon className="w-5 h-5 text-white" />
+          <div className="w-9 h-9 bg-korean-500 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0">
+            {appSettings.sidebarLogoUrl ? (
+              <img src={appSettings.sidebarLogoUrl} alt="logo" className="w-full h-full object-cover" />
+            ) : (
+              <PawPrintIcon className="w-5 h-5 text-white" />
+            )}
           </div>
           <div>
-            <p className="font-bold text-sm">보호소 관리</p>
-            <p className="text-xs text-gray-400">Animal Org</p>
+            <p className="font-bold text-sm">{appSettings.sidebarTitle || '보호소 관리'}</p>
+            <p className="text-xs text-gray-400">{appSettings.orgShortName || 'Animal Org'}</p>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="ml-auto lg:hidden text-gray-400 hover:text-white">
             <X className="w-5 h-5" />

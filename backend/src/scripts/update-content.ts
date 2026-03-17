@@ -86,6 +86,17 @@ async function main() {
       }),
       order: 1,
     },
+    {
+      section: 'app_settings',
+      title: '앱 설정',
+      content: JSON.stringify({
+        siteTitle: '동물보호 관리 시스템',
+        sidebarTitle: '보호소 관리',
+        orgShortName: 'Animal Org',
+        sidebarLogoUrl: '',
+      }),
+      order: 1,
+    },
   ];
 
   for (const c of contents) {

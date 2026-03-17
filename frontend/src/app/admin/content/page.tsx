@@ -8,7 +8,7 @@ import {
   Save, Camera, Plus, Eye, EyeOff, ExternalLink,
   Type, AlignLeft, BarChart2, Megaphone, X, Check,
   Home, Info, Phone, Settings, Layout, ImageIcon,
-  Instagram, Youtube, Globe, Trash2, GripVertical, LogIn,
+  Instagram, Youtube, Globe, Trash2, GripVertical, LogIn, Monitor,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -71,7 +71,7 @@ export default function ContentPage() {
       const raw = data.content || [];
       setItems(raw.map((c: any) => {
         let parsed: any = {};
-        if (['header', 'footer', 'login_page'].includes(c.section)) {
+        if (['header', 'footer', 'login_page', 'app_settings'].includes(c.section)) {
           try { parsed = JSON.parse(c.content || '{}'); } catch {}
         }
         return { ...c, _parsed: parsed, _editing: false };
@@ -99,7 +99,7 @@ export default function ContentPage() {
     if (!item) return;
     setSaving(section);
     try {
-      const content = ['header', 'footer', 'login_page'].includes(section)
+      const content = ['header', 'footer', 'login_page', 'app_settings'].includes(section)
         ? JSON.stringify(item._parsed)
         : item.content;
       await contentApi.update(item.id, { title: item.title, content, imageUrl: item.imageUrl });
@@ -144,6 +144,7 @@ export default function ContentPage() {
   const contact = getSection('contact');
   const aboutPage = getSection('about_page');
   const loginPage = getSection('login_page');
+  const appSettings = getSection('app_settings');
 
   const SaveBtn = ({ section }: { section: string }) => (
     <Button size="sm" loading={saving === section} onClick={() => saveSection(section)}>
@@ -539,6 +540,65 @@ export default function ContentPage() {
       {/* ── 기타 ── */}
       {activeTab === 'gallery_settings' && (
         <div className="space-y-5">
+
+          {/* App Settings */}
+          {appSettings ? (
+            <SectionCard title="앱 설정 (사이드바 & 브라우저 탭)" icon={Monitor} iconColor="bg-violet-100 text-violet-600" section="app_settings">
+              <Field label="브라우저 탭 제목" hint="(창 상단에 표시되는 제목)">
+                <TextInput value={appSettings._parsed?.siteTitle} onChange={(v: string) => updateParsed('app_settings', 'siteTitle', v)}
+                  placeholder="Pati Dostları - 동물보호 관리" />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="사이드바 메인 텍스트">
+                  <TextInput value={appSettings._parsed?.sidebarTitle} onChange={(v: string) => updateParsed('app_settings', 'sidebarTitle', v)}
+                    placeholder="보호소 관리" />
+                </Field>
+                <Field label="사이드바 서브 텍스트 (도메인 등)">
+                  <TextInput value={appSettings._parsed?.orgShortName} onChange={(v: string) => updateParsed('app_settings', 'orgShortName', v)}
+                    placeholder="Animal Org" />
+                </Field>
+              </div>
+              <Field label="사이드바 로고 이미지 (선택 — 없으면 발바닥 아이콘)">
+                <div className="flex gap-2">
+                  <input value={appSettings._parsed?.sidebarLogoUrl || ''} onChange={e => updateParsed('app_settings', 'sidebarLogoUrl', e.target.value)}
+                    placeholder="https://... 또는 파일 업로드"
+                    className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-400" />
+                  <label className="cursor-pointer border border-gray-200 rounded-xl px-3 py-2 text-sm hover:bg-gray-50 flex items-center gap-1 text-gray-700">
+                    <Camera className="w-4 h-4" /> 업로드
+                    <input type="file" accept="image/*" className="hidden"
+                      onChange={async e => {
+                        const f = e.target.files?.[0]; if (!f) return;
+                        const r = await uploadApi.uploadImage(f);
+                        updateParsed('app_settings', 'sidebarLogoUrl', r.url);
+                      }} />
+                  </label>
+                </div>
+                {appSettings._parsed?.sidebarLogoUrl && (
+                  <div className="flex items-center gap-3 mt-2">
+                    <div className="w-10 h-10 bg-gray-800 rounded-xl overflow-hidden flex-shrink-0">
+                      <img src={appSettings._parsed.sidebarLogoUrl} alt="logo" className="w-full h-full object-cover" />
+                    </div>
+                    <button onClick={() => updateParsed('app_settings', 'sidebarLogoUrl', '')}
+                      className="text-xs text-red-500 hover:text-red-700">삭제</button>
+                  </div>
+                )}
+              </Field>
+            </SectionCard>
+          ) : (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
+              <p className="text-sm text-amber-700">앱 설정이 없습니다</p>
+              <Button size="sm" onClick={() => createMissing('app_settings', {
+                title: '앱 설정',
+                content: JSON.stringify({
+                  siteTitle: '동물보호 관리 시스템',
+                  sidebarTitle: '보호소 관리',
+                  orgShortName: 'Animal Org',
+                  sidebarLogoUrl: '',
+                }),
+              })}>생성</Button>
+            </div>
+          )}
+
           {/* Login Page */}
           {loginPage ? (
             <SectionCard title="로그인 페이지" icon={LogIn} iconColor="bg-korean-100 text-korean-600" section="login_page">
@@ -596,7 +656,7 @@ export default function ContentPage() {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h2 className="font-semibold text-gray-900 mb-2">전체 섹션 상태</h2>
             <div className="space-y-2 mt-4">
-              {['hero', 'about', 'stats', 'cta', 'contact', 'header', 'footer', 'about_page', 'login_page'].map(s => {
+              {['hero', 'about', 'stats', 'cta', 'contact', 'header', 'footer', 'about_page', 'login_page', 'app_settings'].map(s => {
                 const item = getSection(s);
                 return (
                   <div key={s} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">

@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
@@ -27,22 +29,64 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
+// ── 보안 헤더 (helmet) ──────────────────────────────────────────
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }, // 업로드 이미지 외부 접근 허용
+}));
+
+// ── CORS: 허용된 출처만 ──────────────────────────────────────────
+const allowedOrigins = [
+  FRONTEND_URL,
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    // 같은 서버(curl, Postman 등)나 허용 목록이면 통과
+    if (!origin || allowedOrigins.some(o => origin.startsWith(o))) {
+      callback(null, true);
+    } else {
+      callback(new Error('CORS 정책에 의해 차단되었습니다.'));
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// ── Rate Limiting ────────────────────────────────────────────────
+// 로그인 전용: 15분에 20번
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: '너무 많은 로그인 시도입니다. 15분 후 다시 시도하세요.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
+// 전체 API: 1분에 200번
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 200,
+  message: { error: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+// 업로드 파일 정적 서빙
 const uploadsPath = path.join(__dirname, '..', 'uploads');
 app.use('/uploads', express.static(uploadsPath));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// Rate limit 적용
+app.use('/api/auth/login', loginLimiter);
+app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);
 app.use('/api/shelters', sheltersRouter);
@@ -65,7 +109,12 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
-  console.log(`Uploads directory: ${uploadsPath}`);
+
+  // JWT 시크릿 경고
+  const secret = process.env.JWT_SECRET || '';
+  if (!secret || secret.length < 32 || secret.includes('change-me') || secret.includes('secret')) {
+    console.warn('⚠️  경고: JWT_SECRET이 취약합니다. .env 파일에서 강력한 시크릿으로 변경하세요!');
+  }
 });
 
 // 매주 월요일 새벽 3시에 자동 백업

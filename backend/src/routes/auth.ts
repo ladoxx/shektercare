@@ -7,7 +7,7 @@ import { AuthRequest } from '../types/index.js';
 
 const router = Router();
 const prisma = new PrismaClient();
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret';
+const JWT_SECRET = process.env.JWT_SECRET!;
 
 // POST /api/auth/login
 router.post('/login', async (req: Request, res: Response): Promise<void> => {

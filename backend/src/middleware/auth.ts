@@ -2,7 +2,8 @@ import { Response, NextFunction } from 'express';
 import jwt from 'jwt-simple';
 import { AuthRequest, JWTPayload, UserRole } from '../types/index.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET 환경변수가 설정되지 않았습니다.');
 
 export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction): void {
   const authHeader = req.headers['authorization'];
@@ -15,7 +16,7 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const payload = jwt.decode(token, JWT_SECRET) as JWTPayload;
+    const payload = jwt.decode(token, JWT_SECRET!) as JWTPayload;
     req.user = payload;
     next();
   } catch {

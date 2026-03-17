@@ -6,7 +6,7 @@ services:
       - "3001:3001"
     environment:
       - DATABASE_URL=file:/app/data/dev.db
-      - JWT_SECRET=sheltercare-jwt-secret-change-me
+      - JWT_SECRET=${JWT_SECRET:-f35350e7d8cc6f7d0b663a1f6c4e60a8db54729ff931b2bb46a2b829f24ab35552946432ec4139261fbfb23c28981d32}
       - PORT=3001
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - PROJECT_DIR=/project

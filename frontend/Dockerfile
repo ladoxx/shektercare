@@ -7,7 +7,6 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-# Build time API URL - runtime'da getApiUrl() override eder
 ENV NEXT_PUBLIC_API_URL=http://localhost:3001/api
 ENV NEXT_PUBLIC_UPLOADS_URL=http://localhost:3001/uploads
 RUN npm run build
@@ -16,6 +15,7 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
+# public 폴더가 없을 수도 있으므로 builder에서 먼저 생성 보장
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static

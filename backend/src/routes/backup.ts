@@ -1,0 +1,136 @@
+import { Router, Response } from 'express';
+import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { AuthRequest, UserRole } from '../types/index.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+
+const router = Router();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const DB_PATH = path.join(__dirname, '..', '..', 'prisma', 'dev.db');
+const BACKUP_DIR = path.join(__dirname, '..', '..', 'backups');
+const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
+
+if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+function getBackupList() {
+  if (!fs.existsSync(BACKUP_DIR)) return [];
+  return fs.readdirSync(BACKUP_DIR)
+    .filter(f => f.endsWith('.db'))
+    .map(f => {
+      const filePath = path.join(BACKUP_DIR, f);
+      const stat = fs.statSync(filePath);
+      return {
+        filename: f,
+        size: stat.size,
+        createdAt: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function createBackup(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.db`;
+  const dest = path.join(BACKUP_DIR, filename);
+
+  fs.copyFileSync(DB_PATH, dest);
+
+  // 오래된 백업 자동 삭제
+  const all = getBackupList();
+  if (all.length > MAX_BACKUPS) {
+    all.slice(MAX_BACKUPS).forEach(b => {
+      fs.unlinkSync(path.join(BACKUP_DIR, b.filename));
+    });
+  }
+
+  console.log(`[Backup] 백업 생성: ${filename}`);
+  return filename;
+}
+
+// GET /api/backup/list
+router.get('/list', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const backups = getBackupList();
+    res.json({ backups });
+  } catch (error) {
+    res.status(500).json({ error: '백업 목록을 불러오지 못했습니다.' });
+  }
+});
+
+// POST /api/backup/create
+router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const filename = createBackup();
+    res.json({ success: true, filename, message: '백업이 생성되었습니다.' });
+  } catch (error) {
+    console.error('Backup error:', error);
+    res.status(500).json({ error: '백업 생성에 실패했습니다.' });
+  }
+});
+
+// 토큰을 쿼리 파라미터로도 허용 (다운로드용)
+const tokenFromQuery = (req: any, _res: any, next: any) => {
+  if (req.query.token && !req.headers.authorization) {
+    req.headers.authorization = `Bearer ${req.query.token}`;
+  }
+  next();
+};
+
+// GET /api/backup/download/:filename
+router.get('/download/:filename', tokenFromQuery, authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const filename = path.basename(req.params.filename); // path traversal 방지
+    const filePath = path.join(BACKUP_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+    res.download(filePath, filename);
+  } catch (error) {
+    res.status(500).json({ error: '다운로드에 실패했습니다.' });
+  }
+});
+
+// POST /api/backup/restore/:filename
+router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const filename = path.basename(req.params.filename);
+    const filePath = path.join(BACKUP_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+    // 복원 전 현재 DB를 임시 백업
+    const tempName = `before_restore_${Date.now()}.db`;
+    fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
+    // 복원
+    fs.copyFileSync(filePath, DB_PATH);
+    res.json({ success: true, message: `${filename} 으로 복원되었습니다. 서버를 재시작하면 적용됩니다.` });
+  } catch (error) {
+    console.error('Restore error:', error);
+    res.status(500).json({ error: '복원에 실패했습니다.' });
+  }
+});
+
+// DELETE /api/backup/:filename
+router.delete('/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const filename = path.basename(req.params.filename);
+    const filePath = path.join(BACKUP_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+    fs.unlinkSync(filePath);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: '삭제에 실패했습니다.' });
+  }
+});
+
+export default router;

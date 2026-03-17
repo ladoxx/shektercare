@@ -17,6 +17,9 @@ backend/prisma/*.db-journal
 backend/uploads/*
 !backend/uploads/.gitkeep
 
+# Backups (DB 백업 파일은 git에 올리지 않음)
+backend/backups/
+
 # Build
 frontend/.next/
 backend/dist/

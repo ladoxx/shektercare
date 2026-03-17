@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { contentApi } from '@/lib/api';
+import { contentApi, backupApi } from '@/lib/api';
 import api from '@/lib/api';
-import { FileText, Image, Edit, Plus, ExternalLink, RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2 } from 'lucide-react';
+import { FileText, Image, Edit, Plus, ExternalLink, RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2, Database, Download, RotateCcw, Trash2, Plus as PlusIcon } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function AdminDashboard() {
   const [contentCount, setContentCount] = useState(0);
@@ -13,6 +14,9 @@ export default function AdminDashboard() {
   const [gitInfo, setGitInfo] = useState<{ commit: string; message: string; date: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'loading' | 'up_to_date' | 'updating' | 'error'>('idle');
   const [updateMsg, setUpdateMsg] = useState('');
+  const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [creatingBackup, setCreatingBackup] = useState(false);
 
   useEffect(() => {
     contentApi.getAllAuth()
@@ -23,9 +27,58 @@ export default function AdminDashboard() {
       .catch(console.error)
       .finally(() => setIsLoading(false));
 
-    // Git bilgisini al
     api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
+    loadBackups();
   }, []);
+
+  const loadBackups = async () => {
+    setBackupLoading(true);
+    try {
+      const data = await backupApi.list();
+      setBackups(data.backups || []);
+    } catch {}
+    finally { setBackupLoading(false); }
+  };
+
+  const handleCreateBackup = async () => {
+    setCreatingBackup(true);
+    try {
+      const data = await backupApi.create();
+      toast.success(data.message || '백업 생성 완료');
+      loadBackups();
+    } catch {
+      toast.error('백업 생성에 실패했습니다.');
+    } finally {
+      setCreatingBackup(false);
+    }
+  };
+
+  const handleRestore = async (filename: string) => {
+    if (!confirm(`"${filename}" 으로 데이터를 복원하시겠습니까?\n현재 데이터는 임시 백업됩니다.`)) return;
+    try {
+      const data = await backupApi.restore(filename);
+      toast.success(data.message);
+    } catch {
+      toast.error('복원에 실패했습니다.');
+    }
+  };
+
+  const handleDeleteBackup = async (filename: string) => {
+    if (!confirm(`"${filename}" 백업을 삭제하시겠습니까?`)) return;
+    try {
+      await backupApi.delete(filename);
+      toast.success('삭제되었습니다.');
+      loadBackups();
+    } catch {
+      toast.error('삭제에 실패했습니다.');
+    }
+  };
+
+  const formatSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  };
 
   const handleUpdate = async () => {
     setUpdateStatus('loading');
@@ -151,6 +204,77 @@ export default function AdminDashboard() {
         <p className="text-xs text-gray-400 mt-2">
           GitHub 저장소에서 최신 코드를 가져와 자동으로 재빌드합니다.
         </p>
+      </div>
+
+      {/* 데이터베이스 백업 */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Database className="w-5 h-5 text-gray-600" />
+            <h2 className="font-semibold text-gray-900">데이터베이스 백업</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-400 bg-gray-50 px-2 py-1 rounded-lg">매주 월요일 03:00 자동 백업</span>
+            <button
+              onClick={handleCreateBackup}
+              disabled={creatingBackup}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-korean-600 hover:bg-korean-700 text-white text-sm font-medium rounded-xl transition-colors disabled:opacity-50"
+            >
+              {creatingBackup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusIcon className="w-3.5 h-3.5" />}
+              지금 백업
+            </button>
+          </div>
+        </div>
+
+        {backupLoading ? (
+          <div className="flex items-center justify-center py-8 text-gray-400 text-sm">
+            <Loader2 className="w-4 h-4 animate-spin mr-2" /> 불러오는 중...
+          </div>
+        ) : backups.length === 0 ? (
+          <div className="text-center py-8 text-gray-400 text-sm">
+            <Database className="w-8 h-8 mx-auto mb-2 opacity-30" />
+            <p>백업 파일이 없습니다.</p>
+            <p className="text-xs mt-1">지금 백업 버튼을 눌러 첫 백업을 만드세요.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {backups.map((b) => (
+              <div key={b.filename} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors">
+                <Database className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-800 truncate">{b.filename}</p>
+                  <p className="text-xs text-gray-400">
+                    {new Date(b.createdAt).toLocaleString('ko-KR')} · {formatSize(b.size)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => backupApi.download(b.filename)}
+                    className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                    title="다운로드"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleRestore(b.filename)}
+                    className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors"
+                    title="이 백업으로 복원"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteBackup(b.filename)}
+                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                    title="삭제"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-gray-400 mt-3">최대 12개 백업 보관 (약 3개월치). 오래된 백업은 자동 삭제됩니다.</p>
       </div>
 
       {/* Quick Actions */}

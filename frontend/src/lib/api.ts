@@ -189,4 +189,17 @@ export const volunteersApi = {
   delete: (id: string) => api.delete(`/volunteers/${id}`).then(r => r.data),
 };
 
+// Backup
+export const backupApi = {
+  list: () => api.get('/backup/list').then(r => r.data),
+  create: () => api.post('/backup/create').then(r => r.data),
+  download: (filename: string) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    const url = `${getApiUrl()}/backup/download/${filename}${token ? `?token=${token}` : ''}`;
+    window.open(url, '_blank');
+  },
+  restore: (filename: string) => api.post(`/backup/restore/${filename}`).then(r => r.data),
+  delete: (filename: string) => api.delete(`/backup/${filename}`).then(r => r.data),
+};
+
 export default api;

@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import cron from 'node-cron';
 
 import authRouter from './routes/auth.js';
 import sheltersRouter from './routes/shelters.js';
@@ -17,6 +18,7 @@ import uploadRouter from './routes/upload.js';
 import volunteersRouter from './routes/volunteers.js';
 import systemRouter from './routes/system.js';
 import fosterRouter from './routes/foster.js';
+import backupRouter, { createBackup } from './routes/backup.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +57,7 @@ app.use('/api/upload', uploadRouter);
 app.use('/api/volunteers', volunteersRouter);
 app.use('/api/system', systemRouter);
 app.use('/api/foster', fosterRouter);
+app.use('/api/backup', backupRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });
@@ -63,6 +66,16 @@ app.use((req, res) => {
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
   console.log(`Uploads directory: ${uploadsPath}`);
+});
+
+// 매주 월요일 새벽 3시에 자동 백업
+cron.schedule('0 3 * * 1', () => {
+  try {
+    const filename = createBackup();
+    console.log(`[Backup] 주간 자동 백업 완료: ${filename}`);
+  } catch (e) {
+    console.error('[Backup] 자동 백업 실패:', e);
+  }
 });
 
 export default app;

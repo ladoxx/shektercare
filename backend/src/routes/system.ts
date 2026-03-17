@@ -2,15 +2,25 @@ import { Router, Response } from 'express';
 import { exec } from 'child_process';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 const router = Router();
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Docker → PROJECT_DIR env, 로컬 → backend/src/routes의 3단계 위
+function getProjectDir(): string {
+  return process.env.PROJECT_DIR || path.join(__dirname, '..', '..', '..');
+}
+
 // GET /api/system/status
 router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
-  const projectDir = process.env.PROJECT_DIR || '/project';
-  exec(`cd ${projectDir} && git log -1 --format="%H|%s|%ai" 2>&1`, (err, stdout) => {
+  const projectDir = getProjectDir();
+  exec(`cd "${projectDir}" && git log -1 --format="%H|%s|%ai" 2>&1`, (err, stdout) => {
     if (err) {
-      res.json({ commit: null, message: 'Git bilgisi alınamadı', date: null });
+      res.json({ commit: null, message: 'Git 정보를 불러올 수 없습니다.', date: null });
       return;
     }
     const [hash, message, date] = stdout.trim().split('|');
@@ -20,12 +30,11 @@ router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asyn
 
 // POST /api/system/update
 router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
-  const projectDir = process.env.PROJECT_DIR || '/project';
+  const projectDir = getProjectDir();
 
-  // Önce git pull sonucunu al
-  exec(`cd ${projectDir} && git pull origin main 2>&1`, { timeout: 30000 }, (err, stdout) => {
+  exec(`cd "${projectDir}" && git pull origin main 2>&1`, { timeout: 30000 }, (err, stdout) => {
     if (err) {
-      res.status(500).json({ error: 'Git pull başarısız: ' + stdout });
+      res.status(500).json({ error: 'git pull 실패: ' + stdout.trim() });
       return;
     }
 
@@ -44,17 +53,19 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
       detail: pullResult
     });
 
-    // Rebuild arka planda
-    setTimeout(() => {
-      exec(
-        `cd ${projectDir} && docker compose up -d --build 2>&1`,
-        { timeout: 300000 },
-        (buildErr, buildStdout) => {
-          if (buildErr) console.error('Build error:', buildErr);
-          else console.log('Update complete:', buildStdout?.slice(-200));
-        }
-      );
-    }, 500);
+    // Docker 환경이면 rebuild, 로컬이면 그냥 완료
+    if (process.env.PROJECT_DIR) {
+      setTimeout(() => {
+        exec(
+          `cd "${projectDir}" && docker compose up -d --build 2>&1`,
+          { timeout: 300000 },
+          (buildErr, buildStdout) => {
+            if (buildErr) console.error('Build error:', buildErr);
+            else console.log('Update complete:', buildStdout?.slice(-200));
+          }
+        );
+      }, 500);
+    }
   });
 });
 

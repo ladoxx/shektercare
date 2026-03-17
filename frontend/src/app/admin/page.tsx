@@ -98,7 +98,8 @@ export default function AdminDashboard() {
       }
     } catch (err: any) {
       setUpdateStatus('error');
-      setUpdateMsg(err.response?.data?.error || '업데이트 중 오류가 발생했습니다.');
+      const detail = err.response?.data?.error || err.message || '업데이트 중 오류가 발생했습니다.';
+      setUpdateMsg(detail);
     }
   };
 

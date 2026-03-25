@@ -21,31 +21,61 @@ shektercare/
 
 ## 🚀 실행 방법
 
-### 방법 1 — 로컬 개발 (Node.js)
+### 방법 1 — VPS / 서버 (Node.js, Docker 없이)
 
-**요구사항:** Node.js 18 이상
+**요구사항:** Node.js 20 이상
 
 ```bash
 # 1. 저장소 클론
 git clone https://github.com/ladoxx/shektercare.git
 cd shektercare
 
-# 2. 패키지 설치
+# 2. 백엔드 환경변수 설정
+cp backend/.env.example backend/.env
+nano backend/.env
+```
+
+`backend/.env` 파일에 아래 내용 입력:
+
+```env
+DATABASE_URL="file:./dev.db"
+JWT_SECRET=여기에_강력한_랜덤_시크릿_입력
+PORT=3001
+FRONTEND_URL=http://서버IP:3000
+```
+
+```bash
+# 3. 프론트엔드 환경변수 설정
+cp frontend/.env.local.example frontend/.env.local
+nano frontend/.env.local
+```
+
+`frontend/.env.local` 파일에 아래 내용 입력:
+
+```env
+NEXT_PUBLIC_API_URL=http://서버IP:3001/api
+NEXT_PUBLIC_UPLOADS_URL=http://서버IP:3001/uploads
+```
+
+```bash
+# 4. 패키지 설치
 npm install --prefix backend
 npm install --prefix frontend
 
-# 3. 데이터베이스 초기화
+# 5. 데이터베이스 초기화
 cd backend
 npx prisma db push
 npm run db:seed
 cd ..
 
-# 4. 서버 시작 (백엔드 + 프론트엔드 동시)
+# 6. 서버 시작 (백엔드 + 프론트엔드 동시)
 npm install
 npm run dev
 ```
 
-접속: http://localhost:3000
+접속: http://서버IP:3000
+
+> **참고:** 프로덕션 환경에서는 `npm run build --prefix frontend` 로 빌드하고 PM2 같은 프로세스 매니저를 사용하세요.
 
 ---
 

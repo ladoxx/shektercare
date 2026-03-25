@@ -21,31 +21,61 @@ shektercare/
 
 ## 🚀 Quick Start
 
-### Option 1 — Local Development (Node.js)
+### Option 1 — VPS / Server (Node.js, no Docker)
 
-**Requirements:** Node.js 18+
+**Requirements:** Node.js 20+
 
 ```bash
 # 1. Clone the repository
 git clone https://github.com/ladoxx/shektercare.git
 cd shektercare
 
-# 2. Install dependencies
+# 2. Create backend .env
+cp backend/.env.example backend/.env
+nano backend/.env
+```
+
+Set these values in `backend/.env`:
+
+```env
+DATABASE_URL="file:./dev.db"
+JWT_SECRET=REPLACE_WITH_STRONG_RANDOM_SECRET
+PORT=3001
+FRONTEND_URL=http://YOUR_SERVER_IP:3000
+```
+
+```bash
+# 3. Create frontend .env.local
+cp frontend/.env.local.example frontend/.env.local
+nano frontend/.env.local
+```
+
+Set these values in `frontend/.env.local`:
+
+```env
+NEXT_PUBLIC_API_URL=http://YOUR_SERVER_IP:3001/api
+NEXT_PUBLIC_UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
+```
+
+```bash
+# 4. Install dependencies
 npm install --prefix backend
 npm install --prefix frontend
 
-# 3. Initialize database
+# 5. Initialize database
 cd backend
 npx prisma db push
 npm run db:seed
 cd ..
 
-# 4. Start both servers
+# 6. Start both servers
 npm install
 npm run dev
 ```
 
-Visit: http://localhost:3000
+Visit: http://YOUR_SERVER_IP:3000
+
+> **Note:** For production use, build the frontend with `npm run build --prefix frontend` and use a process manager like PM2.
 
 ---
 

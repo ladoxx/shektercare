@@ -124,14 +124,14 @@ export default function AdminDashboard() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-5 max-w-4xl">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">사이트 관리 패널</h1>
-        <p className="text-gray-500 text-sm mt-1">웹사이트 콘텐츠를 관리하세요.</p>
+        <h1 className="text-xl font-bold text-gray-900">사이트 관리 패널</h1>
+        <p className="text-gray-500 text-sm mt-0.5">웹사이트 콘텐츠를 관리하세요.</p>
       </div>
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center">
@@ -163,14 +163,14 @@ export default function AdminDashboard() {
       </div>
 
       {/* 시스템 업데이트 */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <div className="flex items-center justify-between mb-4">
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
+        <div className="flex items-start justify-between mb-4 gap-2">
           <div className="flex items-center gap-2">
-            <GitBranch className="w-5 h-5 text-gray-600" />
+            <GitBranch className="w-5 h-5 text-gray-600 flex-shrink-0" />
             <h2 className="font-semibold text-gray-900">시스템 업데이트</h2>
           </div>
           {gitInfo && (
-            <span className="text-xs text-gray-400 font-mono bg-gray-50 px-2 py-1 rounded-lg">
+            <span className="text-xs text-gray-400 font-mono bg-gray-50 px-2 py-1 rounded-lg shrink-0">
               {gitInfo.commit}
             </span>
           )}
@@ -228,14 +228,14 @@ export default function AdminDashboard() {
       </div>
 
       {/* 데이터베이스 백업 */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <div className="flex items-center justify-between mb-4">
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <Database className="w-5 h-5 text-gray-600" />
+            <Database className="w-5 h-5 text-gray-600 flex-shrink-0" />
             <h2 className="font-semibold text-gray-900">데이터베이스 백업</h2>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400 bg-gray-50 px-2 py-1 rounded-lg">매주 월요일 03:00 자동 백업</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-gray-400 bg-gray-50 px-2 py-1 rounded-lg">매주 월요일 03:00 자동</span>
             <button
               onClick={handleCreateBackup}
               disabled={creatingBackup}
@@ -345,9 +345,9 @@ export default function AdminDashboard() {
       </div>
 
       {/* Quick Actions */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
         <h2 className="font-semibold text-gray-900 mb-4">빠른 메뉴</h2>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Link href="/admin/content" className="flex items-center gap-3 p-4 border border-gray-100 rounded-xl hover:border-primary-300 hover:bg-primary-50 transition-all">
             <Edit className="w-5 h-5 text-primary-600" />
             <div>

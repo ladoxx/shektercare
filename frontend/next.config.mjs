@@ -1,6 +1,20 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        stream: false,
+        crypto: false,
+        path: false,
+        os: false,
+        zlib: false,
+      };
+    }
+    return config;
+  },
   outputFileTracingRoot: process.cwd(),
   images: {
     unoptimized: true,

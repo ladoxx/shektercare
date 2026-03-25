@@ -10,6 +10,9 @@ services:
       - PORT=3001
       - FRONTEND_URL=${FRONTEND_URL}
       - PROJECT_DIR=/project
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_NAME=${ADMIN_NAME:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
     volumes:
       - db_data:/app/data
       - uploads_data:/app/uploads

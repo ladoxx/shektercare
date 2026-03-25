@@ -10,9 +10,10 @@ import { Dog, UserRole } from '@/types';
 import { dogsApi, uploadApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cn, getDogStatusText, getDogStatusColor, formatDate, getGenderText } from '@/lib/utils';
-import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid } from 'lucide-react';
+import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet } from 'lucide-react';
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
 import toast from 'react-hot-toast';
+import { exportDogCard } from '@/lib/excel';
 
 interface DogModalProps {
   dogId: string | null;
@@ -351,6 +352,12 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 </p>
               </div>
               <div className="flex gap-2">
+                {!isEditing && (
+                  <Button variant="outline" size="sm" onClick={() => exportDogCard(dog).catch(() => alert('저장 실패'))}>
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    카드 저장
+                  </Button>
+                )}
                 {canEdit && !isEditing && (
                   <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
                     <Edit3 className="w-3.5 h-3.5" />
@@ -561,6 +568,16 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       disabled={!isEditing}
                     />
                     <span className="text-sm text-gray-700">특별 관리 필요</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 rounded text-korean-600"
+                      checked={isEditing ? (formData.fosterEligible || false) : (dog.fosterEligible || false)}
+                      onChange={e => setFormData(p => ({ ...p, fosterEligible: e.target.checked }))}
+                      disabled={!isEditing}
+                    />
+                    <span className="text-sm text-gray-700">임시 보호 가능</span>
                   </label>
                 </div>
                 {dog.hospitalRecords && dog.hospitalRecords.length > 0 && (

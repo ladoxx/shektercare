@@ -101,6 +101,7 @@ export interface Dog {
   hospitalDate?: string | null;
   returnDate?: string | null;
   specialCare: boolean;
+  fosterEligible: boolean;
   adopted: boolean;
   adoptionDate?: string | null;
   notes?: string | null;

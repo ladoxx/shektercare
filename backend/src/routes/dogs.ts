@@ -10,7 +10,7 @@ const prisma = new PrismaClient();
 // GET /api/dogs
 router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { shelterId, sectionId, status, search, page = '1', limit = '50' } = req.query;
+    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible } = req.query;
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
 
     const where: any = {};
@@ -24,6 +24,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
         { registrationNumber: { contains: search as string } },
       ];
     }
+    if (fosterEligible === 'true') where.fosterEligible = true;
 
     // SHELTER_MANAGER can only see their shelter's dogs
     if (req.user?.role === UserRole.SHELTER_MANAGER && req.user.shelterId) {
@@ -203,7 +204,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const {
       name, photo, registrationNumber, breed, gender, age, weight, color,
       character, healthStatus, vaccineStatus, neutered, arrivalDate,
-      shelterId, sectionId, specialCare, notes,
+      shelterId, sectionId, specialCare, fosterEligible, notes,
     } = req.body;
 
     const dog = await prisma.dog.update({
@@ -225,6 +226,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
         shelterId,
         sectionId,
         specialCare,
+        fosterEligible,
         notes,
       },
       include: {

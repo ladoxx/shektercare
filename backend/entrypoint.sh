@@ -18,17 +18,22 @@ fi
 echo "Running prisma db push..."
 npx prisma db push --skip-generate
 
-echo "Checking if seed is needed..."
+echo "Checking if initialization is needed..."
 node -e "
 const { PrismaClient } = require('@prisma/client');
 const p = new PrismaClient();
 p.user.count().then(c => {
   if (c === 0) {
     const { execSync } = require('child_process');
-    console.log('Seeding database...');
-    execSync('npx tsx src/scripts/seed.ts', { stdio: 'inherit' });
+    if (process.env.ADMIN_EMAIL) {
+      console.log('Fresh install detected — creating admin account...');
+      execSync('npx tsx src/scripts/init-admin.ts', { stdio: 'inherit' });
+    } else {
+      console.log('Dev mode — running full seed with sample data...');
+      execSync('npx tsx src/scripts/seed.ts', { stdio: 'inherit' });
+    }
   } else {
-    console.log('Database already has data, skipping seed.');
+    console.log('Database already has data, skipping initialization.');
   }
   p.\$disconnect();
 }).catch(e => { console.error(e); p.\$disconnect(); });

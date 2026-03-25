@@ -1,0 +1,62 @@
+import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { v4 as uuidv4 } from 'uuid';
+
+const prisma = new PrismaClient();
+
+async function main() {
+  const email    = process.env.ADMIN_EMAIL    || 'admin@example.com';
+  const password = process.env.ADMIN_PASSWORD || 'admin123';
+  const name     = process.env.ADMIN_NAME     || '관리자';
+
+  console.log('=== 초기 관리자 계정 생성 ===');
+
+  // 관리자 생성
+  const hash = await bcrypt.hash(password, 10);
+  const admin = await prisma.user.create({
+    data: { id: uuidv4(), name, email, password: hash, role: 'SUPER_ADMIN', isActive: true },
+  });
+  console.log(`✓ 관리자 생성: ${admin.email}`);
+
+  // 기본 웹사이트 콘텐츠 (샘플 데이터 없음)
+  const contents = [
+    { section: 'hero',       title: '동물보호 관리 시스템',    content: '보호소의 모든 동물을 체계적으로 관리하세요.',         order: 1 },
+    { section: 'about',      title: '소개',                    content: '우리 보호소에 대한 소개를 여기에 입력하세요.',          order: 1 },
+    { section: 'contact',    title: '연락처',                  content: '주소: \n전화: \n이메일: \n운영시간: ',               order: 1 },
+    { section: 'stats',      title: '통계',                    content: '0|구조된 동물\n0|입양 완료\n0|자원봉사자\n0|활동 연수', order: 1 },
+    { section: 'cta',        title: '함께해요',                content: '자원봉사, 후원, 입양을 통해 동물들에게 희망을 주세요.', order: 1 },
+    {
+      section: 'header', title: '보호소', order: 1,
+      content: JSON.stringify({ orgName: '동물보호센터', logoUrl: '', slogan: '', volunteerBtnText: '자원봉사 신청' }),
+    },
+    {
+      section: 'footer', title: '보호소', order: 1,
+      content: JSON.stringify({ orgName: '동물보호센터', description: '', registrationNo: '', representative: '', copyright: 'Copyright © 2024' }),
+    },
+    { section: 'about_page', title: '소개 페이지', content: '보호소 소개 내용을 여기에 입력하세요.', order: 1 },
+    {
+      section: 'login_page', title: '로그인 페이지 설정', order: 1,
+      content: JSON.stringify({ title: '동물보호 관리 시스템', subtitle: '로그인하여 보호소를 관리하세요', logoUrl: '' }),
+    },
+    {
+      section: 'app_settings', title: '앱 설정', order: 1,
+      content: JSON.stringify({ siteTitle: '동물보호 관리 시스템', sidebarTitle: '보호소 관리', orgShortName: '보호소', sidebarLogoUrl: '' }),
+    },
+  ];
+
+  for (const c of contents) {
+    await prisma.websiteContent.create({
+      data: { id: uuidv4(), isVisible: true, imageUrl: null, ...c },
+    });
+    console.log(`✓ ${c.section} 콘텐츠 생성`);
+  }
+
+  console.log('');
+  console.log('=== 초기화 완료 ===');
+  console.log(`이메일: ${email}`);
+  console.log('보호소와 강아지는 관리자 패널에서 직접 추가하세요.');
+}
+
+main()
+  .catch(e => { console.error('오류:', e); process.exit(1); })
+  .finally(async () => { await prisma.$disconnect(); });

@@ -10,8 +10,9 @@ import DogForm from '@/components/shelter/DogForm';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import Badge from '@/components/ui/Badge';
 import { useAuth } from '@/lib/auth';
-import { PawPrint, Plus, Search, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
+import { PawPrint, Plus, Search, Filter, ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import { cn, getDogStatusText, getDogStatusColor, getGenderText, formatDate } from '@/lib/utils';
+import { exportShelterRoster } from '@/lib/excel';
 
 const UPLOADS_URL = process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads';
 const STATUS_OPTIONS = [
@@ -83,6 +84,22 @@ export default function DogsPage() {
     setShowDogModal(true);
   };
 
+  const handleExportRoster = async () => {
+    try {
+      const params: any = { limit: '9999' };
+      if (statusFilter) params.status = statusFilter;
+      if (shelterFilter) params.shelterId = shelterFilter;
+      const data = await dogsApi.getAll(params);
+      const allDogs = data.dogs || [];
+      const shelterName = shelterFilter
+        ? (shelters.find((s: any) => s.id === shelterFilter)?.name || '보호소')
+        : '전체';
+      exportShelterRoster(allDogs, shelterName);
+    } catch {
+      alert('엑셀 내보내기 실패');
+    }
+  };
+
   const totalPages = Math.ceil(total / limit);
 
   return (
@@ -92,10 +109,16 @@ export default function DogsPage() {
           <h1 className="text-2xl font-bold text-gray-900">강아지 관리</h1>
           <p className="text-gray-500 text-sm mt-1">총 {total}마리</p>
         </div>
-        <Button onClick={() => setShowAddModal(true)}>
-          <Plus className="w-4 h-4" />
-          강아지 등록
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={handleExportRoster}>
+            <FileSpreadsheet className="w-4 h-4" />
+            명단 엑셀
+          </Button>
+          <Button onClick={() => setShowAddModal(true)}>
+            <Plus className="w-4 h-4" />
+            강아지 등록
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}

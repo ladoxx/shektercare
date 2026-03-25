@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { dogsApi, sheltersApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Stethoscope, Building2, Calendar, ArrowLeft, Search, RefreshCw } from 'lucide-react';
+import { Stethoscope, Building2, Calendar, Search, RefreshCw, User } from 'lucide-react';
 import Link from 'next/link';
 import DogModal from '@/components/shelter/DogModal';
 
@@ -128,6 +128,7 @@ export default function HospitalPage() {
                 <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden md:table-cell">진료과</th>
                 <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden md:table-cell">입원 사유</th>
                 <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden lg:table-cell">입원일</th>
+                <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden lg:table-cell">담당자</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -181,6 +182,16 @@ export default function HospitalPage() {
                         <Calendar className="w-3.5 h-3.5" />
                         {formatDate(dog.hospitalDate)}
                       </span>
+                    </td>
+                    <td className="px-4 py-4 hidden lg:table-cell">
+                      {dog.statusLogs?.[0]?.user ? (
+                        <span className="flex items-center gap-1 text-gray-600 text-xs">
+                          <User className="w-3.5 h-3.5 text-gray-400" />
+                          {dog.statusLogs[0].user.name}
+                        </span>
+                      ) : (
+                        <span className="text-gray-300 text-xs">-</span>
+                      )}
                     </td>
                   </tr>
                 );

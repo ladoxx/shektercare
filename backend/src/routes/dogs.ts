@@ -10,13 +10,14 @@ const prisma = new PrismaClient();
 // GET /api/dogs
 router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { shelterId, sectionId, status, search, page = '1', limit = '50' } = req.query;
+    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible } = req.query;
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
 
     const where: any = {};
     if (shelterId) where.shelterId = shelterId as string;
     if (sectionId) where.sectionId = sectionId as string;
     if (status) where.status = status as string;
+    if (fosterEligible === 'true') where.fosterEligible = true;
     if (search) {
       where.OR = [
         { name: { contains: search as string } },
@@ -146,6 +147,12 @@ router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Re
         shelter: { select: { id: true, name: true } },
         section: { select: { id: true, name: true } },
         hospitalRecords: { orderBy: { hospitalDate: 'desc' }, take: 1 },
+        statusLogs: {
+          where: { status: 'HOSPITAL' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          include: { user: { select: { id: true, name: true } } },
+        },
       },
       orderBy: { hospitalDate: 'desc' },
     });
@@ -197,7 +204,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const {
       name, photo, registrationNumber, breed, gender, age, weight, color,
       character, healthStatus, vaccineStatus, neutered, arrivalDate,
-      shelterId, sectionId, specialCare, notes,
+      shelterId, sectionId, specialCare, fosterEligible, notes,
     } = req.body;
 
     const dog = await prisma.dog.update({
@@ -219,6 +226,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
         shelterId,
         sectionId,
         specialCare,
+        fosterEligible,
         notes,
       },
       include: {
@@ -486,6 +494,12 @@ router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, U
         data: { status: 'EMPTY', lastUpdated: new Date() },
       });
     }
+
+    // 임시 보호 중이었다면 foster 기록 종료
+    await prisma.fosterRecord.updateMany({
+      where: { dogId: id, status: 'ACTIVE' },
+      data: { status: 'ENDED', endDate: new Date() },
+    });
 
     const updatedDog = await prisma.dog.findUnique({
       where: { id },

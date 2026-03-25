@@ -14,11 +14,12 @@ import Button from '@/components/ui/Button';
 import DogModal from '@/components/shelter/DogModal';
 import toast from 'react-hot-toast';
 
-type TabType = 'available' | 'foster' | 'adopted';
+type TabType = 'available' | 'eligible' | 'foster' | 'adopted';
 
 export default function AdoptionPage() {
   const { user } = useAuth();
   const [dogs, setDogs] = useState<any[]>([]);
+  const [eligibleDogs, setEligibleDogs] = useState<any[]>([]);
   const [fosterDogs, setFosterDogs] = useState<any[]>([]);
   const [adoptedDogs, setAdoptedDogs] = useState<any[]>([]);
   const [shelters, setShelters] = useState<any[]>([]);
@@ -60,13 +61,15 @@ export default function AdoptionPage() {
       const params: any = { limit: '200' };
       if (filterShelterId) params.shelterId = filterShelterId;
 
-      const [availRes, fosterRes, adoptedRes, fosterRecordsRes] = await Promise.all([
+      const [availRes, eligibleRes, fosterRes, adoptedRes, fosterRecordsRes] = await Promise.all([
         dogsApi.getAll({ ...params, status: 'IN_SHELTER' }),
+        dogsApi.getAll({ ...params, status: 'IN_SHELTER', fosterEligible: 'true' }),
         dogsApi.getAll({ ...params, status: 'FOSTER' }),
         dogsApi.getAll({ ...params, status: 'ADOPTED' }),
         fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) }),
       ]);
       setDogs(availRes.dogs || []);
+      setEligibleDogs(eligibleRes.dogs || []);
       setFosterDogs(fosterRes.dogs || []);
       setAdoptedDogs(adoptedRes.dogs || []);
       setFosterRecords(fosterRecordsRes.records || []);
@@ -159,6 +162,7 @@ export default function AdoptionPage() {
 
   const stats = {
     available: dogs.length,
+    eligible: eligibleDogs.length,
     foster: fosterDogs.length,
     adopted: adoptedDogs.length,
     thisMonth: adoptedDogs.filter(d => {
@@ -224,7 +228,8 @@ export default function AdoptionPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: '입양 대기', value: stats.available, color: 'text-green-500' },
-          { label: '임시 보호 중', value: stats.foster, color: 'text-blue-500' },
+          { label: '임시 보호 가능', value: stats.eligible, color: 'text-blue-500' },
+          { label: '임시 보호 중', value: stats.foster, color: 'text-purple-500' },
           { label: '총 입양 완료', value: stats.adopted, color: 'text-pink-500' },
           { label: '이번 달 입양', value: stats.thisMonth, color: 'text-purple-500' },
         ].map(s => (
@@ -259,7 +264,8 @@ export default function AdoptionPage() {
       <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
         {[
           { key: 'available', label: '입양 대기', count: stats.available, color: 'bg-green-100 text-green-700' },
-          { key: 'foster', label: '임시 보호 중', count: stats.foster, color: 'bg-blue-100 text-blue-700' },
+          { key: 'eligible', label: '🏠 임시 보호 가능', count: stats.eligible, color: 'bg-blue-100 text-blue-700' },
+          { key: 'foster', label: '임시 보호 중', count: stats.foster, color: 'bg-purple-100 text-purple-700' },
           { key: 'adopted', label: '입양 완료', count: stats.adopted, color: 'bg-pink-100 text-pink-700' },
         ].map(t => (
           <button key={t.key} onClick={() => setTab(t.key as TabType)}
@@ -304,6 +310,47 @@ export default function AdoptionPage() {
                           <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
                             className="flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-3 py-1.5 rounded-lg transition-colors">
                             <Home className="w-3.5 h-3.5" /> 임시 보호
+                          </button>
+                          <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
+                            className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                            <Heart className="w-3.5 h-3.5" /> 입양
+                          </button>
+                        </div>
+                      </td>
+                    </DogRow>
+                  ))}
+                </tbody>
+              </table>
+            )
+          )}
+
+          {/* ── 임시 보호 가능 ── */}
+          {tab === 'eligible' && (
+            filterDogs(eligibleDogs).length === 0 ? (
+              <div className="py-14 text-center text-gray-400">
+                <Home className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                <p>임시 보호 가능으로 표시된 강아지가 없습니다</p>
+                <p className="text-xs mt-1">강아지 카드 → 건강정보 탭에서 "임시 보호 가능" 체크하세요</p>
+              </div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="bg-blue-50 border-b border-blue-100">
+                  <tr>
+                    <th className="text-left px-5 py-3.5 text-gray-500 font-medium">강아지</th>
+                    <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden sm:table-cell">보호소</th>
+                    <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden md:table-cell">품종 / 나이</th>
+                    <th className="text-left px-4 py-3.5 text-gray-500 font-medium hidden md:table-cell">성별</th>
+                    <th className="px-4 py-3.5 text-right text-gray-500 font-medium">처리</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-blue-50/50">
+                  {filterDogs(eligibleDogs).map(dog => (
+                    <DogRow key={dog.id} dog={dog}>
+                      <td className="px-4 py-3.5">
+                        <div className="flex gap-2 justify-end">
+                          <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
+                            className="flex items-center gap-1 bg-blue-500 hover:bg-blue-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                            <Home className="w-3.5 h-3.5" /> 임시 보호 시작
                           </button>
                           <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
                             className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">

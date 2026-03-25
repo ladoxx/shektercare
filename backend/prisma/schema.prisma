@@ -91,6 +91,7 @@ model Dog {
   hospitalDate       DateTime?
   returnDate         DateTime?
   specialCare        Boolean   @default(false)
+  fosterEligible     Boolean   @default(false)
   adopted            Boolean   @default(false)
   adoptionDate       DateTime?
   notes              String?

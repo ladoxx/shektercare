@@ -562,16 +562,6 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     />
                     <span className="text-sm text-gray-700">특별 관리 필요</span>
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 rounded text-blue-600"
-                      checked={isEditing ? (formData.fosterEligible || false) : (dog.fosterEligible || false)}
-                      onChange={e => setFormData(p => ({ ...p, fosterEligible: e.target.checked }))}
-                      disabled={!isEditing}
-                    />
-                    <span className="text-sm text-blue-700 font-medium">임시 보호 가능 🏠</span>
-                  </label>
                 </div>
                 {dog.hospitalRecords && dog.hospitalRecords.length > 0 && (
                   <div>

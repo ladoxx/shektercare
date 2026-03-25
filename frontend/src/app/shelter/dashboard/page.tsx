@@ -40,12 +40,12 @@ export default function DashboardPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" />
-        <StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" />
-        <StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" />
-        <StatCard title="빈 케이지" value={stats.emptyCages} icon={DoorOpen} color="teal" />
-        <StatCard title="사용 중 케이지" value={stats.occupiedCages} icon={DoorClosed} color="purple" />
-        <StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" />
+        <Link href="/shelter/shelters"><StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" /></Link>
+        <Link href="/shelter/dogs"><StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" /></Link>
+        <Link href="/shelter/hospital"><StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" /></Link>
+        <Link href="/shelter/shelters"><StatCard title="빈 케이지" value={stats.emptyCages} icon={DoorOpen} color="teal" /></Link>
+        <Link href="/shelter/shelters"><StatCard title="사용 중 케이지" value={stats.occupiedCages} icon={DoorClosed} color="purple" /></Link>
+        <Link href="/shelter/adoption"><StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" /></Link>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -247,8 +247,18 @@ elif [ "$CHOICE" = "2" ]; then
   fi
 
   if [ -d .git ]; then
-    info "최신 코드 가져오는 중..."
-    git pull || warn "git pull 실패. 현재 코드로 계속합니다."
+    info "최신 코드 가져오는 중 (GitHub → VPS)..."
+    REMOTE_URL=$(git remote get-url origin 2>/dev/null || echo "")
+    if [ -n "$REMOTE_URL" ]; then
+      echo "  저장소: $REMOTE_URL"
+      git fetch origin 2>&1 || { warn "git fetch 실패. 네트워크 또는 권한 문제일 수 있습니다."; }
+      BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
+      git reset --hard "origin/$BRANCH" 2>&1 && ok "코드 최신화 완료 (origin/$BRANCH)" || warn "코드 최신화 실패. 현재 코드로 계속합니다."
+    else
+      warn "git remote가 설정되지 않았습니다. 코드 업데이트를 건너뜁니다."
+    fi
+  else
+    warn ".git 폴더가 없습니다. 코드 업데이트를 건너뜁니다."
   fi
 
   info "Docker 이미지 재빌드 및 재시작 중..."

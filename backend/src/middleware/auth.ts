@@ -7,8 +7,7 @@ if (!JWT_SECRET) throw new Error('JWT_SECRET 환경변수가 설정되지 않았
 
 export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction): void {
   const authHeader = req.headers['authorization'];
-  // URL 쿼리 파라미터에서도 토큰 허용 (Excel export용)
-  const token = (authHeader && authHeader.split(' ')[1]) || (req.query.token as string);
+  const token = authHeader && authHeader.split(' ')[1];
 
   if (!token) {
     res.status(401).json({ error: '인증 토큰이 필요합니다.' });
@@ -61,5 +60,6 @@ export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunc
     return;
   }
 
-  next();
+  // READ_ONLY 및 기타 역할은 보호소별 접근 불가
+  res.status(403).json({ error: '권한이 없습니다.' });
 }

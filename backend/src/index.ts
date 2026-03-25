@@ -35,15 +35,17 @@ app.use(helmet({
 
 // ── CORS ─────────────────────────────────────────────────────────
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
-const allowedOrigins = Array.from(new Set([
+const allowedOrigins = new Set([
   FRONTEND_URL,
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-]));
+  ...(process.env.NODE_ENV !== 'production'
+    ? ['http://localhost:3000', 'http://127.0.0.1:3000']
+    : []),
+]);
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.some(o => origin === o || origin.startsWith(o))) {
+    // origin이 없으면 서버 간 요청 (curl, Postman 등) — 허용
+    if (!origin || allowedOrigins.has(origin)) {
       callback(null, true);
     } else {
       callback(null, false);
@@ -73,6 +75,15 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// 민감한 작업 (백업/시스템): 15분에 10번
+const sensitiveOpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: '너무 많은 요청입니다. 15분 후 다시 시도하세요.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
@@ -86,6 +97,8 @@ app.get('/health', (_req, res) => {
 
 // Rate limit 적용
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/backup', sensitiveOpLimiter);
+app.use('/api/system', sensitiveOpLimiter);
 app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);

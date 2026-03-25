@@ -103,16 +103,8 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
   }
 });
 
-// 토큰을 쿼리 파라미터로도 허용 (다운로드용)
-const tokenFromQuery = (req: any, _res: any, next: any) => {
-  if (req.query.token && !req.headers.authorization) {
-    req.headers.authorization = `Bearer ${req.query.token}`;
-  }
-  next();
-};
-
 // GET /api/backup/download/:filename
-router.get('/download/:filename', tokenFromQuery, authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/download/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const filename = path.basename(req.params.filename); // path traversal 방지
     const filePath = path.join(BACKUP_DIR, filename);

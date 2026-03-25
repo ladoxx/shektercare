@@ -137,26 +137,32 @@ export const dashboardApi = {
 };
 
 // Reports
+const downloadBlob = async (url: string, filename: string, params?: Record<string, string>) => {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+  const query = params ? '?' + new URLSearchParams(params).toString() : '';
+  const res = await fetch(`${url}${query}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error('다운로드 실패');
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
 export const reportsApi = {
   getDogs: (params?: any) => api.get('/reports/dogs', { params }).then(r => r.data),
   getCages: (params?: any) => api.get('/reports/cages', { params }).then(r => r.data),
   getHospital: (params?: any) => api.get('/reports/hospital', { params }).then(r => r.data),
   getAdoption: (params?: any) => api.get('/reports/adoption', { params }).then(r => r.data),
-  exportDogs: (params?: any) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    const p = new URLSearchParams({ ...(params || {}), ...(token ? { token } : {}) });
-    window.open(`${getApiUrl()}/reports/export/dogs?${p}`, '_blank');
-  },
-  exportCages: (params?: any) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    const p = new URLSearchParams({ ...(params || {}), ...(token ? { token } : {}) });
-    window.open(`${getApiUrl()}/reports/export/cages?${p}`, '_blank');
-  },
-  exportHospital: (params?: any) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    const p = new URLSearchParams({ ...(params || {}), ...(token ? { token } : {}) });
-    window.open(`${getApiUrl()}/reports/export/hospital?${p}`, '_blank');
-  },
+  exportDogs: (params?: any) =>
+    downloadBlob(`${getApiUrl()}/reports/export/dogs`, 'dogs_report.xlsx', params),
+  exportCages: (params?: any) =>
+    downloadBlob(`${getApiUrl()}/reports/export/cages`, 'cages_report.xlsx', params),
+  exportHospital: (params?: any) =>
+    downloadBlob(`${getApiUrl()}/reports/export/hospital`, 'hospital_report.xlsx', params),
 };
 
 // Content
@@ -193,11 +199,8 @@ export const volunteersApi = {
 export const backupApi = {
   list: () => api.get('/backup/list').then(r => r.data),
   create: () => api.post('/backup/create').then(r => r.data),
-  download: (filename: string) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    const url = `${getApiUrl()}/backup/download/${filename}${token ? `?token=${token}` : ''}`;
-    window.open(url, '_blank');
-  },
+  download: (filename: string) =>
+    downloadBlob(`${getApiUrl()}/backup/download/${filename}`, filename),
   restore: (filename: string) => api.post(`/backup/restore/${filename}`).then(r => r.data),
   delete: (filename: string) => api.delete(`/backup/${filename}`).then(r => r.data),
   uploadRestore: (file: File) => {

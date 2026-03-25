@@ -20,27 +20,27 @@ async function main() {
 
   // 기본 웹사이트 콘텐츠 (샘플 데이터 없음)
   const contents = [
-    { section: 'hero',       title: '동물보호 관리 시스템',    content: '보호소의 모든 동물을 체계적으로 관리하세요.',         order: 1 },
-    { section: 'about',      title: '소개',                    content: '우리 보호소에 대한 소개를 여기에 입력하세요.',          order: 1 },
-    { section: 'contact',    title: '연락처',                  content: '주소: \n전화: \n이메일: \n운영시간: ',               order: 1 },
-    { section: 'stats',      title: '통계',                    content: '0|구조된 동물\n0|입양 완료\n0|자원봉사자\n0|활동 연수', order: 1 },
-    { section: 'cta',        title: '함께해요',                content: '자원봉사, 후원, 입양을 통해 동물들에게 희망을 주세요.', order: 1 },
+    { section: 'hero',       title: '언제나 동물들의 편으로 남겠습니다', content: '동물권단체 케어는 버려지고 학대받는 동물들을 구조하고 보호하며, 모든 동물이 존중받는 세상을 만들기 위해 활동합니다.', order: 1 },
+    { section: 'about',      title: '동물권단체 케어 소개',              content: '우리 단체에 대한 소개를 여기에 입력하세요.',          order: 1 },
+    { section: 'contact',    title: '연락처',                           content: '주소: \n전화: \n이메일: \n운영시간: ',               order: 1 },
+    { section: 'stats',      title: '통계',                             content: '0|구조된 동물\n0|입양 완료\n0|자원봉사자\n0|활동 연수', order: 1 },
+    { section: 'cta',        title: '함께해요',                         content: '자원봉사, 후원, 입양을 통해 동물들에게 희망을 주세요.', order: 1 },
     {
-      section: 'header', title: '보호소', order: 1,
-      content: JSON.stringify({ orgName: '동물보호센터', logoUrl: '', slogan: '', volunteerBtnText: '자원봉사 신청' }),
+      section: 'header', title: '동물권단체 케어', order: 1,
+      content: JSON.stringify({ orgName: '동물권단체 케어', logoUrl: '', slogan: '', volunteerBtnText: '자원봉사 신청' }),
     },
     {
-      section: 'footer', title: '보호소', order: 1,
-      content: JSON.stringify({ orgName: '동물보호센터', description: '', registrationNo: '', representative: '', copyright: 'Copyright © 2024' }),
+      section: 'footer', title: '동물권단체 케어', order: 1,
+      content: JSON.stringify({ orgName: '동물권단체 케어', description: '', registrationNo: '', representative: '', copyright: 'Copyright © 2024' }),
     },
-    { section: 'about_page', title: '소개 페이지', content: '보호소 소개 내용을 여기에 입력하세요.', order: 1 },
+    { section: 'about_page', title: '소개 페이지', content: '단체 소개 내용을 여기에 입력하세요.', order: 1 },
     {
       section: 'login_page', title: '로그인 페이지 설정', order: 1,
-      content: JSON.stringify({ title: '동물보호 관리 시스템', subtitle: '로그인하여 보호소를 관리하세요', logoUrl: '' }),
+      content: JSON.stringify({ title: '동물권단체 케어', subtitle: '로그인하여 보호소를 관리하세요', logoUrl: '' }),
     },
     {
       section: 'app_settings', title: '앱 설정', order: 1,
-      content: JSON.stringify({ siteTitle: '동물보호 관리 시스템', sidebarTitle: '보호소 관리', orgShortName: '보호소', sidebarLogoUrl: '' }),
+      content: JSON.stringify({ siteTitle: '동물권단체 케어', sidebarTitle: '보호소 관리', orgShortName: '케어', sidebarLogoUrl: '' }),
     },
   ];
 

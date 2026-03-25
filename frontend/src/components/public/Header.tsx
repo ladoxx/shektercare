@@ -10,7 +10,7 @@ import { contentApi } from '@/lib/api';
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [headerData, setHeaderData] = useState<any>({});
+  const [headerData, setHeaderData] = useState<any>({ orgName: '동물권단체 케어' });
   const pathname = usePathname();
 
   useEffect(() => {

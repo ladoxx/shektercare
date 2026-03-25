@@ -14,6 +14,7 @@ export default function HomePage() {
   const [statsContent, setStatsContent] = useState<WebsiteContent | null>(null);
   const [ctaContent, setCtaContent] = useState<WebsiteContent | null>(null);
   const [gallery, setGallery] = useState<GalleryImage[]>([]);
+  const [contentLoaded, setContentLoaded] = useState(false);
 
   useEffect(() => {
     contentApi.getAll()
@@ -25,7 +26,8 @@ export default function HomePage() {
         setCtaContent(list.find(c => c.section === 'cta') || null);
         setGallery((data.gallery || []).slice(0, 6));
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => setContentLoaded(true));
   }, []);
 
   // Parse stats from DB content (format: "500+|구조된 동물\n100+|입양 완료\n50+|자원봉사자\n8+|활동 연수")
@@ -61,10 +63,10 @@ export default function HomePage() {
             <PawPrint className="w-4 h-4" />
             <span>동물 보호 협회</span>
           </div>
-          <h1 className="text-5xl md:text-7xl font-bold text-white mb-6 leading-tight">
+          <h1 className={`text-5xl md:text-7xl font-bold text-white mb-6 leading-tight transition-opacity duration-300 ${contentLoaded ? 'opacity-100' : 'opacity-0'}`}>
             {heroContent?.title || '언제나 동물들의 편으로 남겠습니다'}
           </h1>
-          <p className="text-xl md:text-2xl text-white/85 mb-10 max-w-2xl mx-auto leading-relaxed">
+          <p className={`text-xl md:text-2xl text-white/85 mb-10 max-w-2xl mx-auto leading-relaxed transition-opacity duration-300 ${contentLoaded ? 'opacity-100' : 'opacity-0'}`}>
             {heroContent?.content || '동물권단체 케어는 버려지고 학대받는 동물들을 구조하고 보호하며, 모든 동물이 존중받는 세상을 만들기 위해 활동합니다.'}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">

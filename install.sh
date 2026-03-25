@@ -24,11 +24,32 @@ echo -e "${CYAN}${BOLD}║       ShelterCare 관리 스크립트          ║${N
 echo -e "${CYAN}${BOLD}╚══════════════════════════════════════════╝${NC}"
 echo ""
 
+# ── Docker 자동 설치 ─────────────────────────────────────
+install_docker() {
+  warn "Docker가 설치되어 있지 않습니다."
+  read -p "지금 자동으로 설치하시겠습니까? (y/N): " DO_INSTALL
+  [[ "$DO_INSTALL" =~ ^[Yy]$ ]] || err "Docker를 먼저 설치하세요: https://docs.docker.com/engine/install/"
+
+  info "Docker 설치 중... (curl -fsSL https://get.docker.com | sh)"
+  curl -fsSL https://get.docker.com | sh || err "Docker 자동 설치 실패. 수동으로 설치하세요:\n  https://docs.docker.com/engine/install/"
+  ok "Docker 설치 완료"
+
+  # docker 명령어를 sudo 없이 실행하려면 (선택)
+  if [ "$(id -u)" != "0" ]; then
+    usermod -aG docker "$USER" 2>/dev/null || true
+    warn "터미널을 재시작하거나 'newgrp docker' 를 실행하면 sudo 없이 docker를 쓸 수 있습니다."
+  fi
+}
+
 # ── Docker 설치 여부 확인 ────────────────────────────────
 check_deps() {
-  command -v docker >/dev/null 2>&1 || err "Docker가 설치되어 있지 않습니다.\n  설치: https://docs.docker.com/engine/install/"
-  docker compose version >/dev/null 2>&1 || err "Docker Compose plugin이 설치되어 있지 않습니다."
-  command -v openssl >/dev/null 2>&1 || err "openssl이 필요합니다. (apt install openssl)"
+  if ! command -v docker >/dev/null 2>&1; then
+    install_docker
+  fi
+  docker compose version >/dev/null 2>&1 || \
+    err "Docker Compose plugin이 없습니다.\n  설치: apt install docker-compose-plugin"
+  command -v openssl >/dev/null 2>&1 || \
+    { info "openssl 설치 중..."; apt-get install -y openssl 2>/dev/null || err "openssl 설치 실패. 수동으로 설치하세요: apt install openssl"; }
   ok "Docker 환경 확인 완료"
 }
 

@@ -103,34 +103,6 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* Team */}
-      <section className="py-16 bg-gray-50 px-4">
-        <div className="max-w-5xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold text-gray-900 mb-4">우리 팀</h2>
-            <p className="text-gray-500 max-w-xl mx-auto">열정적인 자원봉사자와 전문 인력이 동물을 위해 함께 일하고 있습니다.</p>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            {[
-              { name: '김지영', role: '수석 수의사', img: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&q=80' },
-              { name: '박민준', role: '단체 대표', img: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&q=80' },
-              { name: '이수현', role: '케어 코디네이터', img: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&q=80' },
-              { name: '최준호', role: '입양 담당자', img: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&q=80' },
-            ].map((member, i) => (
-              <div key={i} className="text-center">
-                <img
-                  src={member.img}
-                  alt={member.name}
-                  className="w-20 h-20 rounded-full object-cover mx-auto mb-3 shadow-md"
-                />
-                <h4 className="font-semibold text-gray-900 text-sm">{member.name}</h4>
-                <p className="text-xs text-gray-500">{member.role}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <Footer />
     </div>
   );

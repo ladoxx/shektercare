@@ -112,7 +112,7 @@ export default function Footer() {
 
         <div className="mt-10 pt-6 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-gray-500 text-sm">{copyright}</p>
-          <p className="text-gray-600 text-xs">고유번호 {registrationNo} · 대표 {representative}</p>
+          {registrationNo && <p className="text-gray-600 text-xs">고유번호 {registrationNo}</p>}
         </div>
       </div>
     </footer>

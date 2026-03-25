@@ -56,7 +56,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   }, []);
 
   useEffect(() => {
-    if (appSettings.siteTitle) document.title = appSettings.siteTitle;
+    document.title = appSettings.siteTitle || '동물권단체 케어';
   }, [appSettings.siteTitle]);
 
   if (isLoading) {

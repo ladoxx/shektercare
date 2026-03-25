@@ -4,8 +4,8 @@ import { AuthProvider } from '@/lib/auth';
 import { Toaster } from 'react-hot-toast';
 
 export const metadata: Metadata = {
-  title: 'Pati Dostları - Hayvan Koruma Derneği',
-  description: 'Terk edilmiş hayvanlara umut olan platform',
+  title: '동물권단체 케어',
+  description: '동물권단체 케어 공식 웹사이트',
 };
 
 export default function RootLayout({

@@ -36,6 +36,11 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
           shelter: { select: { id: true, name: true } },
           section: { select: { id: true, name: true } },
           cage: { select: { id: true, number: true } },
+          statusLogs: {
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            include: { user: { select: { id: true, name: true } } },
+          },
         },
       }),
       prisma.dogStatusLog.findMany({

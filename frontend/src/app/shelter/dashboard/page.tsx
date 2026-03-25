@@ -63,6 +63,7 @@ export default function DashboardPage() {
                   <th className="text-left px-6 py-3 text-xs font-medium text-gray-500">품종</th>
                   <th className="text-left px-6 py-3 text-xs font-medium text-gray-500">보호소</th>
                   <th className="text-left px-6 py-3 text-xs font-medium text-gray-500">상태</th>
+                  <th className="text-left px-6 py-3 text-xs font-medium text-gray-500">등록자</th>
                   <th className="text-left px-6 py-3 text-xs font-medium text-gray-500">입소일</th>
                 </tr>
               </thead>
@@ -77,6 +78,7 @@ export default function DashboardPage() {
                         {getDogStatusText(dog.status)}
                       </span>
                     </td>
+                    <td className="px-6 py-3 text-xs text-gray-500">{dog.statusLogs?.[0]?.user?.name || '-'}</td>
                     <td className="px-6 py-3 text-xs text-gray-400">{formatDate(dog.arrivalDate)}</td>
                   </tr>
                 ))}
@@ -103,7 +105,10 @@ export default function DashboardPage() {
                     </span>
                   </p>
                   {log.notes && <p className="text-xs text-gray-500 mt-0.5">{log.notes}</p>}
-                  <p className="text-xs text-gray-400 mt-0.5">{formatDate(log.createdAt)}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {log.user?.name && <span className="text-gray-500 font-medium">{log.user.name} · </span>}
+                    {formatDate(log.createdAt)}
+                  </p>
                 </div>
               </div>
             ))}

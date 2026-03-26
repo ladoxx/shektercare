@@ -131,8 +131,8 @@ export default function AdminDashboard() {
       const data = await backupApi.create();
       toast.success(data.message || '백업 생성 완료');
       loadBackups();
-    } catch {
-      toast.error('백업 생성에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '백업 생성에 실패했습니다.');
     } finally {
       setCreatingBackup(false);
     }

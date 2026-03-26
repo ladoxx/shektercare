@@ -13,14 +13,21 @@ const __dirname = path.dirname(__filename);
 
 // DATABASE_URL 환경변수에서 실제 DB 경로를 읽어옴
 // Docker: file:/app/data/dev.db → /app/data/dev.db
-// 로컬:   file:./prisma/dev.db  → <project>/prisma/dev.db
-const _dbUrl = process.env.DATABASE_URL || 'file:./prisma/dev.db';
+// 로컬:   file:./dev.db          → <backend>/dev.db
+const _dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
 const _dbRelPath = _dbUrl.replace(/^file:/, '');
 const DB_PATH = path.isAbsolute(_dbRelPath)
   ? _dbRelPath
-  : path.join(__dirname, '..', '..', _dbRelPath);
-const BACKUP_DIR = path.join(__dirname, '..', '..', 'backups');
+  : path.join(process.cwd(), _dbRelPath);
+
+// 백업 디렉토리는 DB 파일과 같은 폴더(Docker 볼륨 내부) 아래에 위치
+// Docker: /app/data/backups (db_data 볼륨에 포함 → 재시작해도 유지)
+// 로컬:   <backend>/backups
+const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
+
+console.log('[Backup] DB_PATH:', DB_PATH);
+console.log('[Backup] BACKUP_DIR:', BACKUP_DIR);
 
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
@@ -95,11 +102,15 @@ router.get('/list', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async 
 // POST /api/backup/create
 router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
+    if (!fs.existsSync(DB_PATH)) {
+      res.status(500).json({ error: `DB 파일을 찾을 수 없습니다: ${DB_PATH}` });
+      return;
+    }
     const filename = createBackup();
     res.json({ success: true, filename, message: '백업이 생성되었습니다.' });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Backup error:', error);
-    res.status(500).json({ error: '백업 생성에 실패했습니다.' });
+    res.status(500).json({ error: `백업 생성에 실패했습니다: ${error?.message || error}` });
   }
 });
 

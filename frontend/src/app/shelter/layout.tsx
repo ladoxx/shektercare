@@ -42,6 +42,9 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<any>({});
 
+  // Must be called unconditionally — before any early return
+  const staffPerms = usePermissions(['dog_view', 'cage_view', 'cage_transfer', 'cage_status_change', 'hospital_view', 'adoption_view', 'report_excel', 'report_system', 'user_view']);
+
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
@@ -85,7 +88,6 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
 
   const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
   const isStaff = user?.role === UserRole.STAFF;
-  const staffPerms = usePermissions(['dog_view', 'cage_view', 'cage_transfer', 'cage_status_change', 'hospital_view', 'adoption_view', 'report_excel', 'report_system', 'user_view']);
 
   // For STAFF: base pages always allowed, plus permission-gated pages
   const staffAllowedHrefs = ['/shelter/dashboard', '/shelter/dogs'];

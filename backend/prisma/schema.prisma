@@ -141,6 +141,7 @@ model Dog {
   fosterEligible     Boolean   @default(false)
   adopted            Boolean   @default(false)
   adoptionDate       DateTime?
+  deceasedDate       DateTime?
   notes              String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt

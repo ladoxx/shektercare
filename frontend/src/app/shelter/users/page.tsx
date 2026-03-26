@@ -15,6 +15,10 @@ import { getRoleText, getRoleColor, formatDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 
+const ROLE_RANK: Record<string, number> = {
+  SUPER_ADMIN: 1, SHELTER_ADMIN: 2, SHELTER_MANAGER: 3, ADOPTION_TEAM: 4, READ_ONLY: 5, STAFF: 5,
+};
+
 const ALL_ROLE_OPTIONS = [
   { value: 'SUPER_ADMIN', label: '시스템 관리자' },
   { value: 'SHELTER_ADMIN', label: '보호소 관리자' },
@@ -67,6 +71,14 @@ export default function UsersPage() {
   const isSuperAdmin = currentUser?.role === UserRole.SUPER_ADMIN;
   const isAdminOrAbove = isSuperAdmin || currentUser?.role === UserRole.SHELTER_ADMIN;
   const isManager = currentUser?.role === UserRole.SHELTER_MANAGER;
+
+  // Can only manage (edit/delete) users with a strictly lower rank
+  const canManageUser = (target: User) => {
+    if (target.id === currentUser?.id) return false;
+    const myRank = ROLE_RANK[currentUser?.role || ''] ?? 99;
+    const targetRank = ROLE_RANK[target.role] ?? 99;
+    return targetRank > myRank;
+  };
 
   useEffect(() => {
     if (!isAdminOrAbove && !isManager) {
@@ -352,21 +364,25 @@ export default function UsersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        <button
-                          onClick={() => openEdit(u)}
-                          className="p-1.5 text-gray-400 hover:text-korean-600 hover:bg-korean-50 rounded-lg"
-                          title="수정"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleToggleActive(u)}
-                          className={`p-1.5 rounded-lg ${u.isActive ? 'text-gray-400 hover:text-orange-500 hover:bg-orange-50' : 'text-gray-400 hover:text-green-600 hover:bg-green-50'}`}
-                          title={u.isActive ? '비활성화' : '활성화'}
-                        >
-                          {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
-                        </button>
-                        {u.id !== currentUser?.id && (
+                        {canManageUser(u) && (
+                          <button
+                            onClick={() => openEdit(u)}
+                            className="p-1.5 text-gray-400 hover:text-korean-600 hover:bg-korean-50 rounded-lg"
+                            title="수정"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canManageUser(u) && (
+                          <button
+                            onClick={() => handleToggleActive(u)}
+                            className={`p-1.5 rounded-lg ${u.isActive ? 'text-gray-400 hover:text-orange-500 hover:bg-orange-50' : 'text-gray-400 hover:text-green-600 hover:bg-green-50'}`}
+                            title={u.isActive ? '비활성화' : '활성화'}
+                          >
+                            {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                          </button>
+                        )}
+                        {canManageUser(u) && (
                           <button
                             onClick={() => openDelete(u)}
                             className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"
@@ -444,7 +460,11 @@ export default function UsersPage() {
             label="역할"
             value={formData.role}
             onChange={e => setFormData(p => ({ ...p, role: e.target.value }))}
-            options={ALL_ROLE_OPTIONS}
+            options={ALL_ROLE_OPTIONS.filter(opt => {
+              const myRank = ROLE_RANK[currentUser?.role || ''] ?? 99;
+              const optRank = ROLE_RANK[opt.value] ?? 99;
+              return optRank > myRank;
+            })}
           />
           <Select
             label="담당 보호소"

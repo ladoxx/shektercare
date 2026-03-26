@@ -8,6 +8,16 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+// Role hierarchy: lower number = higher authority
+const ROLE_RANK: Record<string, number> = {
+  [UserRole.SUPER_ADMIN]: 1,
+  [UserRole.SHELTER_ADMIN]: 2,
+  [UserRole.SHELTER_MANAGER]: 3,
+  [UserRole.ADOPTION_TEAM]: 4,
+  [UserRole.READ_ONLY]: 5,
+  [UserRole.STAFF]: 5,
+};
+
 const USER_SELECT = {
   id: true,
   name: true,
@@ -123,9 +133,21 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const { id } = req.params;
     const { name, email, password, phone, role, shelterId, isActive } = req.body;
 
+    // Hierarchy check for non-self edits
+    const targetForEdit = await prisma.user.findUnique({ where: { id }, select: { role: true, shelterId: true } });
+    if (!targetForEdit) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
+    if (req.user?.id !== id) {
+      const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
+      const targetRank = ROLE_RANK[targetForEdit.role] ?? 99;
+      if (targetRank <= myRank) {
+        res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 수정할 수 없습니다.' });
+        return;
+      }
+    }
+
     // SHELTER_MANAGER can only toggle isActive of their STAFF
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
-      const target = await prisma.user.findUnique({ where: { id }, select: { role: true, shelterId: true } });
+      const target = targetForEdit;
       if (!target || target.role !== UserRole.STAFF || target.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '권한이 없습니다.' });
         return;
@@ -162,6 +184,16 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
     // Prevent self-deletion
     if (req.user?.id === id) {
       res.status(400).json({ error: '자기 자신은 삭제할 수 없습니다.' });
+      return;
+    }
+
+    // Hierarchy check: can only delete users with a strictly lower rank
+    const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+    if (!target) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
+    const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
+    const targetRank = ROLE_RANK[target.role] ?? 99;
+    if (targetRank <= myRank) {
+      res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 삭제할 수 없습니다.' });
       return;
     }
 

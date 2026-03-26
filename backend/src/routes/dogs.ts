@@ -16,7 +16,12 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
     const where: any = {};
     if (shelterId) where.shelterId = shelterId as string;
     if (sectionId) where.sectionId = sectionId as string;
-    if (status) where.status = status as string;
+    if (status) {
+      where.status = status as string;
+    } else {
+      // 기본 목록에서 사망 개체 제외
+      where.status = { not: 'DECEASED' } as any;
+    }
     if (search) {
       where.OR = [
         { name: { contains: search as string } },
@@ -27,8 +32,9 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
     if (fosterEligible === 'true') where.fosterEligible = true;
 
     // SHELTER_MANAGER and STAFF can only see their shelter's dogs
-    if ((req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) && req.user.shelterId) {
-      where.shelterId = req.user.shelterId;
+    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
+      // Force to user's shelter; if no shelter assigned, return nothing
+      where.shelterId = req.user.shelterId || '__NONE__';
     }
 
     const [dogs, total] = await Promise.all([
@@ -135,8 +141,8 @@ router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Re
     const { shelterId: filterShelterId } = req.query;
     const where: any = { status: 'HOSPITAL' };
 
-    if ((req.user?.role === 'SHELTER_MANAGER' || req.user?.role === 'STAFF') && req.user?.shelterId) {
-      where.shelterId = req.user.shelterId;
+    if (req.user?.role === 'SHELTER_MANAGER' || req.user?.role === 'STAFF') {
+      where.shelterId = req.user?.shelterId || '__NONE__';
     } else if (filterShelterId) {
       where.shelterId = filterShelterId as string;
     }
@@ -540,11 +546,19 @@ router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), 
 router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    const { sectionId, cageId } = req.body;
 
     const dog = await prisma.dog.findUnique({ where: { id } });
     if (!dog) {
       res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
       return;
+    }
+
+    if (cageId) {
+      const cage = await prisma.cage.findUnique({ where: { id: cageId }, include: { dog: true } });
+      if (cage?.dog) {
+        res.status(400).json({ error: '선택한 케이지에 이미 강아지가 있습니다.' }); return;
+      }
     }
 
     await prisma.$transaction([
@@ -554,7 +568,8 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
           status: 'IN_SHELTER',
           adopted: false,
           adoptionDate: null,
-          cageId: null,
+          ...(sectionId && { sectionId }),
+          cageId: cageId || null,
         },
       }),
       prisma.dogStatusLog.create({
@@ -568,6 +583,13 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
       }),
     ]);
 
+    if (cageId) {
+      await prisma.cage.update({
+        where: { id: cageId },
+        data: { status: 'OCCUPIED', lastUpdated: new Date() },
+      });
+    }
+
     const updatedDog = await prisma.dog.findUnique({
       where: { id },
       include: {
@@ -580,6 +602,40 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
     res.json(updatedDog);
   } catch (error) {
     console.error('Unadopt dog error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
+// PATCH /api/dogs/:id/foster-eligible  (임시 보호 가능 토글 — 입양팀 이상)
+router.patch('/:id/foster-eligible', authenticateToken, checkPermission('foster_eligible_toggle'), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { fosterEligible } = req.body;
+    if (typeof fosterEligible !== 'boolean') {
+      res.status(400).json({ error: 'fosterEligible 값이 필요합니다.' }); return;
+    }
+    const dog = await prisma.dog.findUnique({ where: { id } });
+    if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
+
+    // SHELTER_MANAGER/STAFF는 자신의 보호소만
+    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
+      if (dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' }); return;
+      }
+    }
+
+    const updated = await prisma.dog.update({
+      where: { id },
+      data: { fosterEligible },
+      include: {
+        shelter: { select: { id: true, name: true } },
+        section: { select: { id: true, name: true } },
+        cage: { select: { id: true, number: true } },
+      },
+    });
+    res.json(updated);
+  } catch (error) {
+    console.error('Foster eligible error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
 });
@@ -668,6 +724,77 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
     res.json(updatedDog);
   } catch (error) {
     console.error('Transfer dog error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
+// POST /api/dogs/:id/deceased  (사망 처리 — SHELTER_MANAGER 이상)
+router.post('/:id/deceased', authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { reason, notes, deceasedDate } = req.body;
+
+    const dog = await prisma.dog.findUnique({ where: { id } });
+    if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
+
+    // SHELTER_MANAGER는 자신의 보호소 개만
+    if (req.user?.role === UserRole.SHELTER_MANAGER && dog.shelterId !== req.user.shelterId) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' }); return;
+    }
+
+    const prevCageId = dog.cageId;
+    const deathDate = deceasedDate ? new Date(deceasedDate) : new Date();
+
+    await prisma.$transaction([
+      prisma.dog.update({
+        where: { id },
+        data: {
+          status: 'DECEASED',
+          cageId: null,
+          sectionId: null,
+          deceasedDate: deathDate,
+        },
+      }),
+      prisma.dogStatusLog.create({
+        data: {
+          id: uuidv4(),
+          dogId: id,
+          status: 'DECEASED',
+          notes: reason ? `사망 처리 - ${reason}${notes ? ` / ${notes}` : ''}` : `사망 처리${notes ? ` - ${notes}` : ''}`,
+          userId: req.user?.id,
+        },
+      }),
+    ]);
+
+    // 케이지 비우기
+    if (prevCageId) {
+      await prisma.cage.update({
+        where: { id: prevCageId },
+        data: { status: 'EMPTY', lastUpdated: new Date() },
+      });
+    }
+
+    // 활성 임시 보호 종료
+    await prisma.fosterRecord.updateMany({
+      where: { dogId: id, status: 'ACTIVE' },
+      data: { status: 'ENDED', endDate: deathDate },
+    });
+
+    const updatedDog = await prisma.dog.findUnique({
+      where: { id },
+      include: {
+        shelter: { select: { id: true, name: true } },
+        section: { select: { id: true, name: true } },
+        cage: { select: { id: true, number: true } },
+        statusLogs: { orderBy: { createdAt: 'desc' }, include: { user: { select: { id: true, name: true } } } },
+      },
+    });
+
+    res.json(updatedDog);
+  } catch (error) {
+    console.error('Deceased dog error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
 });

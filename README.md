@@ -84,17 +84,113 @@ Go to **Admin Panel → Database Backup**:
 
 ---
 
-## 🔑 Login After Fresh Install
+## 🔑 How to Log In
 
-After running `install.sh → option 1`, log in with the email and password you entered.
-The database starts **empty** (no sample shelters or dogs).
-Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
+### Step 1 — Open the system in your browser
 
-> Default accounts from `npm run db:seed` (dev mode only):
-> | Role | Email | Password |
-> |------|-------|----------|
-> | Super Admin | admin@example.com | admin123 |
-> | Manager 1 | manager1@example.com | manager123 |
+```
+http://your-domain.com        (or https://your-domain.com)
+http://192.168.1.100:3000     (local network — replace with your server IP)
+```
+
+You will be redirected automatically to the login page (`/login`).
+
+### Step 2 — Enter your credentials
+
+| Field | Description |
+|-------|-------------|
+| **Email** | Your registered email address |
+| **Password** | Your password |
+
+Click **Login**. On success you are taken to the shelter management dashboard (`/shelter/dashboard`).
+
+> **First-time setup:** After running `install.sh → option 1`, log in with the email and password you entered during installation.
+> The database starts **empty**. Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
+
+---
+
+## 👤 User Guide by Role
+
+### 🔴 System Admin (`SUPER_ADMIN`)
+Full access to every feature.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View live shelter stats and recent activity |
+| `/shelter/shelters` | Create / edit / delete shelters, sections, cages |
+| `/shelter/dogs` | Register, edit, delete, transfer dogs; mark deceased |
+| `/shelter/hospital` | Admit / discharge dogs, add hospital notes |
+| `/shelter/adoption` | Manage foster care and adoptions |
+| `/shelter/users` | Create / edit / delete all users; edit role display names (System Settings tab) |
+| `/shelter/permissions` | Fine-tune per-user permissions |
+| `/shelter/reports` | Export Excel roster |
+| `/admin` | Edit public website content, gallery, app settings, run system update, manage backups |
+
+---
+
+### 🔵 Shelter Admin (`SHELTER_ADMIN`)
+Same shelter operations as System Admin. Cannot edit role labels or access system-level settings.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View live shelter stats |
+| `/shelter/shelters` | Manage all shelters, sections, cages |
+| `/shelter/dogs` | Full dog management across all shelters |
+| `/shelter/hospital` | Full hospital management |
+| `/shelter/adoption` | Full adoption management |
+| `/shelter/users` | Create / edit / delete users (cannot manage SUPER_ADMIN accounts) |
+| `/shelter/reports` | Export Excel roster |
+
+---
+
+### 🟢 Shelter Manager (`SHELTER_MANAGER`)
+Restricted to their **assigned shelter only**.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View stats (own shelter) |
+| `/shelter/shelters` | View shelter structure |
+| `/shelter/dogs` | Manage dogs in own shelter; mark deceased |
+| `/shelter/hospital` | Manage hospital records for own shelter |
+| `/shelter/adoption` | View adoptions for own shelter |
+| `/shelter/users` | View and activate/deactivate own shelter's STAFF; add new STAFF accounts |
+| `/shelter/reports` | Export own shelter roster |
+
+---
+
+### 🟡 Adoption Team (`ADOPTION_TEAM`)
+Read access across all shelters. Focused on adoption workflow.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View stats |
+| `/shelter/dogs` | View all dogs; toggle **Foster Eligible** flag on dog cards |
+| `/shelter/hospital` | View hospital records |
+| `/shelter/adoption` | Start / approve foster care and adoptions |
+
+---
+
+### ⚫ Read Only (`READ_ONLY`)
+View-only access. Cannot make any changes.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View stats |
+| `/shelter/dogs` | View dog list and dog cards |
+| `/shelter/hospital` | View hospital records |
+| `/shelter/adoption` | View adoption records |
+
+---
+
+### 🩵 Care Staff (`STAFF`)
+Minimal access — assigned shelter only.
+
+| Where to go | What you can do |
+|-------------|-----------------|
+| `/shelter/dashboard` | View stats |
+| `/shelter/dogs` | View dog list in own shelter; transfer dogs between cages |
+
+> STAFF accounts are created by Shelter Managers. They cannot access user management, hospital, adoption, or reports pages.
 
 ---
 
@@ -112,12 +208,13 @@ Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
 | Dashboard | Live stats, recent activity |
 | Shelter Management | Shelters → Sections → Cages |
 | Dog Management | Register, update, transfer, assign cage |
-| Dog Card (Excel) | Export individual dog card as A4 Excel sheet with photo |
+| Dog Card (PDF) | Print individual dog info card as A4 PDF with centered photo |
 | Hospital Records | Admission / discharge + responsible staff |
-| Adoption Management | Foster-eligible flag, foster care, documents, adoption |
+| Adoption Management | Foster-eligible toggle, foster care, documents, adoption |
+| Deceased Records | Mark dog as deceased → removed from active lists, accessible via filter |
 | Volunteer Applications | Approve / reject requests |
 | Reports | Shelter roster Excel export |
-| User Management | Role-based access control |
+| User Management | Role-based access control with hierarchy enforcement |
 
 ### Admin Panel (`/admin`)
 
@@ -125,21 +222,28 @@ Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
 |---------|-------------|
 | Content Editor | Hero, about, contact, stats, header, footer |
 | App Settings | Sidebar name, logo, browser tab title |
+| Role Label Editor | Customize display names for each role (System Admin only) |
 | Gallery Management | Upload and order images |
 | System Update | One-click GitHub pull + Docker rebuild |
 | Database Backup | Auto + manual backup, download, upload-restore |
 
 ---
 
-## 👥 User Roles
+## 👥 User Roles Summary
 
-| Role | Access |
-|------|--------|
-| `SUPER_ADMIN` | Full access |
-| `SHELTER_ADMIN` | All shelters + user management |
-| `SHELTER_MANAGER` | Assigned shelter only |
-| `ADOPTION_TEAM` | All shelters (read) + adoption |
-| `READ_ONLY` | View only |
+| Role | Display Name | Access Level |
+|------|-------------|--------------|
+| `SUPER_ADMIN` | 시스템 관리자 | Full access + role label editing + all user management |
+| `SHELTER_ADMIN` | 보호소 관리자 | Same shelter operations as SUPER_ADMIN |
+| `SHELTER_MANAGER` | 보호소 매니저 | Assigned shelter only + can create STAFF users |
+| `ADOPTION_TEAM` | 입양팀 | All shelters (read) + adoption + foster-eligible toggle |
+| `READ_ONLY` | 읽기 전용 | View only |
+| `STAFF` | 케어 직원 | Assigned shelter dogs (view) + cage transfer only |
+
+**Hierarchy rules:**
+- Users can only edit or delete accounts with a strictly lower rank
+- The top-ranked account cannot be deleted by anyone
+- SHELTER_MANAGER can only create STAFF-level users within their own shelter
 
 ---
 
@@ -154,7 +258,7 @@ Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
 | Security | Helmet, CORS whitelist, Rate limiting |
 | Container | Docker, Docker Compose |
 | Scheduler | node-cron (weekly auto-backup) |
-| Excel | ExcelJS (styled A4 dog card + roster) |
+| Excel | ExcelJS (styled roster export) |
 
 ---
 

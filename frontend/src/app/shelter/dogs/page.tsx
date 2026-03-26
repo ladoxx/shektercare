@@ -23,21 +23,26 @@ const STATUS_OPTIONS = [
   { value: 'TREATMENT', label: '치료 중' },
   { value: 'ADOPTED', label: '입양' },
   { value: 'QUARANTINE', label: '격리' },
+  { value: 'FOSTER', label: '임시보호' },
+  { value: 'DECEASED', label: '사망 기록' },
 ];
 
-const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' | 'red' | 'gray'> = {
+const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' | 'red' | 'gray' | 'blue'> = {
   IN_SHELTER: 'green',
   HOSPITAL: 'orange',
   TREATMENT: 'yellow',
   ADOPTED: 'purple',
   QUARANTINE: 'red',
   RETURNED: 'gray',
+  FOSTER: 'blue',
+  DECEASED: 'gray',
 };
 
 export default function DogsPage() {
   const { user } = useAuth();
   const perms = usePermissions(['dog_create', 'report_excel']);
   const isStaff = user?.role === UserRole.STAFF;
+  const isManager = user?.role === UserRole.SHELTER_MANAGER;
   const [dogs, setDogs] = useState<Dog[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [total, setTotal] = useState(0);
@@ -109,7 +114,9 @@ export default function DogsPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">강아지 관리</h1>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {statusFilter === 'DECEASED' ? '사망 기록' : '강아지 관리'}
+          </h1>
           <p className="text-gray-500 text-sm mt-1">총 {total}마리</p>
         </div>
         <div className="flex gap-2">
@@ -146,7 +153,7 @@ export default function DogsPage() {
         >
           {STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
-        {!isStaff && (
+        {!isStaff && !isManager && (
           <select
             className="border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
             value={shelterFilter}
@@ -157,6 +164,14 @@ export default function DogsPage() {
           </select>
         )}
       </div>
+
+      {/* Deceased notice banner */}
+      {statusFilter === 'DECEASED' && (
+        <div className="flex items-center gap-2 bg-gray-100 border border-gray-300 rounded-xl px-4 py-2.5 text-sm text-gray-600">
+          <span className="text-base">🪦</span>
+          사망 처리된 개체 기록입니다. 정보는 조회만 가능합니다.
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">

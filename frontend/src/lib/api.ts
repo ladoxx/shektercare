@@ -100,8 +100,12 @@ export const dogsApi = {
     api.get(`/dogs/${id}/logs`).then(r => r.data),
   transfer: (id: string, data: { newShelterId: string; newSectionId?: string; newCageId?: string }) =>
     api.post(`/dogs/${id}/transfer`, data).then(r => r.data),
-  unadopt: (id: string) =>
-    api.post(`/dogs/${id}/unadopt`).then(r => r.data),
+  unadopt: (id: string, data?: { sectionId?: string; cageId?: string }) =>
+    api.post(`/dogs/${id}/unadopt`, data || {}).then(r => r.data),
+  deceased: (id: string, data: { reason?: string; notes?: string; deceasedDate?: string }) =>
+    api.post(`/dogs/${id}/deceased`, data).then(r => r.data),
+  toggleFosterEligible: (id: string, fosterEligible: boolean) =>
+    api.patch(`/dogs/${id}/foster-eligible`, { fosterEligible }).then(r => r.data),
   getHospitalList: (params?: any) =>
     api.get('/dogs/hospital/list', { params }).then(r => r.data),
 };

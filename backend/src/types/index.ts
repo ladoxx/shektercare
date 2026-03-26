@@ -24,6 +24,8 @@ export enum DogStatus {
   RETURNED = 'RETURNED',
   ADOPTED = 'ADOPTED',
   QUARANTINE = 'QUARANTINE',
+  FOSTER = 'FOSTER',
+  DECEASED = 'DECEASED',
 }
 
 export interface JWTPayload {

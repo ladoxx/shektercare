@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { dogsApi, sheltersApi, fosterApi } from '@/lib/api';
+import { dogsApi, sheltersApi, fosterApi, sectionsApi, cagesApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { UserRole } from '@/types';
 import {
@@ -18,6 +18,7 @@ type TabType = 'available' | 'eligible' | 'foster' | 'adopted';
 
 export default function AdoptionPage() {
   const { user } = useAuth();
+  const isAdminOrAbove = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
   const [dogs, setDogs] = useState<any[]>([]);
   const [eligibleDogs, setEligibleDogs] = useState<any[]>([]);
   const [fosterDogs, setFosterDogs] = useState<any[]>([]);
@@ -52,6 +53,14 @@ export default function AdoptionPage() {
   const [docName, setDocName] = useState('');
   const [docUploading, setDocUploading] = useState(false);
 
+  // Return to shelter modal (used for both foster end and unadopt)
+  const [returnModal, setReturnModal] = useState<{ type: 'foster'; record: any } | { type: 'unadopt'; dog: any } | null>(null);
+  const [returnSections, setReturnSections] = useState<any[]>([]);
+  const [returnCages, setReturnCages] = useState<any[]>([]);
+  const [returnSectionId, setReturnSectionId] = useState('');
+  const [returnCageId, setReturnCageId] = useState('');
+  const [returning, setReturning] = useState(false);
+
   // Unadopt/end foster
   const [processing, setProcessing] = useState<string | null>(null);
 
@@ -79,7 +88,9 @@ export default function AdoptionPage() {
 
   useEffect(() => {
     load();
-    sheltersApi.getAll().then((d: any) => setShelters(d.shelters || [])).catch(() => {});
+    if (isAdminOrAbove) {
+      sheltersApi.getAll().then((d: any) => setShelters(d.shelters || [])).catch(() => {});
+    }
   }, [load]);
 
   const handleAdopt = async () => {
@@ -108,27 +119,54 @@ export default function AdoptionPage() {
     setFostering(false);
   };
 
-  const handleFosterEnd = async (record: any) => {
-    if (!confirm(`${record.dog?.name}의 임시 보호를 종료하시겠습니까?`)) return;
-    setProcessing(record.id);
+  const openReturnModal = async (type: 'foster' | 'unadopt', item: any) => {
+    const shelterId = type === 'foster' ? item.dog?.shelterId : item.shelterId;
     try {
-      await fosterApi.end(record.id);
-      toast.success('임시 보호가 종료되었습니다.');
-      load();
-    } catch { toast.error('처리 실패'); }
-    setProcessing(null);
+      const sections = shelterId ? await sectionsApi.getByShelter(shelterId) : [];
+      setReturnSections(sections);
+      setReturnCages([]);
+      setReturnSectionId('');
+      setReturnCageId('');
+      setReturnModal(type === 'foster' ? { type, record: item } : { type, dog: item });
+    } catch {
+      toast.error('구역 정보를 불러오는데 실패했습니다.');
+    }
   };
 
-  const handleUnadopt = async (dog: any) => {
-    if (!confirm(`${dog.name}의 입양을 취소하시겠습니까?`)) return;
-    setProcessing(dog.id);
+  const handleReturnSectionChange = async (sectionId: string) => {
+    setReturnSectionId(sectionId);
+    setReturnCageId('');
+    if (!sectionId) { setReturnCages([]); return; }
     try {
-      await dogsApi.unadopt(dog.id);
-      toast.success('입양이 취소되었습니다.');
-      load();
-    } catch { toast.error('처리 실패'); }
-    setProcessing(null);
+      const cages = await cagesApi.getBySection(sectionId);
+      setReturnCages(cages.filter((c: any) => c.status === 'EMPTY'));
+    } catch {
+      toast.error('케이지 목록을 불러오는데 실패했습니다.');
+    }
   };
+
+  const handleReturnConfirm = async () => {
+    if (!returnModal) return;
+    setReturning(true);
+    try {
+      if (returnModal.type === 'foster') {
+        await fosterApi.end(returnModal.record.id, { sectionId: returnSectionId || undefined, cageId: returnCageId || undefined });
+        toast.success('임시 보호가 종료되었습니다.');
+      } else {
+        await dogsApi.unadopt(returnModal.dog.id, { sectionId: returnSectionId || undefined, cageId: returnCageId || undefined });
+        toast.success('입양이 취소되었습니다.');
+      }
+      setReturnModal(null);
+      load();
+    } catch (e: any) {
+      toast.error(e.response?.data?.error || '처리 실패');
+    }
+    setReturning(false);
+  };
+
+  const handleFosterEnd = (record: any) => openReturnModal('foster', record);
+
+  const handleUnadopt = (dog: any) => openReturnModal('unadopt', dog);
 
   const handleDocUpload = async (recordId: string, file: File) => {
     if (!docName.trim()) { toast.error('문서 이름을 입력하세요.'); return; }
@@ -248,7 +286,7 @@ export default function AdoptionPage() {
             placeholder="이름 또는 품종 검색..."
             className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-pink-400" />
         </div>
-        {shelters.length > 0 && (
+        {isAdminOrAbove && shelters.length > 0 && (
           <select value={filterShelterId} onChange={e => setFilterShelterId(e.target.value)}
             className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-white focus:outline-none">
             <option value="">전체 보호소</option>
@@ -646,6 +684,71 @@ export default function AdoptionPage() {
                     }} />
                 </label>
               </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── 보호소 복귀 모달 (임시 보호 종료 / 입양 취소) ── */}
+      <Modal
+        isOpen={!!returnModal}
+        onClose={() => setReturnModal(null)}
+        title={returnModal?.type === 'foster' ? '임시 보호 종료 — 보호소 복귀' : '입양 취소 — 보호소 복귀'}
+        size="sm"
+      >
+        {returnModal && (
+          <div className="space-y-4">
+            <div className="bg-amber-50 rounded-xl p-3 text-sm text-amber-800">
+              <p className="font-medium">
+                {returnModal.type === 'foster'
+                  ? `${returnModal.record.dog?.name} — 배정할 구역과 케이지를 선택하세요.`
+                  : `${returnModal.dog.name} — 배정할 구역과 케이지를 선택하세요.`}
+              </p>
+              <p className="text-xs text-amber-600 mt-1">케이지를 선택하지 않으면 구역만 배정됩니다.</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">구역 선택</label>
+              <select
+                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
+                value={returnSectionId}
+                onChange={e => handleReturnSectionChange(e.target.value)}
+              >
+                <option value="">구역 없음</option>
+                {returnSections.map((s: any) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {returnSectionId && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">케이지 선택</label>
+                {returnCages.length === 0 ? (
+                  <p className="text-xs text-orange-500 py-2">이 구역에 빈 케이지가 없습니다.</p>
+                ) : (
+                  <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto">
+                    <button
+                      className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${returnCageId === '' ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-gray-400 text-gray-500'}`}
+                      onClick={() => setReturnCageId('')}
+                    >없음</button>
+                    {returnCages.map((c: any) => (
+                      <button
+                        key={c.id}
+                        className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${returnCageId === c.id ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-green-400 text-gray-700'}`}
+                        onClick={() => setReturnCageId(c.id)}
+                      >#{c.number}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex gap-2 justify-end pt-1">
+              <Button variant="ghost" onClick={() => setReturnModal(null)}>취소</Button>
+              <Button loading={returning} onClick={handleReturnConfirm}>
+                보호소 복귀 확인
+              </Button>
             </div>
           </div>
         )}

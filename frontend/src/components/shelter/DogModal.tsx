@@ -11,7 +11,7 @@ import { dogsApi, uploadApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { usePermissions } from '@/hooks/usePermission';
 import { cn, getDogStatusText, getDogStatusColor, formatDate, getGenderText } from '@/lib/utils';
-import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet } from 'lucide-react';
+import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet, Skull } from 'lucide-react';
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { exportDogCard, exportDogCardPdf } from '@/lib/excel';
@@ -38,11 +38,13 @@ const statusColorMap: Record<string, 'green' | 'orange' | 'yellow' | 'blue' | 'p
   RETURNED: 'blue',
   ADOPTED: 'purple',
   QUARANTINE: 'red',
+  FOSTER: 'blue',
+  DECEASED: 'gray',
 };
 
 export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalProps) {
   const { user } = useAuth();
-  const perms = usePermissions(['dog_edit', 'dog_delete', 'dog_photo', 'cage_transfer', 'cage_status_change', 'hospital_admit', 'hospital_discharge', 'hospital_notes']);
+  const perms = usePermissions(['dog_edit', 'dog_delete', 'dog_photo', 'cage_transfer', 'cage_status_change', 'hospital_admit', 'hospital_discharge', 'hospital_notes', 'foster_eligible_toggle']);
   const [dog, setDog] = useState<Dog | null>(null);
   const [activeTab, setActiveTab] = useState<'basic' | 'health' | 'history'>('basic');
   const [isEditing, setIsEditing] = useState(false);
@@ -66,6 +68,19 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [transferSectionId, setTransferSectionId] = useState('');
   const [transferCageId, setTransferCageId] = useState('');
   const [isTransferring, setIsTransferring] = useState(false);
+  // Deceased state
+  const [showDeceasedModal, setShowDeceasedModal] = useState(false);
+  const [deceasedReason, setDeceasedReason] = useState('');
+  const [deceasedNotes, setDeceasedNotes] = useState('');
+  const [deceasedDate, setDeceasedDate] = useState('');
+  const [isProcessingDeceased, setIsProcessingDeceased] = useState(false);
+  // Unadopt return state
+  const [showUnadoptModal, setShowUnadoptModal] = useState(false);
+  const [unadoptSections, setUnadoptSections] = useState<any[]>([]);
+  const [unadoptCages, setUnadoptCages] = useState<any[]>([]);
+  const [unadoptSectionId, setUnadoptSectionId] = useState('');
+  const [unadoptCageId, setUnadoptCageId] = useState('');
+  const [isUnadopting, setIsUnadopting] = useState(false);
   // Cage reassign state (같은 보호소 내 구역/케이지 변경)
   const [showCageChangeModal, setShowCageChangeModal] = useState(false);
   const [cageChangeSections, setCageChangeSections] = useState<any[]>([]);
@@ -204,15 +219,45 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     }
   };
 
-  const handleUnadopt = async () => {
-    if (!dog || !confirm('입양을 취소하고 보호소로 복귀시키겠습니까?')) return;
+  const openUnadoptModal = async () => {
+    if (!dog) return;
     try {
-      await dogsApi.unadopt(dog.id);
+      const sections = await sectionsApi.getByShelter(dog.shelterId);
+      setUnadoptSections(sections);
+      setUnadoptCages([]);
+      setUnadoptSectionId('');
+      setUnadoptCageId('');
+      setShowUnadoptModal(true);
+    } catch {
+      toast.error('구역 정보를 불러오는데 실패했습니다.');
+    }
+  };
+
+  const handleUnadoptSectionChange = async (sectionId: string) => {
+    setUnadoptSectionId(sectionId);
+    setUnadoptCageId('');
+    if (!sectionId) { setUnadoptCages([]); return; }
+    try {
+      const cages = await cagesApi.getBySection(sectionId);
+      setUnadoptCages(cages.filter((c: any) => c.status === 'EMPTY'));
+    } catch {
+      toast.error('케이지 목록을 불러오는데 실패했습니다.');
+    }
+  };
+
+  const handleUnadopt = async () => {
+    if (!dog) return;
+    setIsUnadopting(true);
+    try {
+      await dogsApi.unadopt(dog.id, { sectionId: unadoptSectionId || undefined, cageId: unadoptCageId || undefined });
       toast.success('입양이 취소되었습니다. 보호소로 복귀했습니다.');
+      setShowUnadoptModal(false);
       loadDog();
       onUpdate?.();
-    } catch {
-      toast.error('입양 취소에 실패했습니다.');
+    } catch (e: any) {
+      toast.error(e.response?.data?.error || '입양 취소에 실패했습니다.');
+    } finally {
+      setIsUnadopting(false);
     }
   };
 
@@ -226,6 +271,41 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       onUpdate?.();
     } catch {
       toast.error('입양 처리에 실패했습니다.');
+    }
+  };
+
+  const handleToggleFosterEligible = async () => {
+    if (!dog) return;
+    try {
+      await dogsApi.toggleFosterEligible(dog.id, !dog.fosterEligible);
+      toast.success(dog.fosterEligible ? '임시 보호 가능 해제되었습니다.' : '임시 보호 가능으로 표시되었습니다.');
+      loadDog();
+      onUpdate?.();
+    } catch {
+      toast.error('처리에 실패했습니다.');
+    }
+  };
+
+  const handleDeceased = async () => {
+    if (!dog) return;
+    setIsProcessingDeceased(true);
+    try {
+      await dogsApi.deceased(dog.id, {
+        reason: deceasedReason || undefined,
+        notes: deceasedNotes || undefined,
+        deceasedDate: deceasedDate || undefined,
+      });
+      toast.success(`${dog.name}의 사망 처리가 완료되었습니다.`);
+      setShowDeceasedModal(false);
+      setDeceasedReason('');
+      setDeceasedNotes('');
+      setDeceasedDate('');
+      loadDog();
+      onUpdate?.();
+    } catch (e: any) {
+      toast.error(e.response?.data?.error || '사망 처리에 실패했습니다.');
+    } finally {
+      setIsProcessingDeceased(false);
     }
   };
 
@@ -303,6 +383,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   };
 
   const canEdit = perms.dog_edit;
+  const canDeceased = user?.role === 'SUPER_ADMIN' || user?.role === 'SHELTER_ADMIN' || user?.role === 'SHELTER_MANAGER';
 
   const rawPhoto = isEditing ? formData.photo : dog?.photo;
   const photoUrl = rawPhoto
@@ -408,8 +489,21 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
             </div>
 
+            {/* Deceased banner */}
+            {dog.status === 'DECEASED' && (
+              <div className="flex items-center gap-3 bg-gray-100 border border-gray-300 rounded-xl px-4 py-3">
+                <Skull className="w-5 h-5 text-gray-500 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold text-gray-700">사망 처리된 개체입니다</p>
+                  {dog.deceasedDate && (
+                    <p className="text-xs text-gray-500">사망일: {new Date(dog.deceasedDate).toLocaleDateString('ko-KR')}</p>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Status Actions */}
-            {!isEditing && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.cage_status_change || perms.cage_transfer || perms.dog_delete) && (
+            {!isEditing && dog.status !== 'DECEASED' && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.cage_status_change || perms.cage_transfer || perms.dog_delete || canDeceased) && (
               <div className="flex gap-2 flex-wrap">
                 {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
                   <Button variant="outline" size="sm" onClick={() => setShowHospitalModal(true)}>
@@ -439,10 +533,24 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     variant="outline"
                     size="sm"
                     className="text-orange-600 border-orange-200 hover:bg-orange-50"
-                    onClick={handleUnadopt}
+                    onClick={openUnadoptModal}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     입양 취소
+                  </Button>
+                )}
+                {perms.foster_eligible_toggle && (dog.status as string) !== 'DECEASED' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={dog.fosterEligible
+                      ? 'text-teal-700 border-teal-400 bg-teal-50 hover:bg-teal-100'
+                      : 'text-teal-600 border-teal-200 hover:bg-teal-50'}
+                    onClick={handleToggleFosterEligible}
+                    title="임시 보호 가능 여부 토글"
+                  >
+                    <span className="text-base leading-none">{dog.fosterEligible ? '✅' : '⬜'}</span>
+                    임시 보호 가능
                   </Button>
                 )}
                 {perms.cage_status_change && (
@@ -465,6 +573,17 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
                     보호소 이동
+                  </Button>
+                )}
+                {canDeceased && (dog.status as string) !== 'DECEASED' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-gray-600 border-gray-300 hover:bg-gray-100"
+                    onClick={() => { setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
+                  >
+                    <Skull className="w-3.5 h-3.5" />
+                    사망 처리
                   </Button>
                 )}
                 {perms.dog_delete && (
@@ -602,16 +721,6 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       disabled={!isEditing}
                     />
                     <span className="text-sm text-gray-700">특별 관리 필요</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 rounded text-korean-600"
-                      checked={isEditing ? (formData.fosterEligible || false) : (dog.fosterEligible || false)}
-                      onChange={e => setFormData(p => ({ ...p, fosterEligible: e.target.checked }))}
-                      disabled={!isEditing}
-                    />
-                    <span className="text-sm text-gray-700">임시 보호 가능</span>
                   </label>
                 </div>
                 {dog.hospitalRecords && dog.hospitalRecords.length > 0 && (
@@ -847,6 +956,113 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               className="bg-blue-600 hover:bg-blue-700"
             >
               이동 완료
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Deceased Modal */}
+      <Modal isOpen={showDeceasedModal} onClose={() => setShowDeceasedModal(false)} title="사망 처리" size="sm">
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 bg-gray-50 rounded-xl p-3 border border-gray-200">
+            <Skull className="w-5 h-5 text-gray-500 flex-shrink-0" />
+            <p className="text-sm text-gray-700">
+              <span className="font-semibold">{dog?.name}</span>의 사망을 기록합니다. 이 작업은 되돌릴 수 없습니다.
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">사망일 *</label>
+            <input
+              type="date"
+              value={deceasedDate}
+              onChange={e => setDeceasedDate(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-400"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">사망 원인</label>
+            <input
+              type="text"
+              value={deceasedReason}
+              onChange={e => setDeceasedReason(e.target.value)}
+              placeholder="예: 노환, 질병, 사고..."
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-400"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">메모</label>
+            <textarea
+              rows={2}
+              value={deceasedNotes}
+              onChange={e => setDeceasedNotes(e.target.value)}
+              placeholder="추가 기록사항..."
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-gray-400"
+            />
+          </div>
+          <div className="flex gap-2 justify-end pt-1">
+            <Button variant="ghost" onClick={() => setShowDeceasedModal(false)}>취소</Button>
+            <Button
+              loading={isProcessingDeceased}
+              onClick={handleDeceased}
+              disabled={!deceasedDate}
+              className="bg-gray-700 hover:bg-gray-800 text-white"
+            >
+              <Skull className="w-3.5 h-3.5" />
+              사망 처리 확인
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Unadopt (입양 취소) Return Modal */}
+      <Modal isOpen={showUnadoptModal} onClose={() => setShowUnadoptModal(false)} title="입양 취소 — 보호소 복귀" size="sm">
+        <div className="space-y-4">
+          <div className="bg-amber-50 rounded-xl p-3 text-sm text-amber-800">
+            <p className="font-medium">{dog?.name} — 배정할 구역과 케이지를 선택하세요.</p>
+            <p className="text-xs text-amber-600 mt-1">케이지를 선택하지 않으면 구역만 배정됩니다.</p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">구역 선택</label>
+            <select
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
+              value={unadoptSectionId}
+              onChange={e => handleUnadoptSectionChange(e.target.value)}
+            >
+              <option value="">구역 없음</option>
+              {unadoptSections.map((s: any) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {unadoptSectionId && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">케이지 선택</label>
+              {unadoptCages.length === 0 ? (
+                <p className="text-xs text-orange-500 py-2">이 구역에 빈 케이지가 없습니다.</p>
+              ) : (
+                <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto">
+                  <button
+                    className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${unadoptCageId === '' ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-gray-400 text-gray-500'}`}
+                    onClick={() => setUnadoptCageId('')}
+                  >없음</button>
+                  {unadoptCages.map((c: any) => (
+                    <button
+                      key={c.id}
+                      className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${unadoptCageId === c.id ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-green-400 text-gray-700'}`}
+                      onClick={() => setUnadoptCageId(c.id)}
+                    >#{c.number}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2 justify-end pt-1">
+            <Button variant="ghost" onClick={() => setShowUnadoptModal(false)}>취소</Button>
+            <Button loading={isUnadopting} onClick={handleUnadopt} className="bg-orange-600 hover:bg-orange-700">
+              보호소 복귀 확인
             </Button>
           </div>
         </div>

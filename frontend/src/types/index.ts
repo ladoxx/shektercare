@@ -22,6 +22,8 @@ export enum DogStatus {
   RETURNED = 'RETURNED',
   ADOPTED = 'ADOPTED',
   QUARANTINE = 'QUARANTINE',
+  FOSTER = 'FOSTER',
+  DECEASED = 'DECEASED',
 }
 
 export interface User {
@@ -106,6 +108,7 @@ export interface Dog {
   fosterEligible: boolean;
   adopted: boolean;
   adoptionDate?: string | null;
+  deceasedDate?: string | null;
   notes?: string | null;
   statusLogs?: DogStatusLog[];
   hospitalRecords?: HospitalRecord[];
@@ -193,7 +196,7 @@ export const PERMISSION_KEYS = [
   'dog_view', 'dog_create', 'dog_edit', 'dog_delete', 'dog_photo',
   'cage_view', 'cage_status_change', 'cage_transfer',
   'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
-  'adoption_view', 'adoption_start', 'adoption_approve',
+  'adoption_view', 'adoption_start', 'adoption_approve', 'foster_eligible_toggle',
   'report_excel', 'report_system',
   'user_view', 'user_create', 'user_delete',
 ] as const;

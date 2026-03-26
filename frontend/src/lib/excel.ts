@@ -376,7 +376,7 @@ export async function exportShelterRoster(dogs: any[], shelterName: string) {
 }
 
 // ═══════════════════════════════════════════════════════
-// 3. 개별 견사 카드 — PDF (브라우저 인쇄)
+// 3. 개별 견사 카드 — PDF (브라우저 인쇄, A4 전체)
 // ═══════════════════════════════════════════════════════
 export function exportDogCardPdf(dog: any) {
   const uploadsBase = typeof window !== 'undefined'
@@ -389,87 +389,235 @@ export function exportDogCardPdf(dog: any) {
   const cageNum = dog.cage?.number
     ? `${dog.section?.name ? dog.section.name + '-' : ''}${dog.cage.number}`
     : '-';
-  const gender = `${dog.gender === 'MALE' ? '수컷' : dog.gender === 'FEMALE' ? '암컷' : '-'}  |  중성화: ${dog.neutered ? 'Y' : 'N'}`;
+  const gender = `${dog.gender === 'MALE' ? '수컷' : dog.gender === 'FEMALE' ? '암컷' : '-'}  ·  중성화: ${dog.neutered ? 'Y' : 'N'}`;
   const logs: any[] = dog.statusLogs || [];
 
-  const statusKo = (s: string) => ({ IN_SHELTER:'보호 중', HOSPITAL:'병원', TREATMENT:'치료 중', ADOPTED:'입양', QUARANTINE:'격리', RETURNED:'복귀', FOSTER:'임시보호' }[s] || s);
+  const statusKo = (s: string) =>
+    ({ IN_SHELTER:'보호 중', HOSPITAL:'병원', TREATMENT:'치료 중',
+       ADOPTED:'입양', QUARANTINE:'격리', RETURNED:'복귀', FOSTER:'임시보호' } as any)[s] || s;
   const fmt = (d?: string | null) => d ? new Date(d).toISOString().split('T')[0] : '-';
 
-  const rows = [
-    ['견사번호', cageNum],
-    ['관리번호', dog.registrationNumber || '-'],
-    ['이름', dog.name || ''],
-    ['성별', gender],
-    ['나이', dog.age != null ? `${dog.age}살` : '-'],
-    ['체중', dog.weight != null ? `${dog.weight} kg` : '-'],
-    ['견종', dog.breed || '-'],
-    ['성격', dog.character || '-'],
-    ['구조장소', dog.shelter?.name || '-'],
-    ['구조일시', fmt(dog.arrivalDate)],
-    ['접종', dog.vaccineStatus || '-'],
-  ];
+  const infoRows = [
+    ['견사번호', cageNum, false],
+    ['관리번호', dog.registrationNumber || '-', false],
+    ['이름',     dog.name || '',                true],
+    ['성별',     gender,                        false],
+    ['나이',     dog.age != null ? `${dog.age}살` : '-', false],
+    ['체중',     dog.weight != null ? `${dog.weight} kg` : '-', false],
+    ['견종',     dog.breed || '-',              false],
+    ['성격',     dog.character || '-',          false],
+    ['구조장소', dog.shelter?.name || '-',      false],
+    ['구조일시', fmt(dog.arrivalDate),          false],
+    ['접종',     dog.vaccineStatus || '-',      false],
+  ] as [string, string, boolean][];
 
-  const logRows = Array.from({ length: Math.max(logs.length, 8) }, (_, i) => {
+  const logCount = Math.max(logs.length, 10);
+  const logRows = Array.from({ length: logCount }, (_, i) => {
     const log = logs[i];
     return log
-      ? `<tr><td>${fmt(log.createdAt)}</td><td>[${statusKo(log.status)}] ${log.notes || ''}</td></tr>`
-      : '<tr><td>&nbsp;</td><td>&nbsp;</td></tr>';
+      ? `<tr><td class="log-date">${fmt(log.createdAt)}</td><td>${statusKo(log.status)} — ${log.notes || ''}</td></tr>`
+      : `<tr><td class="log-date"></td><td></td></tr>`;
   }).join('');
 
   const html = `<!DOCTYPE html>
-<html lang="ko"><head><meta charset="UTF-8">
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
 <style>
-  @media print { body { margin: 0; } @page { size: A4 portrait; margin: 10mm; } }
-  body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; font-size: 12px; color: #111; }
-  .card { max-width: 680px; margin: 0 auto; border: 2px solid #1f4e79; }
-  .title { background: #1f4e79; color: #fff; text-align: center; font-size: 20px; font-weight: bold; padding: 12px; letter-spacing: 6px; }
-  .body { display: flex; }
-  .info { flex: 1; border-right: 1px solid #ccc; }
-  .info table { width: 100%; border-collapse: collapse; }
-  .info td { border: 1px solid #ccc; padding: 7px 10px; vertical-align: middle; }
-  .info td:first-child { background: #d9e1f2; font-weight: bold; width: 80px; text-align: center; white-space: nowrap; }
-  .name-val { background: #e2efda !important; font-size: 16px; font-weight: bold; text-align: center; }
-  .photo { width: 160px; display: flex; align-items: center; justify-content: center; background: #f5f5f5; border-left: 1px solid #ccc; }
-  .photo img { width: 160px; height: 200px; object-fit: cover; display: block; }
-  .photo-placeholder { color: #aaa; font-size: 13px; }
-  .hist-title { background: #2e75b6; color: #fff; text-align: center; font-size: 14px; font-weight: bold; padding: 8px; letter-spacing: 4px; border-top: 2px solid #1f4e79; }
-  .hist table { width: 100%; border-collapse: collapse; }
-  .hist th { background: #bdd7ee; border: 1px solid #ccc; padding: 6px; text-align: center; font-weight: bold; }
-  .hist td { border: 1px solid #ccc; padding: 6px 8px; min-height: 22px; }
-  .hist td:first-child { width: 90px; text-align: center; }
-  .hist tr:nth-child(even) td { background: #f2f2f2; }
-</style></head>
+  @page { size: A4 portrait; margin: 12mm 10mm; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif;
+    font-size: 11pt;
+    color: #111;
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* ── 전체 카드: A4 인쇄 영역 꽉 채움 ── */
+  .card {
+    width: 190mm;
+    border: 2.5px solid #1f4e79;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── 타이틀 배너 ── */
+  .title {
+    background: #1f4e79;
+    color: #fff;
+    text-align: center;
+    font-size: 18pt;
+    font-weight: bold;
+    padding: 11px 0;
+    letter-spacing: 8px;
+    flex-shrink: 0;
+  }
+
+  /* ── 본문 (정보 + 사진) ── */
+  .body {
+    display: flex;
+    flex-direction: row;
+    border-top: 1.5px solid #1f4e79;
+    flex-shrink: 0;
+  }
+
+  /* ── 정보 테이블 ── */
+  .info {
+    flex: 1;
+  }
+  .info table {
+    width: 100%;
+    border-collapse: collapse;
+    height: 100%;
+  }
+  .info td {
+    border: 1px solid #b8c8de;
+    padding: 6px 10px;
+    vertical-align: middle;
+    line-height: 1.4;
+  }
+  .info td.lbl {
+    background: #d9e1f2;
+    font-weight: bold;
+    width: 72px;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 10pt;
+    color: #1f4e79;
+  }
+  .info td.name-val {
+    background: #e2efda;
+    font-size: 16pt;
+    font-weight: bold;
+    text-align: center;
+    letter-spacing: 3px;
+    padding: 10px;
+  }
+
+  /* ── 사진 영역 ── */
+  .photo-box {
+    width: 185px;
+    min-width: 185px;
+    border-left: 1.5px solid #1f4e79;
+    background: #f0f4f8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 10px;
+  }
+  .photo-box img {
+    display: block;
+    max-width: 100%;
+    max-height: 240px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+  }
+  .photo-placeholder {
+    color: #aaa;
+    font-size: 12pt;
+    letter-spacing: 3px;
+    text-align: center;
+  }
+
+  /* ── 보호이력 헤더 ── */
+  .hist-title {
+    background: #2e75b6;
+    color: #fff;
+    text-align: center;
+    font-size: 13pt;
+    font-weight: bold;
+    padding: 7px 0;
+    letter-spacing: 5px;
+    border-top: 2px solid #1f4e79;
+    flex-shrink: 0;
+  }
+
+  /* ── 보호이력 테이블 ── */
+  .hist {
+    flex: 1;
+  }
+  .hist table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .hist th {
+    background: #bdd7ee;
+    border: 1px solid #b8c8de;
+    padding: 5px 8px;
+    text-align: center;
+    font-weight: bold;
+    font-size: 10pt;
+  }
+  .hist td {
+    border: 1px solid #b8c8de;
+    padding: 5px 8px;
+    font-size: 10pt;
+    min-height: 20px;
+    height: 20px;
+  }
+  .hist td.log-date {
+    width: 88px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .hist tr:nth-child(even) td { background: #f4f7fb; }
+</style>
+</head>
 <body>
 <div class="card">
-  <div class="title">견  사  카  드</div>
+  <div class="title">견&nbsp;&nbsp;사&nbsp;&nbsp;카&nbsp;&nbsp;드</div>
+
   <div class="body">
+    <!-- 정보 테이블 -->
     <div class="info">
       <table>
-        ${rows.map(([label, val], i) => `
-          <tr>
-            <td>${label}</td>
-            <td class="${i === 2 ? 'name-val' : ''}">${val}</td>
-          </tr>`).join('')}
+        ${infoRows.map(([label, val, isName]) => `
+        <tr>
+          <td class="lbl">${label}</td>
+          <td class="${isName ? 'name-val' : ''}">${val}</td>
+        </tr>`).join('')}
       </table>
     </div>
-    <div class="photo">
+
+    <!-- 사진 영역 -->
+    <div class="photo-box">
       ${photoUrl
         ? `<img src="${photoUrl}" alt="${dog.name}" crossorigin="anonymous" />`
-        : '<div class="photo-placeholder">사  진</div>'}
+        : `<div class="photo-placeholder">사&nbsp;&nbsp;진</div>`}
     </div>
   </div>
-  <div class="hist-title">보  호  이  력</div>
+
+  <div class="hist-title">보&nbsp;&nbsp;호&nbsp;&nbsp;이&nbsp;&nbsp;력</div>
   <div class="hist">
     <table>
-      <tr><th>날짜</th><th>업무내용</th></tr>
+      <tr><th style="width:88px">날&nbsp;짜</th><th>업&nbsp;무&nbsp;내&nbsp;용</th></tr>
       ${logRows}
     </table>
   </div>
 </div>
-<script>window.onload = function(){ window.print(); }</script>
-</body></html>`;
 
-  const win = window.open('', '_blank', 'width=800,height=900');
+<script>
+  window.onload = function () {
+    // 사진이 있으면 로드 완료 후 인쇄
+    var img = document.querySelector('.photo-box img');
+    if (img && !img.complete) {
+      img.onload = function () { window.print(); };
+      img.onerror = function () { window.print(); };
+    } else {
+      window.print();
+    }
+  };
+</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank', 'width=860,height=1000');
   if (win) {
     win.document.write(html);
     win.document.close();

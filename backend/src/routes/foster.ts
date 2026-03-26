@@ -45,10 +45,14 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
       orderBy: { startDate: 'desc' },
     });
 
-    // 보호소 필터
-    const filtered = shelterId
-      ? records.filter(r => r.dog.shelterId === shelterId)
-      : records;
+    // 역할별 보호소 필터: SHELTER_MANAGER/STAFF는 자신의 보호소만
+    let filtered = records;
+    if (req.user?.role === 'SHELTER_MANAGER' || req.user?.role === 'STAFF') {
+      const userShelterId = req.user?.shelterId;
+      filtered = userShelterId ? records.filter(r => r.dog.shelterId === userShelterId) : [];
+    } else if (shelterId) {
+      filtered = records.filter(r => r.dog.shelterId === shelterId);
+    }
 
     res.json({ records: filtered });
   } catch (error) {
@@ -89,6 +93,8 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
     const dog = await prisma.dog.findUnique({ where: { id: dogId } });
     if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
 
+    const prevCageId = dog.cageId;
+
     await prisma.$transaction([
       prisma.fosterRecord.create({
         data: {
@@ -105,7 +111,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       }),
       prisma.dog.update({
         where: { id: dogId },
-        data: { status: 'FOSTER' },
+        data: { status: 'FOSTER', cageId: null },
       }),
       prisma.dogStatusLog.create({
         data: {
@@ -117,6 +123,13 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
         },
       }),
     ]);
+
+    if (prevCageId) {
+      await prisma.cage.update({
+        where: { id: prevCageId },
+        data: { status: 'EMPTY', lastUpdated: new Date() },
+      });
+    }
 
     res.json({ success: true, message: '임시 보호가 시작되었습니다.' });
   } catch (error) {
@@ -134,14 +147,27 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
     });
     if (!record) { res.status(404).json({ error: '기록을 찾을 수 없습니다.' }); return; }
 
+    const { notes, sectionId, cageId } = req.body;
+
+    if (cageId) {
+      const cage = await prisma.cage.findUnique({ where: { id: cageId }, include: { dog: true } });
+      if (cage?.dog) {
+        res.status(400).json({ error: '선택한 케이지에 이미 강아지가 있습니다.' }); return;
+      }
+    }
+
     await prisma.$transaction([
       prisma.fosterRecord.update({
         where: { id: req.params.id },
-        data: { status: 'ENDED', endDate: new Date(), notes: req.body.notes || record.notes },
+        data: { status: 'ENDED', endDate: new Date(), notes: notes || record.notes },
       }),
       prisma.dog.update({
         where: { id: record.dogId },
-        data: { status: 'IN_SHELTER' },
+        data: {
+          status: 'IN_SHELTER',
+          ...(sectionId && { sectionId }),
+          cageId: cageId || null,
+        },
       }),
       prisma.dogStatusLog.create({
         data: {
@@ -153,6 +179,13 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
         },
       }),
     ]);
+
+    if (cageId) {
+      await prisma.cage.update({
+        where: { id: cageId },
+        data: { status: 'OCCUPIED', lastUpdated: new Date() },
+      });
+    }
 
     res.json({ success: true });
   } catch {

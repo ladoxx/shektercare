@@ -36,6 +36,8 @@ export function getDogStatusText(status: DogStatus | string): string {
     RETURNED: '복귀',
     ADOPTED: '입양',
     QUARANTINE: '격리',
+    FOSTER: '임시보호',
+    DECEASED: '사망',
   };
   return map[status] || status;
 }
@@ -48,6 +50,8 @@ export function getDogStatusColor(status: DogStatus | string): string {
     RETURNED: 'bg-blue-100 text-blue-800',
     ADOPTED: 'bg-purple-100 text-purple-800',
     QUARANTINE: 'bg-red-100 text-red-800',
+    FOSTER: 'bg-sky-100 text-sky-800',
+    DECEASED: 'bg-gray-200 text-gray-600',
   };
   return map[status] || 'bg-gray-100 text-gray-800';
 }

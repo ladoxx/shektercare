@@ -27,3 +27,7 @@ backend/dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated files
+*.pdf
+frontend/tsconfig.tsbuildinfo

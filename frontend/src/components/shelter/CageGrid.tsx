@@ -84,7 +84,7 @@ export default function CageGrid({ sectionId, onCageClick }: CageGridProps) {
       </div>
 
       {/* Cage Grid */}
-      <div className="grid grid-cols-5 sm:grid-cols-7 gap-2">
+      <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-2">
         {filteredCages.map(cage => (
           <CageTile
             key={cage.id}
@@ -136,7 +136,7 @@ function CageTile({ cage, onClick }: { cage: Cage; onClick: () => void }) {
     >
       <div className="text-xs font-bold text-gray-500 mb-1 text-center">#{cage.number}</div>
       {isOccupied && dog ? (
-        <div className="space-y-1">
+        <div className="flex justify-center">
           <DogCard dog={dog as any} compact />
         </div>
       ) : (

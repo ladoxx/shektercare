@@ -374,3 +374,104 @@ export async function exportShelterRoster(dogs: any[], shelterName: string) {
 
   await download(wb, `${shelterName}_강아지명단_${fmtDate(new Date().toISOString())}.xlsx`);
 }
+
+// ═══════════════════════════════════════════════════════
+// 3. 개별 견사 카드 — PDF (브라우저 인쇄)
+// ═══════════════════════════════════════════════════════
+export function exportDogCardPdf(dog: any) {
+  const uploadsBase = typeof window !== 'undefined'
+    ? `${window.location.protocol}//${window.location.hostname}:3001`
+    : '';
+  const photoUrl = dog.photo
+    ? (dog.photo.startsWith('http') ? dog.photo : `${uploadsBase}${dog.photo}`)
+    : null;
+
+  const cageNum = dog.cage?.number
+    ? `${dog.section?.name ? dog.section.name + '-' : ''}${dog.cage.number}`
+    : '-';
+  const gender = `${dog.gender === 'MALE' ? '수컷' : dog.gender === 'FEMALE' ? '암컷' : '-'}  |  중성화: ${dog.neutered ? 'Y' : 'N'}`;
+  const logs: any[] = dog.statusLogs || [];
+
+  const statusKo = (s: string) => ({ IN_SHELTER:'보호 중', HOSPITAL:'병원', TREATMENT:'치료 중', ADOPTED:'입양', QUARANTINE:'격리', RETURNED:'복귀', FOSTER:'임시보호' }[s] || s);
+  const fmt = (d?: string | null) => d ? new Date(d).toISOString().split('T')[0] : '-';
+
+  const rows = [
+    ['견사번호', cageNum],
+    ['관리번호', dog.registrationNumber || '-'],
+    ['이름', dog.name || ''],
+    ['성별', gender],
+    ['나이', dog.age != null ? `${dog.age}살` : '-'],
+    ['체중', dog.weight != null ? `${dog.weight} kg` : '-'],
+    ['견종', dog.breed || '-'],
+    ['성격', dog.character || '-'],
+    ['구조장소', dog.shelter?.name || '-'],
+    ['구조일시', fmt(dog.arrivalDate)],
+    ['접종', dog.vaccineStatus || '-'],
+  ];
+
+  const logRows = Array.from({ length: Math.max(logs.length, 8) }, (_, i) => {
+    const log = logs[i];
+    return log
+      ? `<tr><td>${fmt(log.createdAt)}</td><td>[${statusKo(log.status)}] ${log.notes || ''}</td></tr>`
+      : '<tr><td>&nbsp;</td><td>&nbsp;</td></tr>';
+  }).join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8">
+<style>
+  @media print { body { margin: 0; } @page { size: A4 portrait; margin: 10mm; } }
+  body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; font-size: 12px; color: #111; }
+  .card { max-width: 680px; margin: 0 auto; border: 2px solid #1f4e79; }
+  .title { background: #1f4e79; color: #fff; text-align: center; font-size: 20px; font-weight: bold; padding: 12px; letter-spacing: 6px; }
+  .body { display: flex; }
+  .info { flex: 1; border-right: 1px solid #ccc; }
+  .info table { width: 100%; border-collapse: collapse; }
+  .info td { border: 1px solid #ccc; padding: 7px 10px; vertical-align: middle; }
+  .info td:first-child { background: #d9e1f2; font-weight: bold; width: 80px; text-align: center; white-space: nowrap; }
+  .name-val { background: #e2efda !important; font-size: 16px; font-weight: bold; text-align: center; }
+  .photo { width: 160px; display: flex; align-items: center; justify-content: center; background: #f5f5f5; border-left: 1px solid #ccc; }
+  .photo img { width: 160px; height: 200px; object-fit: cover; display: block; }
+  .photo-placeholder { color: #aaa; font-size: 13px; }
+  .hist-title { background: #2e75b6; color: #fff; text-align: center; font-size: 14px; font-weight: bold; padding: 8px; letter-spacing: 4px; border-top: 2px solid #1f4e79; }
+  .hist table { width: 100%; border-collapse: collapse; }
+  .hist th { background: #bdd7ee; border: 1px solid #ccc; padding: 6px; text-align: center; font-weight: bold; }
+  .hist td { border: 1px solid #ccc; padding: 6px 8px; min-height: 22px; }
+  .hist td:first-child { width: 90px; text-align: center; }
+  .hist tr:nth-child(even) td { background: #f2f2f2; }
+</style></head>
+<body>
+<div class="card">
+  <div class="title">견  사  카  드</div>
+  <div class="body">
+    <div class="info">
+      <table>
+        ${rows.map(([label, val], i) => `
+          <tr>
+            <td>${label}</td>
+            <td class="${i === 2 ? 'name-val' : ''}">${val}</td>
+          </tr>`).join('')}
+      </table>
+    </div>
+    <div class="photo">
+      ${photoUrl
+        ? `<img src="${photoUrl}" alt="${dog.name}" crossorigin="anonymous" />`
+        : '<div class="photo-placeholder">사  진</div>'}
+    </div>
+  </div>
+  <div class="hist-title">보  호  이  력</div>
+  <div class="hist">
+    <table>
+      <tr><th>날짜</th><th>업무내용</th></tr>
+      ${logRows}
+    </table>
+  </div>
+</div>
+<script>window.onload = function(){ window.print(); }</script>
+</body></html>`;
+
+  const win = window.open('', '_blank', 'width=800,height=900');
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+  }
+}

@@ -11,29 +11,33 @@ interface DogCardProps {
   compact?: boolean;
 }
 
-const UPLOADS_URL = process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads';
+function getUploadsBase(): string {
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  }
+  return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
+}
 
 export default function DogCard({ dog, onClick, compact = false }: DogCardProps) {
   const photoUrl = dog.photo
-    ? (dog.photo.startsWith('http') ? dog.photo : `${UPLOADS_URL.replace('/uploads', '')}${dog.photo}`)
+    ? (dog.photo.startsWith('http') ? dog.photo : `${getUploadsBase()}${dog.photo}`)
     : null;
 
   if (compact) {
     return (
-      <div className="flex items-center gap-1.5">
-        <div className="w-7 h-7 rounded-full bg-gray-200 overflow-hidden flex-shrink-0">
+      <div className="flex flex-col items-center gap-1 text-center">
+        <div className="w-9 h-9 rounded-full bg-gray-200 overflow-hidden flex-shrink-0">
           {photoUrl ? (
             <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-green-100">
-              <PawPrint className="w-3.5 h-3.5 text-green-600" />
+              <PawPrint className="w-4 h-4 text-green-600" />
             </div>
           )}
         </div>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-gray-900 truncate">{dog.name}</p>
-          <p className="text-xs text-gray-500 truncate">{dog.breed || '믹스'}</p>
-        </div>
+        <p className="text-xs font-semibold text-gray-900 w-full break-words line-clamp-2 leading-tight">
+          {dog.name}
+        </p>
       </div>
     );
   }

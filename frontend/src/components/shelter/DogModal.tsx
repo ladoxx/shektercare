@@ -14,7 +14,7 @@ import { cn, getDogStatusText, getDogStatusColor, formatDate, getGenderText } fr
 import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet } from 'lucide-react';
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
 import toast from 'react-hot-toast';
-import { exportDogCard } from '@/lib/excel';
+import { exportDogCard, exportDogCardPdf } from '@/lib/excel';
 
 interface DogModalProps {
   dogId: string | null;
@@ -23,7 +23,13 @@ interface DogModalProps {
   onUpdate?: () => void;
 }
 
-const UPLOADS_URL = process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads';
+// 현재 접속 호스트 기준으로 동적 결정 (모바일/외부 접근 시에도 정상 작동)
+function getUploadsBase(): string {
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  }
+  return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
+}
 
 const statusColorMap: Record<string, 'green' | 'orange' | 'yellow' | 'blue' | 'purple' | 'red' | 'gray'> = {
   IN_SHELTER: 'green',
@@ -43,6 +49,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState<Partial<Dog>>({});
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [showHospitalModal, setShowHospitalModal] = useState(false);
   const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -297,10 +304,9 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
 
   const canEdit = perms.dog_edit;
 
-  const photoUrl = (isEditing ? formData.photo : dog?.photo)
-    ? ((isEditing ? formData.photo : dog?.photo)!.startsWith('http')
-      ? (isEditing ? formData.photo : dog?.photo)!
-      : `${UPLOADS_URL.replace('/uploads', '')}${isEditing ? formData.photo : dog?.photo}`)
+  const rawPhoto = isEditing ? formData.photo : dog?.photo;
+  const photoUrl = rawPhoto
+    ? (rawPhoto.startsWith('http') ? rawPhoto : `${getUploadsBase()}${rawPhoto}`)
     : null;
 
   if (!isOpen) return null;
@@ -354,10 +360,33 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
               <div className="flex gap-2">
                 {!isEditing && (
-                  <Button variant="outline" size="sm" onClick={() => exportDogCard(dog).catch(() => alert('저장 실패'))}>
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    카드 저장
-                  </Button>
+                  <div className="relative">
+                    <Button variant="outline" size="sm" onClick={() => setShowExportMenu(v => !v)}>
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      카드 저장
+                    </Button>
+                    {showExportMenu && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setShowExportMenu(false)} />
+                        <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[140px]">
+                          <button
+                            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
+                            onClick={() => { setShowExportMenu(false); exportDogCard(dog).catch(() => toast.error('저장 실패')); }}
+                          >
+                            <FileSpreadsheet className="w-4 h-4 text-green-600" />
+                            Excel (.xlsx)
+                          </button>
+                          <button
+                            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
+                            onClick={() => { setShowExportMenu(false); exportDogCardPdf(dog); }}
+                          >
+                            <FileSpreadsheet className="w-4 h-4 text-red-500" />
+                            PDF 카드
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
                 {canEdit && !isEditing && (
                   <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>

@@ -76,11 +76,12 @@ export function getCageStatusColor(status: CageStatus | string): string {
 
 export function getRoleText(role: UserRole | string): string {
   const map: Record<string, string> = {
-    SUPER_ADMIN: '최고 관리자',
+    SUPER_ADMIN: '시스템 관리자',
     SHELTER_ADMIN: '보호소 관리자',
     SHELTER_MANAGER: '보호소 매니저',
     ADOPTION_TEAM: '입양팀',
     READ_ONLY: '읽기 전용',
+    STAFF: '케어 직원',
   };
   return map[role] || role;
 }
@@ -91,6 +92,7 @@ export function getRoleColor(role: UserRole | string): string {
     SHELTER_ADMIN: 'bg-blue-100 text-blue-800',
     SHELTER_MANAGER: 'bg-green-100 text-green-800',
     READ_ONLY: 'bg-gray-100 text-gray-800',
+    STAFF: 'bg-teal-100 text-teal-800',
   };
   return map[role] || 'bg-gray-100 text-gray-800';
 }

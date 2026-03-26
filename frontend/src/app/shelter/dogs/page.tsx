@@ -10,6 +10,7 @@ import DogForm from '@/components/shelter/DogForm';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import Badge from '@/components/ui/Badge';
 import { useAuth } from '@/lib/auth';
+import { usePermissions } from '@/hooks/usePermission';
 import { PawPrint, Plus, Search, Filter, ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import { cn, getDogStatusText, getDogStatusColor, getGenderText, formatDate } from '@/lib/utils';
 import { exportShelterRoster } from '@/lib/excel';
@@ -35,6 +36,8 @@ const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' 
 
 export default function DogsPage() {
   const { user } = useAuth();
+  const perms = usePermissions(['dog_create', 'report_excel']);
+  const isStaff = user?.role === UserRole.STAFF;
   const [dogs, setDogs] = useState<Dog[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [total, setTotal] = useState(0);
@@ -110,14 +113,18 @@ export default function DogsPage() {
           <p className="text-gray-500 text-sm mt-1">총 {total}마리</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={handleExportRoster}>
-            <FileSpreadsheet className="w-4 h-4" />
-            명단 엑셀
-          </Button>
-          <Button onClick={() => setShowAddModal(true)}>
-            <Plus className="w-4 h-4" />
-            강아지 등록
-          </Button>
+          {perms.report_excel && (
+            <Button variant="outline" onClick={handleExportRoster}>
+              <FileSpreadsheet className="w-4 h-4" />
+              명단 엑셀
+            </Button>
+          )}
+          {perms.dog_create && (
+            <Button onClick={() => setShowAddModal(true)}>
+              <Plus className="w-4 h-4" />
+              강아지 등록
+            </Button>
+          )}
         </div>
       </div>
 
@@ -139,14 +146,16 @@ export default function DogsPage() {
         >
           {STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
-        <select
-          className="border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
-          value={shelterFilter}
-          onChange={e => { setShelterFilter(e.target.value); setPage(1); }}
-        >
-          <option value="">전체 보호소</option>
-          {shelters.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        {!isStaff && (
+          <select
+            className="border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
+            value={shelterFilter}
+            onChange={e => { setShelterFilter(e.target.value); setPage(1); }}
+          >
+            <option value="">전체 보호소</option>
+            {shelters.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        )}
       </div>
 
       {/* Table */}

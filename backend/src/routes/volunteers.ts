@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -91,7 +92,7 @@ router.patch('/:id', authenticateToken, async (req: any, res) => {
 });
 
 // 삭제
-router.delete('/:id', authenticateToken, requireRole(['SUPER_ADMIN', 'SHELTER_ADMIN']), async (req, res) => {
+router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req, res) => {
   try {
     await prisma.volunteerApplication.delete({ where: { id: req.params.id } });
     res.json({ message: '삭제되었습니다.' });

@@ -8,22 +8,32 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+const USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  role: true,
+  shelterId: true,
+  isActive: true,
+  createdByName: true,
+  createdAt: true,
+  updatedAt: true,
+  shelter: { select: { id: true, name: true } },
+};
+
 // GET /api/users
-router.get('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        shelterId: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        shelter: { select: { id: true, name: true } },
-      },
+    const where: any = {};
+    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+      where.role = UserRole.STAFF;
+      where.shelterId = req.user.shelterId;
+    }
+
+    const users = await (prisma.user as any).findMany({
+      where,
+      select: USER_SELECT,
       orderBy: { createdAt: 'desc' },
     });
 
@@ -35,7 +45,7 @@ router.get('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SH
 });
 
 // POST /api/users
-router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { name, email, password, phone, role, shelterId } = req.body;
 
@@ -44,35 +54,38 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
+    const managerAllowedRoles = [UserRole.ADOPTION_TEAM, UserRole.READ_ONLY, UserRole.STAFF];
+    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+      if (role && !managerAllowedRoles.includes(role as UserRole)) {
+        res.status(403).json({ error: '입양팀, 읽기 전용, 케어 직원 역할만 생성할 수 있습니다.' });
+        return;
+      }
+    }
+
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
       res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
       return;
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const resolvedShelterId = req.user?.role === UserRole.SHELTER_MANAGER ? req.user.shelterId : shelterId;
+    const resolvedRole = req.user?.role === UserRole.SHELTER_MANAGER
+      ? (role && managerAllowedRoles.includes(role as UserRole) ? role : UserRole.STAFF)
+      : (role || 'READ_ONLY');
 
-    const user = await prisma.user.create({
+    const user = await (prisma.user as any).create({
       data: {
         id: uuidv4(),
         name,
         email,
         password: hashedPassword,
         phone,
-        role: role || 'READ_ONLY',
-        shelterId,
+        role: resolvedRole,
+        shelterId: resolvedShelterId,
+        createdByName: req.user?.name || null,
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        shelterId: true,
-        isActive: true,
-        createdAt: true,
-        shelter: { select: { id: true, name: true } },
-      },
+      select: USER_SELECT,
     });
 
     res.status(201).json(user);
@@ -87,20 +100,9 @@ router.get('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
   try {
     const { id } = req.params;
 
-    const user = await prisma.user.findUnique({
+    const user = await (prisma.user as any).findUnique({
       where: { id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        shelterId: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        shelter: { select: { id: true, name: true } },
-      },
+      select: USER_SELECT,
     });
 
     if (!user) {
@@ -116,30 +118,33 @@ router.get('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
 });
 
 // PUT /api/users/:id
-router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { name, email, password, phone, role, shelterId, isActive } = req.body;
 
-    const updateData: any = { name, email, phone, role, shelterId, isActive };
-    if (password) {
-      updateData.password = await bcrypt.hash(password, 10);
+    // SHELTER_MANAGER can only toggle isActive of their STAFF
+    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+      const target = await prisma.user.findUnique({ where: { id }, select: { role: true, shelterId: true } });
+      if (!target || target.role !== UserRole.STAFF || target.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '권한이 없습니다.' });
+        return;
+      }
+      await prisma.user.update({ where: { id }, data: { isActive } });
+      const updated = await (prisma.user as any).findUnique({ where: { id }, select: USER_SELECT });
+      res.json(updated);
+      return;
     }
 
-    const user = await prisma.user.update({
+    const updateData: any = { name, email, phone, role, shelterId, isActive };
+    if (password) {
+      updateData.password = await bcrypt.hash(password, 12);
+    }
+
+    const user = await (prisma.user as any).update({
       where: { id },
       data: updateData,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        shelterId: true,
-        isActive: true,
-        createdAt: true,
-        shelter: { select: { id: true, name: true } },
-      },
+      select: USER_SELECT,
     });
 
     res.json(user);
@@ -149,17 +154,23 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
   }
 });
 
-// DELETE /api/users/:id (soft delete)
-router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+// DELETE /api/users/:id (hard delete)
+router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
-    await prisma.user.update({
-      where: { id },
-      data: { isActive: false },
-    });
+    // Prevent self-deletion
+    if (req.user?.id === id) {
+      res.status(400).json({ error: '자기 자신은 삭제할 수 없습니다.' });
+      return;
+    }
 
-    res.json({ message: '사용자가 비활성화되었습니다.' });
+    // Unlink dogStatusLogs to avoid FK constraint
+    await prisma.dogStatusLog.updateMany({ where: { userId: id }, data: { userId: null } });
+
+    await prisma.user.delete({ where: { id } });
+
+    res.json({ message: '사용자가 삭제되었습니다.' });
   } catch (error) {
     console.error('Delete user error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });

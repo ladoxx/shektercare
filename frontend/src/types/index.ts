@@ -4,6 +4,7 @@ export enum UserRole {
   SHELTER_MANAGER = 'SHELTER_MANAGER',
   ADOPTION_TEAM = 'ADOPTION_TEAM',
   READ_ONLY = 'READ_ONLY',
+  STAFF = 'STAFF',
 }
 
 export enum CageStatus {
@@ -32,6 +33,7 @@ export interface User {
   shelterId?: string | null;
   shelter?: Shelter | null;
   isActive: boolean;
+  createdByName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -185,6 +187,41 @@ export interface ShelterSummary {
   occupiedCages: number;
   emptyCages: number;
   occupancyRate: number;
+}
+
+export const PERMISSION_KEYS = [
+  'dog_view', 'dog_create', 'dog_edit', 'dog_delete', 'dog_photo',
+  'cage_view', 'cage_status_change', 'cage_transfer',
+  'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
+  'adoption_view', 'adoption_start', 'adoption_approve',
+  'report_excel', 'report_system',
+  'user_view', 'user_create', 'user_delete',
+] as const;
+
+export type PermissionKey = typeof PERMISSION_KEYS[number];
+export type PermissionMap = Record<PermissionKey, boolean>;
+
+export interface PermissionTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  permissions: PermissionMap;
+  createdById?: string | null;
+  createdBy?: { id: string; name: string } | null;
+  createdAt?: string;
+}
+
+export interface PermissionLog {
+  id: string;
+  targetUserId: string;
+  targetUser: { id: string; name: string; role: string };
+  changedById?: string | null;
+  changedBy?: { id: string; name: string } | null;
+  permissionKey: string;
+  oldValue?: boolean | null;
+  newValue: boolean;
+  note?: string | null;
+  createdAt: string;
 }
 
 export interface ApiResponse<T> {

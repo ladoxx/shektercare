@@ -8,20 +8,67 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  phone     String?
-  role      String   @default("READ_ONLY")
-  shelterId String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  password      String
+  phone         String?
+  role          String   @default("READ_ONLY")
+  shelterId     String?
+  isActive      Boolean  @default(true)
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  shelter         Shelter?       @relation("ShelterManager", fields: [shelterId], references: [id])
-  managedShelters Shelter[]      @relation("ShelterManagedBy")
-  dogStatusLogs   DogStatusLog[]
+  shelter              Shelter?           @relation("ShelterManager", fields: [shelterId], references: [id])
+  managedShelters      Shelter[]          @relation("ShelterManagedBy")
+  dogStatusLogs        DogStatusLog[]
+  userPermissions      UserPermission[]   @relation("UserPermissions")
+  updatedPermissions   UserPermission[]   @relation("PermissionUpdatedBy")
+  permissionLogs       PermissionLog[]    @relation("PermissionLogTarget")
+  permissionChanges    PermissionLog[]    @relation("PermissionLogChanger")
+  permissionTemplates  PermissionTemplate[]
+}
+
+model UserPermission {
+  id            String   @id @default(uuid())
+  userId        String
+  permissionKey String
+  value         Boolean
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user      User  @relation("UserPermissions", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("PermissionUpdatedBy", fields: [updatedById], references: [id])
+
+  @@unique([userId, permissionKey])
+}
+
+model PermissionTemplate {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  permissions String
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation(fields: [createdById], references: [id])
+}
+
+model PermissionLog {
+  id            String   @id @default(uuid())
+  targetUserId  String
+  changedById   String?
+  permissionKey String
+  oldValue      Boolean?
+  newValue      Boolean
+  note          String?
+  createdAt     DateTime @default(now())
+
+  targetUser User  @relation("PermissionLogTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  changedBy  User? @relation("PermissionLogChanger", fields: [changedById], references: [id])
 }
 
 model Shelter {

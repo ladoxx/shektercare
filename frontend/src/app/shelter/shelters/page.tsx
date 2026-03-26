@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { sheltersApi, usersApi } from '@/lib/api';
 import { Shelter, User, UserRole } from '@/types';
 import { useAuth } from '@/lib/auth';
@@ -14,6 +15,7 @@ import toast from 'react-hot-toast';
 
 export default function SheltersPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -24,6 +26,7 @@ export default function SheltersPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const isStaffOrManager = user?.role === UserRole.STAFF || user?.role === UserRole.SHELTER_MANAGER;
 
   const load = async () => {
     try {
@@ -33,6 +36,10 @@ export default function SheltersPage() {
       ]);
       setShelters(shelterData);
       setUsers(userData);
+      // STAFF/MANAGER: auto-redirect to their single shelter
+      if (isStaffOrManager && shelterData.length === 1) {
+        router.replace(`/shelter/shelters/${shelterData[0].id}`);
+      }
     } catch (err) {
       console.error(err);
     } finally {

@@ -5,14 +5,25 @@ import { v4 as uuidv4 } from 'uuid';
 const prisma = new PrismaClient();
 
 async function main() {
-  const email    = process.env.ADMIN_EMAIL    || 'admin@example.com';
-  const password = process.env.ADMIN_PASSWORD || 'admin123';
-  const name     = process.env.ADMIN_NAME     || '관리자';
+  const email    = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  const name     = process.env.ADMIN_NAME || '관리자';
+
+  if (!email || !password) {
+    console.error('오류: ADMIN_EMAIL과 ADMIN_PASSWORD 환경변수가 필요합니다.');
+    console.error('예시: ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=강력한비밀번호 npx tsx src/scripts/init-admin.ts');
+    process.exit(1);
+  }
+
+  if (password.length < 8) {
+    console.error('오류: ADMIN_PASSWORD는 최소 8자 이상이어야 합니다.');
+    process.exit(1);
+  }
 
   console.log('=== 초기 관리자 계정 생성 ===');
 
   // 관리자 생성
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password, 12);
   const admin = await prisma.user.create({
     data: { id: uuidv4(), name, email, password: hash, role: 'SUPER_ADMIN', isActive: true },
   });

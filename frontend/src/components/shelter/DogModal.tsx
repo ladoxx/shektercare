@@ -6,9 +6,10 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Badge from '@/components/ui/Badge';
-import { Dog, UserRole } from '@/types';
+import { Dog } from '@/types';
 import { dogsApi, uploadApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { usePermissions } from '@/hooks/usePermission';
 import { cn, getDogStatusText, getDogStatusColor, formatDate, getGenderText } from '@/lib/utils';
 import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet } from 'lucide-react';
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
@@ -35,6 +36,7 @@ const statusColorMap: Record<string, 'green' | 'orange' | 'yellow' | 'blue' | 'p
 
 export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalProps) {
   const { user } = useAuth();
+  const perms = usePermissions(['dog_edit', 'dog_delete', 'dog_photo', 'cage_transfer', 'cage_status_change', 'hospital_admit', 'hospital_discharge', 'hospital_notes']);
   const [dog, setDog] = useState<Dog | null>(null);
   const [activeTab, setActiveTab] = useState<'basic' | 'health' | 'history'>('basic');
   const [isEditing, setIsEditing] = useState(false);
@@ -293,8 +295,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     }
   };
 
-  const canEdit = user?.role !== UserRole.READ_ONLY;
-  const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const canEdit = perms.dog_edit;
 
   const photoUrl = (isEditing ? formData.photo : dog?.photo)
     ? ((isEditing ? formData.photo : dog?.photo)!.startsWith('http')
@@ -379,21 +380,21 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             </div>
 
             {/* Status Actions */}
-            {canEdit && !isEditing && (
+            {!isEditing && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.cage_status_change || perms.cage_transfer || perms.dog_delete) && (
               <div className="flex gap-2 flex-wrap">
-                {dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
+                {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
                   <Button variant="outline" size="sm" onClick={() => setShowHospitalModal(true)}>
                     <Stethoscope className="w-3.5 h-3.5" />
                     병원으로 이동
                   </Button>
                 )}
-                {dog.status === 'HOSPITAL' && (
+                {perms.hospital_discharge && dog.status === 'HOSPITAL' && (
                   <Button variant="outline" size="sm" onClick={handleReturn}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     보호소로 복귀
                   </Button>
                 )}
-                {dog.status !== 'ADOPTED' && (
+                {perms.adoption_start && dog.status !== 'ADOPTED' && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -404,7 +405,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     입양 처리
                   </Button>
                 )}
-                {dog.status === 'ADOPTED' && (
+                {perms.adoption_start && dog.status === 'ADOPTED' && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -415,25 +416,29 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     입양 취소
                   </Button>
                 )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-indigo-600 border-indigo-200 hover:bg-indigo-50"
-                  onClick={openCageChangeModal}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  구역/케이지 변경
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                  onClick={openTransferModal}
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                  보호소 이동
-                </Button>
-                {isAdmin && (
+                {perms.cage_status_change && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+                    onClick={openCageChangeModal}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    구역/케이지 변경
+                  </Button>
+                )}
+                {perms.cage_transfer && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                    onClick={openTransferModal}
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    보호소 이동
+                  </Button>
+                )}
+                {perms.dog_delete && (
                   <Button variant="danger" size="sm" onClick={handleDelete}>
                     <Trash2 className="w-3.5 h-3.5" />
                     삭제
@@ -769,30 +774,15 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
           </div>
           {transferSections.length > 0 && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">구역 (선택)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">구역 *</label>
               <select
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
                 value={transferSectionId}
                 onChange={e => handleTransferSectionChange(e.target.value)}
               >
-                <option value="">구역 없음</option>
+                <option value="">구역을 선택하세요</option>
                 {transferSections.map((s: any) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {transferCages.length > 0 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">빈 케이지 (선택)</label>
-              <select
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
-                value={transferCageId}
-                onChange={e => setTransferCageId(e.target.value)}
-              >
-                <option value="">케이지 없음</option>
-                {transferCages.map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.number}번 케이지</option>
                 ))}
               </select>
             </div>
@@ -800,12 +790,31 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
           {transferSectionId && transferCages.length === 0 && (
             <p className="text-xs text-orange-500">이 구역에 빈 케이지가 없습니다.</p>
           )}
+          {transferCages.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">빈 케이지 *</label>
+              <select
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
+                value={transferCageId}
+                onChange={e => setTransferCageId(e.target.value)}
+              >
+                <option value="">케이지를 선택하세요</option>
+                {transferCages.map((c: any) => (
+                  <option key={c.id} value={c.id}>{c.number}번 케이지</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex gap-2 justify-end">
             <Button variant="ghost" onClick={() => setShowTransferModal(false)}>취소</Button>
             <Button
               loading={isTransferring}
               onClick={handleTransfer}
-              disabled={!transferShelterId}
+              disabled={
+                !transferShelterId ||
+                (transferSections.length > 0 && !transferSectionId) ||
+                (transferCages.length > 0 && !transferCageId)
+              }
               className="bg-blue-600 hover:bg-blue-700"
             >
               이동 완료

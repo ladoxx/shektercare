@@ -27,7 +27,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
     const { role, shelterId } = req.user!;
     let whereClause: any = {};
 
-    if (role === UserRole.SHELTER_MANAGER && shelterId) {
+    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId) {
       whereClause = { id: shelterId };
     }
 
@@ -92,6 +92,13 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    const { role, shelterId: userShelterId } = req.user!;
+
+    // STAFF and SHELTER_MANAGER can only access their own shelter
+    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && userShelterId && userShelterId !== id) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
+    }
 
     const shelter = await prisma.shelter.findUnique({
       where: { id },

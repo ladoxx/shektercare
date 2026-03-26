@@ -4,11 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
+import { usePermissions } from '@/hooks/usePermission';
 import { UserRole } from '@/types';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Building2, PawPrint, Users, BarChart3,
-  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope, HandHeart,
+  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope, HandHeart, ShieldCheck,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
@@ -29,12 +30,13 @@ const navItems: NavItem[] = [
   { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope },
   { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart },
   { href: '/shelter/volunteers', label: '자원봉사 신청', icon: Heart },
-  { href: '/shelter/users', label: '사용자 관리', icon: Users, adminOnly: true },
+  { href: '/shelter/users', label: '사용자 관리', icon: Users, roles: ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'] },
+  { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3 },
 ];
 
 export default function ShelterLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, isAuthenticated, logout } = useAuth();
+  const { user, isLoading, isAuthenticated, logout, refreshPermissions } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -45,6 +47,18 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
       router.push('/login');
     }
   }, [isLoading, isAuthenticated, router]);
+
+  // Re-fetch permissions on route change and window focus so DB updates are reflected immediately
+  useEffect(() => {
+    if (isAuthenticated) refreshPermissions();
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const handleFocus = () => refreshPermissions();
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     contentApi.getAll().then((data: any) => {
@@ -70,6 +84,17 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   if (!isAuthenticated) return null;
 
   const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const isStaff = user?.role === UserRole.STAFF;
+  const staffPerms = usePermissions(['dog_view', 'cage_view', 'cage_transfer', 'cage_status_change', 'hospital_view', 'adoption_view', 'report_excel', 'report_system', 'user_view']);
+
+  // For STAFF: base pages always allowed, plus permission-gated pages
+  const staffAllowedHrefs = ['/shelter/dashboard', '/shelter/dogs'];
+  if (isStaff && (staffPerms.cage_view || staffPerms.cage_transfer || staffPerms.cage_status_change)) {
+    staffAllowedHrefs.push('/shelter/shelters');
+  }
+  if (isStaff && staffPerms.hospital_view) staffAllowedHrefs.push('/shelter/hospital');
+  if (isStaff && staffPerms.adoption_view) staffAllowedHrefs.push('/shelter/adoption');
+  if (isStaff && (staffPerms.report_excel || staffPerms.report_system)) staffAllowedHrefs.push('/shelter/reports');
 
   const handleLogout = () => {
     logout();
@@ -116,6 +141,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
           {navItems.map(item => {
             if (item.adminOnly && !isAdmin) return null;
             if (item.roles && !item.roles.includes(user?.role || '')) return null;
+            if (isStaff && !staffAllowedHrefs.includes(item.href)) return null;
             const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
             return (
               <Link

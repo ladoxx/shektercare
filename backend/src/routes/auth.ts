@@ -37,9 +37,12 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
 
     const payload = {
       id: user.id,
+      name: user.name,
       email: user.email,
       role: user.role,
       shelterId: user.shelterId,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7일
     };
 
     const token = jwt.encode(payload, JWT_SECRET);

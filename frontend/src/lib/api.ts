@@ -131,6 +131,28 @@ export const usersApi = {
   delete: (id: string) => api.delete(`/users/${id}`).then(r => r.data),
 };
 
+// Permissions
+export const permissionsApi = {
+  getMe: () => api.get('/permissions/me').then(r => r.data),
+  getUsers: () => api.get('/permissions/users').then(r => r.data),
+  getUser: (userId: string) => api.get(`/permissions/${userId}`).then(r => r.data),
+  update: (userId: string, permissions: Record<string, boolean>, note?: string) =>
+    api.put(`/permissions/${userId}`, { permissions, note }).then(r => r.data),
+  reset: (userId: string) => api.post(`/permissions/${userId}/reset`).then(r => r.data),
+  getLogs: (params?: any) => api.get('/permissions/logs/all', { params }).then(r => r.data),
+  getTemplates: () => api.get('/permissions/templates/list').then(r => r.data),
+  createTemplate: (data: any) => api.post('/permissions/templates', data).then(r => r.data),
+  updateTemplate: (id: string, data: any) => api.put(`/permissions/templates/${id}`, data).then(r => r.data),
+  deleteTemplate: (id: string) => api.delete(`/permissions/templates/${id}`).then(r => r.data),
+  applyTemplate: (userId: string, templateId: string) =>
+    api.post(`/permissions/${userId}/apply-template`, { templateId }).then(r => r.data),
+  applyTemplateBulk: (templateId: string, data: { userIds?: string[]; role?: string }) =>
+    api.post(`/permissions/templates/${templateId}/apply-bulk`, data).then(r => r.data),
+  getRoleDefaults: () => api.get('/permissions/role-defaults').then(r => r.data),
+  updateRoleDefaults: (rolePermissions: Record<string, any>) =>
+    api.put('/permissions/role-defaults', { rolePermissions }).then(r => r.data),
+};
+
 // Dashboard
 export const dashboardApi = {
   getStats: () => api.get('/dashboard/stats').then(r => r.data),

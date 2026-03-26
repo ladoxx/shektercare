@@ -10,10 +10,10 @@ const prisma = new PrismaClient();
 router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { role, shelterId } = req.user!;
-    const isManager = role === UserRole.SHELTER_MANAGER && !!shelterId;
+    const isScopedRole = (role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && !!shelterId;
 
-    const dogFilter = isManager ? { shelterId } : {};
-    const shelterFilter = isManager ? { id: shelterId, isActive: true } : { isActive: true };
+    const dogFilter = isScopedRole ? { shelterId } : {};
+    const shelterFilter = isScopedRole ? { id: shelterId, isActive: true } : { isActive: true };
 
     const [
       totalShelters,
@@ -44,7 +44,7 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
         },
       }),
       prisma.dogStatusLog.findMany({
-        where: isManager ? { dog: { shelterId } } : {},
+        where: isScopedRole ? { dog: { shelterId } } : {},
         orderBy: { createdAt: 'desc' },
         take: 15,
         include: {

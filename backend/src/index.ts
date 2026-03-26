@@ -21,6 +21,7 @@ import volunteersRouter from './routes/volunteers.js';
 import systemRouter from './routes/system.js';
 import fosterRouter from './routes/foster.js';
 import backupRouter, { createBackup } from './routes/backup.js';
+import permissionsRouter from './routes/permissions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +32,9 @@ const PORT = process.env.PORT || 3001;
 // ── 보안 헤더 (helmet) ──────────────────────────────────────────
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }, // 업로드 이미지 외부 접근 허용
+  xContentTypeOptions: true,
+  xFrameOptions: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
 // ── CORS ─────────────────────────────────────────────────────────
@@ -95,10 +99,20 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// 자원봉사 신청: 1시간에 5번 (스팸 방지)
+const volunteerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: { error: '너무 많은 신청입니다. 1시간 후 다시 시도하세요.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Rate limit 적용
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/backup', sensitiveOpLimiter);
 app.use('/api/system', sensitiveOpLimiter);
+app.use('/api/volunteers', volunteerLimiter);
 app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);
@@ -115,6 +129,7 @@ app.use('/api/volunteers', volunteersRouter);
 app.use('/api/system', systemRouter);
 app.use('/api/foster', fosterRouter);
 app.use('/api/backup', backupRouter);
+app.use('/api/permissions', permissionsRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });

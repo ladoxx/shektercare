@@ -1,6 +1,10 @@
 import { Response, NextFunction } from 'express';
 import jwt from 'jwt-simple';
+import { PrismaClient } from '@prisma/client';
 import { AuthRequest, JWTPayload, UserRole } from '../types/index.js';
+import { getEffectivePermissions } from '../constants/permissions.js';
+
+const prisma = new PrismaClient();
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) throw new Error('JWT_SECRET 환경변수가 설정되지 않았습니다.');
@@ -15,7 +19,11 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const payload = jwt.decode(token, JWT_SECRET!) as JWTPayload;
+    const payload = jwt.decode(token, JWT_SECRET!) as JWTPayload & { exp?: number };
+    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
+      res.status(401).json({ error: '토큰이 만료되었습니다.' });
+      return;
+    }
     req.user = payload;
     next();
   } catch {
@@ -50,7 +58,7 @@ export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunc
     return;
   }
 
-  if (role === UserRole.SHELTER_MANAGER) {
+  if (role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) {
     const requestedShelterId = req.params.shelterId || req.query.shelterId as string || req.body.shelterId;
     if (shelterId && requestedShelterId && shelterId !== requestedShelterId) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
@@ -62,4 +70,69 @@ export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunc
 
   // READ_ONLY 및 기타 역할은 보호소별 접근 불가
   res.status(403).json({ error: '권한이 없습니다.' });
+}
+
+// Simple in-memory cache for dynamic role defaults (30s TTL)
+let _roleDefaultsCache: Record<string, any> | null = null;
+let _roleDefaultsCacheTime = 0;
+
+async function getDynamicRoleDefaults(): Promise<Record<string, any>> {
+  if (_roleDefaultsCache && Date.now() - _roleDefaultsCacheTime < 30000) {
+    return _roleDefaultsCache;
+  }
+  try {
+    const { ROLE_DEFAULT_PERMISSIONS: defaults } = await import('../constants/permissions.js');
+    const record = await prisma.websiteContent.findFirst({ where: { section: 'role_permissions' } });
+    if (record) {
+      const parsed = JSON.parse(record.content as string);
+      const merged: Record<string, any> = {};
+      for (const r of Object.keys(defaults)) {
+        merged[r] = { ...(defaults as any)[r], ...(parsed[r] || {}) };
+      }
+      _roleDefaultsCache = merged;
+    } else {
+      _roleDefaultsCache = defaults as any;
+    }
+  } catch {
+    const { ROLE_DEFAULT_PERMISSIONS: defaults } = await import('../constants/permissions.js');
+    _roleDefaultsCache = defaults as any;
+  }
+  _roleDefaultsCacheTime = Date.now();
+  return _roleDefaultsCache!;
+}
+
+export function invalidateRoleDefaultsCache() {
+  _roleDefaultsCache = null;
+}
+
+// Checks a granular permission key against DB overrides + role defaults
+export function checkPermission(permissionKey: string) {
+  return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    if (!req.user) {
+      res.status(401).json({ error: '인증이 필요합니다.' });
+      return;
+    }
+    const { id, role } = req.user;
+    if (role === UserRole.SUPER_ADMIN) {
+      next();
+      return;
+    }
+    try {
+      const roleDefaults = await getDynamicRoleDefaults();
+      const overrides = await prisma.userPermission.findMany({ where: { userId: id } });
+      const roleDefault = roleDefaults[role] || {};
+      // Merge: role default + user overrides
+      const effective: Record<string, boolean> = { ...roleDefault };
+      for (const o of overrides) {
+        effective[o.permissionKey] = o.value;
+      }
+      if (effective[permissionKey] === true) {
+        next();
+      } else {
+        res.status(403).json({ error: '권한이 없습니다.' });
+      }
+    } catch {
+      res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+    }
+  };
 }

@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
@@ -26,8 +26,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
     }
     if (fosterEligible === 'true') where.fosterEligible = true;
 
-    // SHELTER_MANAGER can only see their shelter's dogs
-    if (req.user?.role === UserRole.SHELTER_MANAGER && req.user.shelterId) {
+    // SHELTER_MANAGER and STAFF can only see their shelter's dogs
+    if ((req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) && req.user.shelterId) {
       where.shelterId = req.user.shelterId;
     }
 
@@ -54,7 +54,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
 });
 
 // POST /api/dogs
-router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/', authenticateToken, checkPermission('dog_create'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const {
       name, photo, registrationNumber, breed, gender, age, weight, color,
@@ -135,7 +135,7 @@ router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Re
     const { shelterId: filterShelterId } = req.query;
     const where: any = { status: 'HOSPITAL' };
 
-    if (req.user?.role === 'SHELTER_MANAGER' && req.user?.shelterId) {
+    if ((req.user?.role === 'SHELTER_MANAGER' || req.user?.role === 'STAFF') && req.user?.shelterId) {
       where.shelterId = req.user.shelterId;
     } else if (filterShelterId) {
       where.shelterId = filterShelterId as string;
@@ -190,8 +190,8 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): P
       return;
     }
 
-    // SHELTER_MANAGER는 자신의 보호소 강아지만 조회 가능
-    if (req.user?.role === UserRole.SHELTER_MANAGER && dog.shelterId !== req.user.shelterId) {
+    // SHELTER_MANAGER/STAFF는 자신의 보호소 강아지만 조회 가능
+    if ((req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) && dog.shelterId !== req.user.shelterId) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }
@@ -204,7 +204,7 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): P
 });
 
 // PUT /api/dogs/:id
-router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const {
@@ -259,7 +259,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
 });
 
 // DELETE /api/dogs/:id
-router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+router.delete('/:id', authenticateToken, checkPermission('dog_delete'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -285,7 +285,7 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
 });
 
 // POST /api/dogs/:id/hospital
-router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/hospital', authenticateToken, checkPermission('hospital_admit'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { reason, notes, hospitalName, department } = req.body;
@@ -359,7 +359,7 @@ router.post('/:id/hospital', authenticateToken, requireRole(UserRole.SUPER_ADMIN
 });
 
 // POST /api/dogs/:id/return
-router.post('/:id/return', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/return', authenticateToken, checkPermission('hospital_discharge'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { notes } = req.body;
@@ -452,7 +452,7 @@ router.get('/:id/logs', authenticateToken, async (req: AuthRequest, res: Respons
 });
 
 // POST /api/dogs/:id/adopt
-router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { adopterName, adopterContact, notes } = req.body;
@@ -537,7 +537,7 @@ router.post('/:id/adopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, U
 });
 
 // POST /api/dogs/:id/unadopt  (입양 취소)
-router.post('/:id/unadopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -585,7 +585,7 @@ router.post('/:id/unadopt', authenticateToken, requireRole(UserRole.SUPER_ADMIN,
 });
 
 // POST /api/dogs/:id/transfer  (barınak/bölüm transferi)
-router.post('/:id/transfer', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { newShelterId, newSectionId, newCageId } = req.body;
@@ -599,6 +599,18 @@ router.post('/:id/transfer', authenticateToken, requireRole(UserRole.SUPER_ADMIN
     if (!dog) {
       res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
       return;
+    }
+
+    // STAFF can only transfer dogs within their own shelter
+    if (req.user?.role === UserRole.STAFF) {
+      if (dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+        return;
+      }
+      if (newShelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '다른 보호소로 이송할 권한이 없습니다.' });
+        return;
+      }
     }
 
     // Clear old cage

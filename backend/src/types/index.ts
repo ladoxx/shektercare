@@ -6,6 +6,7 @@ export enum UserRole {
   SHELTER_MANAGER = 'SHELTER_MANAGER',
   ADOPTION_TEAM = 'ADOPTION_TEAM',
   READ_ONLY = 'READ_ONLY',
+  STAFF = 'STAFF',
 }
 
 export enum CageStatus {
@@ -27,6 +28,7 @@ export enum DogStatus {
 
 export interface JWTPayload {
   id: string;
+  name: string;
   email: string;
   role: UserRole;
   shelterId?: string | null;

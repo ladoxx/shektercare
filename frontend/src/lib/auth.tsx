@@ -1,16 +1,20 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { authApi } from './api';
-import { User } from '@/types';
+import { authApi, permissionsApi } from './api';
+import { User, PermissionMap, PERMISSION_KEYS } from '@/types';
+
+const EMPTY_PERMISSIONS = Object.fromEntries(PERMISSION_KEYS.map(k => [k, false])) as PermissionMap;
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
+  permissions: PermissionMap;
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  refreshPermissions: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -18,7 +22,17 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<PermissionMap>(EMPTY_PERMISSIONS);
   const [isLoading, setIsLoading] = useState(true);
+
+  const loadPermissions = async () => {
+    try {
+      const data = await permissionsApi.getMe();
+      setPermissions(data.permissions || EMPTY_PERMISSIONS);
+    } catch {
+      setPermissions(EMPTY_PERMISSIONS);
+    }
+  };
 
   useEffect(() => {
     const initAuth = async () => {
@@ -28,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setToken(storedToken);
           const userData = await authApi.getMe();
           setUser(userData);
+          await loadPermissions();
         }
       } catch {
         localStorage.removeItem('auth_token');
@@ -35,26 +50,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
         setToken(null);
         setUser(null);
+        setPermissions(EMPTY_PERMISSIONS);
       } finally {
         setIsLoading(false);
       }
     };
-
     initAuth();
   }, []);
 
   const login = async (email: string, password: string) => {
     const response = await authApi.login(email, password);
     const { token: newToken, user: userData } = response;
-
     localStorage.setItem('auth_token', newToken);
     localStorage.setItem('auth_user', JSON.stringify(userData));
-
     const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toUTCString();
     document.cookie = `auth_token=${newToken}; path=/; expires=${expires}; SameSite=Lax`;
-
     setToken(newToken);
     setUser(userData);
+    await loadPermissions();
   };
 
   const logout = () => {
@@ -63,19 +76,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
     setToken(null);
     setUser(null);
+    setPermissions(EMPTY_PERMISSIONS);
   };
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isLoading,
-        isAuthenticated: !!user && !!token,
-        login,
-        logout,
-      }}
-    >
+    <AuthContext.Provider value={{ user, token, permissions, isLoading, isAuthenticated: !!user && !!token, login, logout, refreshPermissions: loadPermissions }}>
       {children}
     </AuthContext.Provider>
   );
@@ -83,8 +88,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
   return context;
 }

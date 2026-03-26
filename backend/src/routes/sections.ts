@@ -1,14 +1,14 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
 const prisma = new PrismaClient();
 
 // GET /api/sections?shelterId=xxx
-router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId } = req.query;
 
@@ -60,7 +60,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 });
 
 // GET /api/sections/:id
-router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 

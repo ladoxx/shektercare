@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -26,7 +26,7 @@ const storage = multer.diskStorage({
 const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
 
 // GET /api/foster - 임시 보호 목록
-router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, checkPermission('adoption_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, status = 'ACTIVE' } = req.query;
     const where: any = {};
@@ -61,7 +61,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
 });
 
 // GET /api/foster/:id - 단일 임시 보호 기록
-router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/:id', authenticateToken, checkPermission('adoption_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const record = await prisma.fosterRecord.findUnique({
       where: { id: req.params.id },

@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken, requireRole, invalidateRoleDefaultsCache } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
-import { PERMISSION_KEYS, ROLE_DEFAULT_PERMISSIONS, getEffectivePermissions, PermissionMap } from '../constants/permissions.js';
+import { PERMISSION_KEYS, ROLE_DEFAULT_PERMISSIONS, PermissionMap } from '../constants/permissions.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -123,8 +123,13 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res: Response): Pr
   try {
     const { id, role } = req.user!;
     const overrides = await prisma.userPermission.findMany({ where: { userId: id } });
-    const permissions = getEffectivePermissions(role, overrides);
-    res.json({ permissions });
+    const roleDefaults = await getDynamicRoleDefaults();
+    const defaultsForRole = roleDefaults[role] || {};
+    const effective: Record<string, boolean> = { ...defaultsForRole };
+    for (const o of overrides) {
+      effective[o.permissionKey] = o.value;
+    }
+    res.json({ permissions: effective });
   } catch {
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
@@ -234,11 +239,13 @@ router.get('/:userId', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
     if (!user) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
 
     const overrides = await prisma.userPermission.findMany({ where: { userId } });
-    const permissions = getEffectivePermissions(user.role, overrides);
+    const roleDefaults = await getDynamicRoleDefaults();
+    const defaultsForRole = roleDefaults[user.role] || {};
+    const effective: Record<string, boolean> = { ...defaultsForRole };
     const overrideMap: Record<string, boolean> = {};
-    overrides.forEach(o => { overrideMap[o.permissionKey] = o.value; });
+    overrides.forEach(o => { overrideMap[o.permissionKey] = o.value; effective[o.permissionKey] = o.value; });
 
-    res.json({ user, permissions, overrides: overrideMap, roleDefaults: ROLE_DEFAULT_PERMISSIONS[user.role] || {} });
+    res.json({ user, permissions: effective, overrides: overrideMap, roleDefaults: defaultsForRole });
   } catch {
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
@@ -254,7 +261,8 @@ router.put('/:userId', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (!user) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
 
-    const roleDefaults = ROLE_DEFAULT_PERMISSIONS[user.role] || {};
+    const dynamicDefaults = await getDynamicRoleDefaults();
+    const roleDefaults = dynamicDefaults[user.role] || {};
     const existingOverrides = await prisma.userPermission.findMany({ where: { userId } });
     const existingMap: Record<string, boolean> = {};
     existingOverrides.forEach(o => { existingMap[o.permissionKey] = o.value; });
@@ -291,8 +299,10 @@ router.put('/:userId', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
     }
 
     const updatedOverrides = await prisma.userPermission.findMany({ where: { userId } });
-    const updatedPermissions = getEffectivePermissions(user.role, updatedOverrides);
-    res.json({ permissions: updatedPermissions });
+    const updatedDynamic = await getDynamicRoleDefaults();
+    const updatedEffective: Record<string, boolean> = { ...(updatedDynamic[user.role] || {}) };
+    updatedOverrides.forEach(o => { updatedEffective[o.permissionKey] = o.value; });
+    res.json({ permissions: updatedEffective });
   } catch (error) {
     console.error('Update permissions error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -309,7 +319,8 @@ router.post('/:userId/reset', authenticateToken, requireRole(UserRole.SUPER_ADMI
     if (!user) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
 
     const existing = await prisma.userPermission.findMany({ where: { userId } });
-    const roleDefaults = ROLE_DEFAULT_PERMISSIONS[user.role] || {};
+    const resetDynamic = await getDynamicRoleDefaults();
+    const roleDefaults = resetDynamic[user.role] || {};
 
     for (const o of existing) {
       const defaultValue = (roleDefaults as any)[o.permissionKey] ?? false;
@@ -349,7 +360,8 @@ router.post('/:userId/apply-template', authenticateToken, requireRole(UserRole.S
     if (!user || !template) { res.status(404).json({ error: '찾을 수 없습니다.' }); return; }
 
     const templatePerms: Record<string, boolean> = JSON.parse(template.permissions);
-    const roleDefaults = ROLE_DEFAULT_PERMISSIONS[user.role] || {};
+    const applyDynamic = await getDynamicRoleDefaults();
+    const roleDefaults = applyDynamic[user.role] || {};
     const existingOverrides = await prisma.userPermission.findMany({ where: { userId } });
     const existingMap: Record<string, boolean> = {};
     existingOverrides.forEach(o => { existingMap[o.permissionKey] = o.value; });
@@ -380,8 +392,11 @@ router.post('/:userId/apply-template', authenticateToken, requireRole(UserRole.S
       }
     }
 
-    const updatedOverrides = await prisma.userPermission.findMany({ where: { userId } });
-    res.json({ permissions: getEffectivePermissions(user.role, updatedOverrides) });
+    const updatedOverrides2 = await prisma.userPermission.findMany({ where: { userId } });
+    const applyDynamic2 = await getDynamicRoleDefaults();
+    const finalEffective: Record<string, boolean> = { ...(applyDynamic2[user.role] || {}) };
+    updatedOverrides2.forEach(o => { finalEffective[o.permissionKey] = o.value; });
+    res.json({ permissions: finalEffective });
   } catch {
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }

@@ -33,7 +33,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: true, cage_transfer: true,
     hospital_view: true, hospital_admit: true, hospital_discharge: true, hospital_notes: true,
     adoption_view: true, adoption_start: true, adoption_approve: true, foster_eligible_toggle: true,
-    report_excel: true, report_system: false,
+    report_excel: true, report_system: true,
     user_view: true, user_create: true, user_delete: true,
   },
   SHELTER_MANAGER: {

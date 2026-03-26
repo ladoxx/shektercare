@@ -72,9 +72,11 @@ export default function UsersPage() {
   const isAdminOrAbove = isSuperAdmin || currentUser?.role === UserRole.SHELTER_ADMIN;
   const isManager = currentUser?.role === UserRole.SHELTER_MANAGER;
 
-  // Can only manage (edit/delete) users with a strictly lower rank
+  // SUPER_ADMIN can manage anyone except themselves
+  // Others can only manage users with a strictly lower rank
   const canManageUser = (target: User) => {
     if (target.id === currentUser?.id) return false;
+    if (currentUser?.role === UserRole.SUPER_ADMIN) return true;
     const myRank = ROLE_RANK[currentUser?.role || ''] ?? 99;
     const targetRank = ROLE_RANK[target.role] ?? 99;
     return targetRank > myRank;
@@ -461,6 +463,7 @@ export default function UsersPage() {
             value={formData.role}
             onChange={e => setFormData(p => ({ ...p, role: e.target.value }))}
             options={ALL_ROLE_OPTIONS.filter(opt => {
+              if (currentUser?.role === UserRole.SUPER_ADMIN) return true; // 모든 역할 선택 가능
               const myRank = ROLE_RANK[currentUser?.role || ''] ?? 99;
               const optRank = ROLE_RANK[opt.value] ?? 99;
               return optRank > myRank;

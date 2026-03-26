@@ -50,6 +50,7 @@ const PERMISSION_CATEGORIES = [
       { key: 'adoption_view', label: '조회' },
       { key: 'adoption_start', label: '입양 신청' },
       { key: 'adoption_approve', label: '입양 승인' },
+      { key: 'foster_eligible_toggle', label: '임시보호 가능 표시' },
     ],
   },
   {

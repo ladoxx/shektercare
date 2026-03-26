@@ -8,7 +8,7 @@ const router = Router();
 const prisma = new PrismaClient();
 
 // GET /api/dogs
-router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible } = req.query;
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
@@ -136,7 +136,7 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
 });
 
 // GET /api/dogs/hospital/list - 현재 병원 입원 중인 강아지 목록
-router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/hospital/list', authenticateToken, checkPermission('hospital_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId: filterShelterId } = req.query;
     const where: any = { status: 'HOSPITAL' };
@@ -170,7 +170,7 @@ router.get('/hospital/list', authenticateToken, async (req: AuthRequest, res: Re
 });
 
 // GET /api/dogs/:id
-router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/:id', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -438,7 +438,7 @@ router.post('/:id/return', authenticateToken, checkPermission('hospital_discharg
 });
 
 // GET /api/dogs/:id/logs
-router.get('/:id/logs', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/:id/logs', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 

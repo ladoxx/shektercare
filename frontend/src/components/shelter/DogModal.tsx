@@ -503,7 +503,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             )}
 
             {/* Status Actions */}
-            {!isEditing && dog.status !== 'DECEASED' && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.cage_status_change || perms.cage_transfer || perms.dog_delete || canDeceased) && (
+            {!isEditing && dog.status !== 'DECEASED' && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.cage_status_change || perms.cage_transfer || perms.dog_delete || perms.foster_eligible_toggle || canDeceased) && (
               <div className="flex gap-2 flex-wrap">
                 {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
                   <Button variant="outline" size="sm" onClick={() => setShowHospitalModal(true)}>

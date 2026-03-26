@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
@@ -22,7 +22,7 @@ router.get('/public', async (_req, res: Response): Promise<void> => {
 });
 
 // GET /api/shelters
-router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { role, shelterId } = req.user!;
     let whereClause: any = {};
@@ -89,7 +89,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 });
 
 // GET /api/shelters/:id
-router.get('/:id', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { role, shelterId: userShelterId } = req.user!;

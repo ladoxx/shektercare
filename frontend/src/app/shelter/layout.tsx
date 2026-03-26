@@ -20,19 +20,20 @@ interface NavItem {
   label: string;
   icon: any;
   adminOnly?: boolean;
-  roles?: string[]; // 특정 역할만 보이는 메뉴
+  roles?: string[];       // 특정 역할만 보이는 메뉴
+  permission?: string;    // 이 권한이 있어야 보이는 메뉴 (STAFF가 아닌 역할에 적용)
 }
 
 const navItems: NavItem[] = [
   { href: '/shelter/dashboard', label: '대시보드', icon: LayoutDashboard },
-  { href: '/shelter/shelters', label: '보호소 관리', icon: Building2 },
-  { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint },
-  { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope },
-  { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart },
+  { href: '/shelter/shelters', label: '보호소 관리', icon: Building2, permission: 'cage_view' },
+  { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint, permission: 'dog_view' },
+  { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope, permission: 'hospital_view' },
+  { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart, permission: 'adoption_view' },
   { href: '/shelter/volunteers', label: '자원봉사 신청', icon: Heart },
   { href: '/shelter/users', label: '사용자 관리', icon: Users, roles: ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'] },
   { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
-  { href: '/shelter/reports', label: '보고서', icon: BarChart3 },
+  { href: '/shelter/reports', label: '보고서', icon: BarChart3, permission: 'report_excel' },
 ];
 
 export default function ShelterLayout({ children }: { children: React.ReactNode }) {
@@ -144,6 +145,8 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
             if (item.adminOnly && !isAdmin) return null;
             if (item.roles && !item.roles.includes(user?.role || '')) return null;
             if (isStaff && !staffAllowedHrefs.includes(item.href)) return null;
+            // For non-STAFF and non-Admin: hide menu if a required permission is not granted
+            if (!isStaff && !isAdmin && item.permission && !staffPerms[item.permission as keyof typeof staffPerms]) return null;
             const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
             return (
               <Link

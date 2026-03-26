@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, checkPermission } from '../middleware/auth.js';
 import { AuthRequest } from '../types/index.js';
 
 const router = Router();
@@ -31,7 +31,7 @@ function getCageStatusKorean(status: string): string {
 }
 
 // GET /api/reports/dogs
-router.get('/dogs', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, status, startDate, endDate } = req.query;
 
@@ -62,7 +62,7 @@ router.get('/dogs', authenticateToken, async (req: AuthRequest, res: Response): 
 });
 
 // GET /api/reports/cages
-router.get('/cages', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/cages', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId } = req.query;
 
@@ -92,7 +92,7 @@ router.get('/cages', authenticateToken, async (req: AuthRequest, res: Response):
 });
 
 // GET /api/reports/hospital
-router.get('/hospital', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/hospital', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { startDate, endDate } = req.query;
 
@@ -123,7 +123,7 @@ router.get('/hospital', authenticateToken, async (req: AuthRequest, res: Respons
 });
 
 // GET /api/reports/adoption
-router.get('/adoption', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/adoption', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { startDate, endDate } = req.query;
 
@@ -154,7 +154,7 @@ router.get('/adoption', authenticateToken, async (req: AuthRequest, res: Respons
 });
 
 // GET /api/reports/export/dogs
-router.get('/export/dogs', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, status } = req.query;
     const where: any = {};
@@ -235,7 +235,7 @@ router.get('/export/dogs', authenticateToken, async (req: AuthRequest, res: Resp
 });
 
 // GET /api/reports/export/cages
-router.get('/export/cages', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/export/cages', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const cages = await prisma.cage.findMany({
       include: {
@@ -297,7 +297,7 @@ router.get('/export/cages', authenticateToken, async (req: AuthRequest, res: Res
 });
 
 // GET /api/reports/export/hospital
-router.get('/export/hospital', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/export/hospital', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const records = await prisma.hospitalRecord.findMany({
       include: {

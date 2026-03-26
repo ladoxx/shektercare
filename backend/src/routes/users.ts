@@ -64,10 +64,20 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
+    // SUPER_ADMIN: can create any role
+    // SHELTER_ADMIN: can only create roles with rank > 2 (not SUPER_ADMIN or SHELTER_ADMIN)
+    // SHELTER_MANAGER: can only create STAFF / ADOPTION_TEAM / READ_ONLY
     const managerAllowedRoles = [UserRole.ADOPTION_TEAM, UserRole.READ_ONLY, UserRole.STAFF];
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
       if (role && !managerAllowedRoles.includes(role as UserRole)) {
         res.status(403).json({ error: '입양팀, 읽기 전용, 케어 직원 역할만 생성할 수 있습니다.' });
+        return;
+      }
+    }
+    if (req.user?.role === UserRole.SHELTER_ADMIN) {
+      const requestedRank = ROLE_RANK[role] ?? 99;
+      if (requestedRank <= 2) {
+        res.status(403).json({ error: '보호소 관리자는 시스템 관리자 또는 보호소 관리자를 생성할 수 없습니다.' });
         return;
       }
     }
@@ -136,7 +146,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     // Hierarchy check for non-self edits
     const targetForEdit = await prisma.user.findUnique({ where: { id }, select: { role: true, shelterId: true } });
     if (!targetForEdit) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
-    if (req.user?.id !== id) {
+    if (req.user?.id !== id && req.user?.role !== UserRole.SUPER_ADMIN) {
       const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
       const targetRank = ROLE_RANK[targetForEdit.role] ?? 99;
       if (targetRank <= myRank) {
@@ -187,14 +197,17 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
       return;
     }
 
-    // Hierarchy check: can only delete users with a strictly lower rank
+    // SUPER_ADMIN can delete any user (except self)
+    // Others: can only delete users with a strictly lower rank
     const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
     if (!target) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
-    const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
-    const targetRank = ROLE_RANK[target.role] ?? 99;
-    if (targetRank <= myRank) {
-      res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 삭제할 수 없습니다.' });
-      return;
+    if (req.user?.role !== UserRole.SUPER_ADMIN) {
+      const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
+      const targetRank = ROLE_RANK[target.role] ?? 99;
+      if (targetRank <= myRank) {
+        res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 삭제할 수 없습니다.' });
+        return;
+      }
     }
 
     // Unlink dogStatusLogs to avoid FK constraint

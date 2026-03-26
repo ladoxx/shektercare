@@ -1,19 +1,41 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { contentApi, backupApi } from '@/lib/api';
 import api from '@/lib/api';
-import { FileText, Image, Edit, Plus, ExternalLink, RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2, Database, Download, RotateCcw, Trash2, Plus as PlusIcon } from 'lucide-react';
+import {
+  FileText, Image, Edit, Plus, ExternalLink, RefreshCw, CheckCircle,
+  AlertCircle, GitBranch, Loader2, Database, Download, RotateCcw,
+  Trash2, Terminal, ShieldCheck,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
+
+type UpdatePhase = 'idle' | 'starting' | 'running' | 'up_to_date' | 'done' | 'error';
+
+interface UpdateState {
+  running: boolean;
+  done: boolean;
+  success: boolean;
+  upToDate: boolean;
+  step: string;
+  logs: string[];
+}
 
 export default function AdminDashboard() {
   const [contentCount, setContentCount] = useState(0);
   const [galleryCount, setGalleryCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [gitInfo, setGitInfo] = useState<{ commit: string; message: string; date: string } | null>(null);
-  const [updateStatus, setUpdateStatus] = useState<'idle' | 'loading' | 'up_to_date' | 'updating' | 'error'>('idle');
-  const [updateMsg, setUpdateMsg] = useState('');
+
+  // 업데이트 상태
+  const [updatePhase, setUpdatePhase] = useState<UpdatePhase>('idle');
+  const [updateLogs, setUpdateLogs] = useState<string[]>([]);
+  const [updateStep, setUpdateStep] = useState('idle');
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const terminalRef = useRef<HTMLDivElement>(null);
+
+  // 백업 상태
   const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
   const [backupLoading, setBackupLoading] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
@@ -32,6 +54,67 @@ export default function AdminDashboard() {
     api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
     loadBackups();
   }, []);
+
+  // 터미널 자동 스크롤
+  useEffect(() => {
+    if (terminalRef.current) {
+      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+    }
+  }, [updateLogs]);
+
+  // 폴링 정리
+  useEffect(() => {
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, []);
+
+  const startPolling = () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await api.get('/system/update-status');
+        const state: UpdateState = res.data;
+        setUpdateLogs([...state.logs]);
+        setUpdateStep(state.step);
+
+        if (state.done) {
+          clearInterval(pollRef.current!);
+          pollRef.current = null;
+          if (state.upToDate) {
+            setUpdatePhase('up_to_date');
+          } else if (state.success) {
+            setUpdatePhase('done');
+            // 빌드 완료 → 5초 후 새로고침
+            setTimeout(() => window.location.reload(), 5000);
+          } else {
+            setUpdatePhase('error');
+          }
+          // 완료 후 git 정보 갱신
+          api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
+        } else {
+          setUpdatePhase('running');
+        }
+      } catch {
+        // 네트워크 오류 (서버 재시작 중) → 잠시 후 계속 폴링
+      }
+    }, 2000);
+  };
+
+  const handleUpdate = async () => {
+    setUpdatePhase('starting');
+    setUpdateLogs([]);
+    setUpdateStep('');
+    try {
+      const res = await api.post('/system/update');
+      const { status } = res.data;
+      if (status === 'already_running') {
+        setUpdatePhase('running');
+      }
+      startPolling();
+    } catch (err: any) {
+      setUpdatePhase('error');
+      setUpdateLogs([err?.response?.data?.error || '업데이트 요청 실패']);
+    }
+  };
 
   const loadBackups = async () => {
     setBackupLoading(true);
@@ -100,27 +183,14 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleUpdate = async () => {
-    setUpdateStatus('loading');
-    setUpdateMsg('');
-    try {
-      const res = await api.post('/system/update');
-      const { status, message } = res.data;
-      setUpdateStatus(status === 'up_to_date' ? 'up_to_date' : 'updating');
-      setUpdateMsg(message);
+  const isUpdating = updatePhase === 'starting' || updatePhase === 'running';
 
-      if (status === 'updating') {
-        // 3 dakika sonra sayfayı yenile
-        setTimeout(() => window.location.reload(), 180000);
-      } else {
-        // Güncel ise git bilgisini yenile
-        api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
-      }
-    } catch (err: any) {
-      setUpdateStatus('error');
-      const detail = err.response?.data?.error || err.message || '업데이트 중 오류가 발생했습니다.';
-      setUpdateMsg(detail);
-    }
+  const stepLabel: Record<string, string> = {
+    git_pull: 'GitHub에서 코드 다운로드 중...',
+    docker_build: 'Docker 이미지 빌드 중...',
+    complete: '빌드 완료',
+    up_to_date: '최신 버전',
+    error: '오류 발생',
   };
 
   return (
@@ -185,38 +255,83 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {updateStatus === 'updating' && (
-          <div className="mb-4 p-4 bg-blue-50 rounded-xl flex items-start gap-3">
-            <Loader2 className="w-5 h-5 text-blue-500 animate-spin mt-0.5 shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-blue-700">업데이트 진행 중...</p>
-              <p className="text-xs text-blue-600 mt-1">{updateMsg}</p>
-              <p className="text-xs text-blue-400 mt-1">빌드가 완료되면 페이지가 자동으로 새로고침됩니다.</p>
+        {/* 진행 단계 표시 */}
+        {(isUpdating || updatePhase === 'done' || updatePhase === 'error') && (
+          <div className="mb-4">
+            <div className="flex items-center gap-2 mb-2">
+              {isUpdating ? (
+                <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
+              ) : updatePhase === 'done' ? (
+                <CheckCircle className="w-4 h-4 text-green-500" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-500" />
+              )}
+              <span className={`text-sm font-medium ${
+                isUpdating ? 'text-blue-700' : updatePhase === 'done' ? 'text-green-700' : 'text-red-700'
+              }`}>
+                {isUpdating
+                  ? (stepLabel[updateStep] || '업데이트 진행 중...')
+                  : updatePhase === 'done'
+                  ? '업데이트 완료! 5초 후 새로고침됩니다...'
+                  : '업데이트 실패'}
+              </span>
             </div>
+
+            {/* 진행 바 */}
+            {isUpdating && (
+              <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden mb-3">
+                <div
+                  className={`h-full bg-blue-500 rounded-full transition-all duration-1000 ${
+                    updateStep === 'git_pull' ? 'w-1/4 animate-pulse' :
+                    updateStep === 'docker_build' ? 'w-3/4 animate-pulse' : 'w-1/2 animate-pulse'
+                  }`}
+                />
+              </div>
+            )}
+
+            {/* 터미널 */}
+            {updateLogs.length > 0 && (
+              <div
+                ref={terminalRef}
+                className="bg-gray-950 rounded-xl p-4 h-52 overflow-y-auto font-mono text-xs leading-relaxed"
+              >
+                {updateLogs.map((line, i) => (
+                  <div
+                    key={i}
+                    className={
+                      line.startsWith('✅') ? 'text-green-400' :
+                      line.startsWith('❌') ? 'text-red-400' :
+                      line.startsWith('🔄') || line.startsWith('🐳') ? 'text-blue-400' :
+                      'text-gray-300'
+                    }
+                  >
+                    {line || '\u00A0'}
+                  </div>
+                ))}
+                {isUpdating && (
+                  <div className="text-gray-500 animate-pulse">▋</div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
-        {updateStatus === 'up_to_date' && (
+        {updatePhase === 'up_to_date' && (
           <div className="mb-4 p-4 bg-green-50 rounded-xl flex items-center gap-3">
             <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-            <p className="text-sm text-green-700">{updateMsg}</p>
-          </div>
-        )}
-
-        {updateStatus === 'error' && (
-          <div className="mb-4 p-4 bg-red-50 rounded-xl flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
-            <p className="text-sm text-red-700">{updateMsg}</p>
+            <p className="text-sm text-green-700">이미 최신 버전입니다.</p>
           </div>
         )}
 
         <button
           onClick={handleUpdate}
-          disabled={updateStatus === 'loading' || updateStatus === 'updating'}
+          disabled={isUpdating}
           className="flex items-center gap-2 px-5 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-medium hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {updateStatus === 'loading' ? (
+          {updatePhase === 'starting' ? (
             <Loader2 className="w-4 h-4 animate-spin" />
+          ) : isUpdating ? (
+            <Terminal className="w-4 h-4" />
           ) : (
             <RefreshCw className="w-4 h-4" />
           )}
@@ -232,7 +347,13 @@ export default function AdminDashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <Database className="w-5 h-5 text-gray-600 flex-shrink-0" />
-            <h2 className="font-semibold text-gray-900">데이터베이스 백업</h2>
+            <div>
+              <h2 className="font-semibold text-gray-900">데이터베이스 백업</h2>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <ShieldCheck className="w-3 h-3 text-green-500" />
+                <p className="text-xs text-gray-400">강아지 · 보호소 · 사용자 · 권한 — 전체 데이터 포함</p>
+              </div>
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-gray-400 bg-gray-50 px-2 py-1 rounded-lg">매주 월요일 03:00 자동</span>
@@ -241,7 +362,7 @@ export default function AdminDashboard() {
               disabled={creatingBackup}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-korean-600 hover:bg-korean-700 text-white text-sm font-medium rounded-xl transition-colors disabled:opacity-50"
             >
-              {creatingBackup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusIcon className="w-3.5 h-3.5" />}
+              {creatingBackup ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
               지금 백업
             </button>
           </div>

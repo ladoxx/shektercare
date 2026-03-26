@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
@@ -13,6 +13,36 @@ const __dirname = path.dirname(__filename);
 // Docker → PROJECT_DIR env, 로컬 → backend/src/routes의 3단계 위
 function getProjectDir(): string {
   return process.env.PROJECT_DIR || path.join(__dirname, '..', '..', '..');
+}
+
+// ── 인메모리 업데이트 상태 ──────────────────────────────
+interface UpdateState {
+  running: boolean;
+  done: boolean;
+  success: boolean;
+  upToDate: boolean;
+  step: 'idle' | 'git_pull' | 'docker_build' | 'complete' | 'up_to_date' | 'error';
+  logs: string[];
+}
+
+let updateState: UpdateState = {
+  running: false,
+  done: false,
+  success: false,
+  upToDate: false,
+  step: 'idle',
+  logs: [],
+};
+
+function appendLog(line: string) {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  updateState.logs.push(trimmed);
+  // 로그 최대 400줄 유지
+  if (updateState.logs.length > 400) {
+    updateState.logs = updateState.logs.slice(-400);
+  }
+  console.log('[Update]', trimmed);
 }
 
 // GET /api/system/status
@@ -29,37 +59,107 @@ router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asyn
   });
 });
 
+// GET /api/system/update-status — 클라이언트 폴링용
+router.get('/update-status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_req: AuthRequest, res: Response): void => {
+  res.json(updateState);
+});
+
 // POST /api/system/update
-router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_req: AuthRequest, res: Response): void => {
+  if (updateState.running) {
+    res.json({ status: 'already_running' });
+    return;
+  }
+
   const projectDir = getProjectDir();
 
-  execFile('git', ['pull', 'origin', 'main'], { cwd: projectDir, timeout: 30000 }, (err, stdout) => {
+  // 상태 초기화
+  updateState = {
+    running: true,
+    done: false,
+    success: false,
+    upToDate: false,
+    step: 'git_pull',
+    logs: [],
+  };
+  appendLog('🔄 GitHub에서 최신 코드를 가져오는 중...');
+
+  // 즉시 응답 — 클라이언트는 폴링으로 진행 상황 확인
+  res.json({ status: 'started' });
+
+  execFile('git', ['pull', 'origin', 'main'], { cwd: projectDir, timeout: 60000 }, (err, stdout, stderr) => {
     if (err) {
-      res.status(500).json({ error: 'git pull 실패' });
+      appendLog(`❌ git pull 실패: ${err.message}`);
+      if (stderr) stderr.trim().split('\n').forEach(l => appendLog(l));
+      updateState.running = false;
+      updateState.done = true;
+      updateState.success = false;
+      updateState.step = 'error';
       return;
     }
 
     const pullResult = stdout.trim();
+    pullResult.split('\n').forEach(l => appendLog(l));
 
     if (pullResult.includes('Already up to date')) {
-      res.json({ status: 'up_to_date', message: '이미 최신 버전입니다.', detail: pullResult });
+      appendLog('✅ 이미 최신 버전입니다.');
+      updateState.running = false;
+      updateState.done = true;
+      updateState.success = true;
+      updateState.upToDate = true;
+      updateState.step = 'up_to_date';
       return;
     }
 
-    res.json({
-      status: 'updating',
-      message: '업데이트를 시작했습니다. 약 2-3분 후 자동으로 재시작됩니다.',
-      detail: pullResult,
-    });
+    appendLog('✅ 코드 다운로드 완료');
 
-    // Docker 환경이면 rebuild
     if (process.env.PROJECT_DIR) {
+      // Docker 환경 — rebuild
+      updateState.step = 'docker_build';
+      appendLog('🐳 Docker 이미지 빌드 시작 (2~5분 소요될 수 있습니다)...');
+
       setTimeout(() => {
-        execFile('docker', ['compose', 'up', '-d', '--build'], { cwd: projectDir, timeout: 300000 }, (buildErr, buildStdout) => {
-          if (buildErr) console.error('Build error:', buildErr.message);
-          else console.log('Update complete:', buildStdout?.slice(-200));
+        const build = spawn('docker', ['compose', 'up', '-d', '--build'], {
+          cwd: projectDir,
+        });
+
+        build.stdout.on('data', (data: Buffer) => {
+          data.toString().split('\n').forEach((l: string) => appendLog(l));
+        });
+
+        build.stderr.on('data', (data: Buffer) => {
+          data.toString().split('\n').forEach((l: string) => appendLog(l));
+        });
+
+        build.on('close', (code: number | null) => {
+          if (code === 0) {
+            appendLog('');
+            appendLog('✅ 빌드 완료! 서버가 재시작됩니다...');
+            updateState.success = true;
+          } else {
+            appendLog(`❌ 빌드 실패 (종료 코드: ${code})`);
+            updateState.success = false;
+          }
+          updateState.running = false;
+          updateState.done = true;
+          updateState.step = 'complete';
+        });
+
+        build.on('error', (err: Error) => {
+          appendLog(`❌ 빌드 프로세스 오류: ${err.message}`);
+          updateState.running = false;
+          updateState.done = true;
+          updateState.success = false;
+          updateState.step = 'error';
         });
       }, 500);
+    } else {
+      // 로컬 환경
+      appendLog('✅ 로컬 환경: 코드 업데이트 완료. 서버를 수동으로 재시작하세요.');
+      updateState.running = false;
+      updateState.done = true;
+      updateState.success = true;
+      updateState.step = 'complete';
     }
   });
 });

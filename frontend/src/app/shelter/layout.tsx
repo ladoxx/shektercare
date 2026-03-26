@@ -105,7 +105,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="h-screen bg-gray-50 flex overflow-hidden">
       {user && <OnboardingModal userId={user.id} />}
       {/* Sidebar Overlay */}
       {sidebarOpen && (

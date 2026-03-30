@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
+import {
+  View, Text, FlatList, StyleSheet, ActivityIndicator,
+  RefreshControl, TouchableOpacity,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { dogsApi } from '../../api/dogs';
 import { colors } from '../../constants/colors';
-import { HospitalRecord } from '../../types';
+
+function daysSince(dateStr: string) {
+  return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
+}
 
 export default function HospitalListScreen() {
+  const navigation = useNavigation<any>();
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -13,73 +21,100 @@ export default function HospitalListScreen() {
   const load = async () => {
     try {
       const data = await dogsApi.getHospitalList();
-      setRecords(data);
-    } catch {}
-    finally { setLoading(false); setRefreshing(false); }
+      // backend { dogs: [...] } döndürür
+      setRecords(data.dogs || data);
+    } catch (e) {
+      console.error('Hospital load error:', e);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => { load(); }, []);
 
-  const getDaysBadge = (date: string) => {
-    const days = Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
-    const color = days > 14 ? colors.red : days > 7 ? colors.amber : colors.green;
-    return { label: `D+${days}`, color };
-  };
-
-  if (loading) return <View style={styles.center}><ActivityIndicator color={colors.tealLight} /></View>;
+  if (loading) {
+    return (
+      <View style={S.center}>
+        <ActivityIndicator color={colors.tealLight} size="large" />
+      </View>
+    );
+  }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Text style={styles.title}>병원 관리</Text>
-        <View style={[styles.countBadge, { backgroundColor: colors.amber + '25' }]}>
-          <Text style={[styles.countText, { color: colors.amber }]}>치료 중 {records.length}마리</Text>
+    <SafeAreaView style={S.safe} edges={['top']}>
+      <View style={S.header}>
+        <Text style={S.title}>병원 관리</Text>
+        <View style={[S.countBadge, { backgroundColor: colors.amber + '30' }]}>
+          <Text style={[S.countText, { color: colors.amber }]}>치료 중 {records.length}마리</Text>
         </View>
       </View>
 
       <FlatList
         data={records}
         keyExtractor={r => r.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={S.list}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.tealLight} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            tintColor={colors.tealLight}
+          />
         }
-        renderItem={({ item }) => {
-          const daysBadge = getDaysBadge(item.hospitalDate || item.createdAt);
+        renderItem={({ item: dog }) => {
+          const record = dog.hospitalRecords?.[0];
+          const admitDate = record?.hospitalDate || dog.updatedAt;
+          const days = daysSince(admitDate);
+          const dayColor = days > 14 ? colors.red : days > 7 ? colors.amber : colors.green;
+
           return (
-            <View style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={[styles.icon, { backgroundColor: colors.amber + '25' }]}>
-                  <Text style={{ fontSize: 20 }}>🐕</Text>
+            <TouchableOpacity
+              style={S.card}
+              onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
+              activeOpacity={0.75}
+            >
+              {/* 상단 */}
+              <View style={S.cardTop}>
+                <View style={[S.icon, { backgroundColor: colors.amber + '25' }]}>
+                  <Text style={S.iconEmoji}>🐕</Text>
                 </View>
-                <View style={styles.info}>
-                  <Text style={styles.name}>{item.dog?.name || '이름 없음'}</Text>
-                  <Text style={styles.meta}>
-                    {item.hospitalDate ? new Date(item.hospitalDate).toLocaleDateString('ko-KR') : '-'}
-                    {item.dog?.cage ? ` · 케이지 ${item.dog.cage.number}번` : ''}
+                <View style={S.info}>
+                  <Text style={S.name}>{dog.name}</Text>
+                  <Text style={S.meta}>
+                    {dog.shelter?.name}
+                    {dog.section ? ` · ${dog.section.name}` : ''}
+                  </Text>
+                  <Text style={S.meta}>
+                    입원일: {new Date(admitDate).toLocaleDateString('ko-KR')}
                   </Text>
                 </View>
-                <View style={[styles.daysBadge, { backgroundColor: daysBadge.color + '25' }]}>
-                  <Text style={[styles.daysText, { color: daysBadge.color }]}>{daysBadge.label}</Text>
+                <View style={[S.daysBadge, { backgroundColor: dayColor + '25' }]}>
+                  <Text style={[S.daysText, { color: dayColor }]}>D+{days}</Text>
                 </View>
               </View>
 
-              {item.reason && (
+              {/* 입원 정보 */}
+              {(record?.reason || record?.hospitalName) && (
                 <>
-                  <View style={styles.divider} />
-                  <Text style={styles.reason}>{item.reason}</Text>
+                  <View style={S.divider} />
+                  {record.hospitalName && (
+                    <Text style={S.detail}>🏥 {record.hospitalName}</Text>
+                  )}
+                  {record.reason && (
+                    <Text style={S.detail}>📋 {record.reason}</Text>
+                  )}
+                  {record.department && (
+                    <Text style={S.detail}>👨‍⚕️ {record.department}</Text>
+                  )}
                 </>
               )}
-
-              {item.veterinarian && (
-                <Text style={styles.vet}>👨‍⚕️ {item.veterinarian}</Text>
-              )}
-            </View>
+            </TouchableOpacity>
           );
         }}
         ListEmptyComponent={
-          <View style={styles.center}>
-            <Text style={{ color: colors.textMuted }}>치료 중인 강아지가 없습니다</Text>
+          <View style={S.empty}>
+            <Text style={S.emptyIcon}>🏥</Text>
+            <Text style={S.emptyText}>현재 입원 중인 강아지가 없습니다</Text>
           </View>
         }
       />
@@ -87,38 +122,35 @@ export default function HospitalListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const S = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   header: {
     backgroundColor: colors.surface,
-    padding: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingHorizontal: 18, paddingVertical: 14,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   title: { fontSize: 20, fontWeight: '900', color: colors.text },
-  countBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
-  countText: { fontSize: 11, fontWeight: '700' },
-  list: { padding: 12, gap: 10, paddingBottom: 20 },
+  countBadge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20 },
+  countText: { fontSize: 13, fontWeight: '700' },
+  list: { padding: 14, gap: 12, paddingBottom: 30 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 12,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.surface, borderRadius: 16,
+    padding: 14, gap: 10,
+    borderWidth: 1, borderColor: colors.border,
   },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  icon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: '700', color: colors.text },
-  meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  daysBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20 },
-  daysText: { fontSize: 10, fontWeight: '700' },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  icon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  iconEmoji: { fontSize: 24 },
+  info: { flex: 1, gap: 3 },
+  name: { fontSize: 17, fontWeight: '900', color: colors.text },
+  meta: { fontSize: 13, color: colors.textMuted },
+  daysBadge: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
+  daysText: { fontSize: 14, fontWeight: '900' },
   divider: { height: 1, backgroundColor: colors.border },
-  reason: { fontSize: 11, color: colors.textMuted, lineHeight: 16 },
-  vet: { fontSize: 10, color: colors.textMuted },
+  detail: { fontSize: 14, color: colors.textMuted, lineHeight: 20 },
+  empty: { alignItems: 'center', justifyContent: 'center', paddingTop: 80, gap: 12 },
+  emptyIcon: { fontSize: 48 },
+  emptyText: { color: colors.textMuted, fontSize: 16 },
 });

@@ -14,6 +14,7 @@ import { usePermissions } from '@/hooks/usePermission';
 import { PawPrint, Plus, Search, Filter, ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import { cn, getDogStatusText, getDogStatusColor, getGenderText, formatDate } from '@/lib/utils';
 import { exportShelterRoster } from '@/lib/excel';
+import { useSearchParams } from 'next/navigation';
 
 const UPLOADS_URL = process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads';
 const STATUS_OPTIONS = [
@@ -41,6 +42,7 @@ const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' 
 export default function DogsPage() {
   const { user } = useAuth();
   const perms = usePermissions(['dog_create', 'report_excel']);
+  const searchParams = useSearchParams();
   const isStaff = user?.role === UserRole.STAFF;
   const isManager = user?.role === UserRole.SHELTER_MANAGER;
   const [dogs, setDogs] = useState<Dog[]>([]);
@@ -54,6 +56,15 @@ export default function DogsPage() {
   const [selectedDogId, setSelectedDogId] = useState<string | null>(null);
   const [showDogModal, setShowDogModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // QR kod ile gelen URL: /shelter/dogs?dog=xxx → modalı otomatik aç
+  useEffect(() => {
+    const dogParam = searchParams.get('dog');
+    if (dogParam) {
+      setSelectedDogId(dogParam);
+      setShowDogModal(true);
+    }
+  }, [searchParams]);
 
   const limit = 20;
 

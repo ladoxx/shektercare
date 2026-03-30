@@ -445,7 +445,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               <div className="flex gap-2">
                 {!isEditing && (
                   <Button variant="outline" size="sm" onClick={async () => {
-                    const url = await QRCode.toDataURL(JSON.stringify({ dogId: dog.id }), { width: 256, margin: 2 });
+                    const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
+                    const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
                     setQrDataUrl(url);
                     setShowQrModal(true);
                   }}>

@@ -16,18 +16,28 @@ export default function QRScanScreen() {
   const handleBarCodeScanned = ({ data }: { data: string }) => {
     if (scanned) return;
     setScanned(true);
+
+    let dogId: string | null = null;
+
+    // Format 1: URL — http://host/shelter/dogs?dog=xxx
     try {
-      const parsed = JSON.parse(data);
-      if (parsed.dogId) {
-        navigation.replace('DogDetail', { dogId: parsed.dogId });
-      } else {
-        Alert.alert('인식 실패', '올바른 강아지 QR 코드가 아닙니다.', [
-          { text: '다시 시도', onPress: () => setScanned(false) },
-          { text: '돌아가기', onPress: () => navigation.goBack() },
-        ]);
-      }
-    } catch {
-      Alert.alert('인식 실패', '올바른 QR 코드가 아닙니다.', [
+      const url = new URL(data);
+      const param = url.searchParams.get('dog');
+      if (param) dogId = param;
+    } catch {}
+
+    // Format 2: JSON — {"dogId":"xxx"} (legacy)
+    if (!dogId) {
+      try {
+        const parsed = JSON.parse(data);
+        if (parsed.dogId) dogId = parsed.dogId;
+      } catch {}
+    }
+
+    if (dogId) {
+      navigation.replace('DogDetail', { dogId });
+    } else {
+      Alert.alert('인식 실패', '올바른 강아지 QR 코드가 아닙니다.', [
         { text: '다시 시도', onPress: () => setScanned(false) },
         { text: '돌아가기', onPress: () => navigation.goBack() },
       ]);

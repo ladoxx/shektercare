@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable, Share, Alert } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable, Share, Alert, Linking } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { colors } from '../constants/colors';
+import { WEB_BASE_URL } from '../api/client';
 
 interface Props {
   dogId: string;
@@ -13,27 +14,23 @@ interface Props {
 export default function DogQRCode({ dogId, dogName, visible, onClose }: Props) {
   const svgRef = useRef<any>(null);
 
-  // QR 내용: {"dogId":"xxx"}
-  const qrValue = JSON.stringify({ dogId });
+  // QR içeriği: web sitesi URL'si — tarayıcıda doğrudan açılır
+  const qrValue = `${WEB_BASE_URL}/shelter/dogs?dog=${dogId}`;
 
   const handleShare = async () => {
     try {
-      if (svgRef.current) {
-        svgRef.current.toDataURL((dataURL: string) => {
-          Share.share({
-            title: `${dogName} QR 코드`,
-            message: `강아지 "${dogName}"의 QR 코드\nID: ${dogId}`,
-          }).catch(() => {});
-        });
-      } else {
-        await Share.share({
-          title: `${dogName} QR 코드`,
-          message: `강아지 "${dogName}"의 QR 코드\nID: ${dogId}`,
-        });
-      }
+      await Share.share({
+        title: `${dogName} QR 코드`,
+        message: `강아지 "${dogName}" 정보 보기:\n${qrValue}`,
+        url: qrValue,
+      });
     } catch {
       Alert.alert('오류', '공유에 실패했습니다.');
     }
+  };
+
+  const handleOpenBrowser = () => {
+    Linking.openURL(qrValue).catch(() => Alert.alert('오류', '브라우저를 열 수 없습니다.'));
   };
 
   return (
@@ -57,17 +54,20 @@ export default function DogQRCode({ dogId, dogName, visible, onClose }: Props) {
             />
           </View>
 
-          <Text style={styles.dogId}>ID: {dogId}</Text>
+          <Text style={styles.urlText} numberOfLines={1}>{qrValue}</Text>
 
           {/* 버튼 */}
           <View style={styles.btnRow}>
+            <TouchableOpacity style={styles.browserBtn} onPress={handleOpenBrowser}>
+              <Text style={styles.shareBtnText}>브라우저</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
               <Text style={styles.shareBtnText}>공유</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-              <Text style={styles.closeBtnText}>닫기</Text>
-            </TouchableOpacity>
           </View>
+          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <Text style={styles.closeBtnText}>닫기</Text>
+          </TouchableOpacity>
         </Pressable>
       </Pressable>
     </Modal>
@@ -97,19 +97,23 @@ const styles = StyleSheet.create({
     borderRadius: 16, padding: 16,
     marginVertical: 8,
   },
-  dogId: {
-    fontSize: 11, color: colors.textMuted,
-    fontFamily: 'monospace',
+  urlText: {
+    fontSize: 10, color: colors.textMuted,
+    fontFamily: 'monospace', textAlign: 'center',
   },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 8, width: '100%' },
+  btnRow: { flexDirection: 'row', gap: 8, marginTop: 8, width: '100%' },
+  browserBtn: {
+    flex: 1, backgroundColor: colors.blue + 'cc',
+    paddingVertical: 12, borderRadius: 12, alignItems: 'center',
+  },
   shareBtn: {
     flex: 1, backgroundColor: colors.teal,
     paddingVertical: 12, borderRadius: 12, alignItems: 'center',
   },
   shareBtnText: { color: 'white', fontWeight: '800', fontSize: 15 },
   closeBtn: {
-    flex: 1, backgroundColor: colors.surface2,
-    paddingVertical: 12, borderRadius: 12, alignItems: 'center',
+    width: '100%', backgroundColor: colors.surface2,
+    paddingVertical: 11, borderRadius: 12, alignItems: 'center',
   },
   closeBtnText: { color: colors.textMuted, fontWeight: '700', fontSize: 15 },
 });

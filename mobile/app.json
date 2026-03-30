@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "ShelterCare",
+    "slug": "sheltercare",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "강아지 사진 촬영 및 QR 코드 스캔에 사용됩니다.",
+        "NSPhotoLibraryUsageDescription": "강아지 사진을 갤러리에서 선택하는 데 사용됩니다."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0f172a"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "강아지 사진을 갤러리에서 선택하는 데 사용됩니다.",
+          "cameraPermission": "강아지 사진 촬영에 사용됩니다."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "QR 코드 스캔 및 사진 촬영에 사용됩니다."
+        }
+      ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

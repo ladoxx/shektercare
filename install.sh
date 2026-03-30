@@ -16,6 +16,8 @@ warn() { echo -e "${YELLOW}⚠ $1${NC}"; }
 info() { echo -e "${BLUE}▸ $1${NC}"; }
 
 BACKUP_DIR="$(pwd)/backups"
+MOBILE_DIR="$(pwd)/mobile"
+MOBILE_CLIENT="$MOBILE_DIR/src/api/client.ts"
 
 # ── 배너 ────────────────────────────────────────────────
 echo ""
@@ -34,7 +36,6 @@ install_docker() {
   curl -fsSL https://get.docker.com | sh || err "Docker 자동 설치 실패. 수동으로 설치하세요:\n  https://docs.docker.com/engine/install/"
   ok "Docker 설치 완료"
 
-  # docker 명령어를 sudo 없이 실행하려면 (선택)
   if [ "$(id -u)" != "0" ]; then
     usermod -aG docker "$USER" 2>/dev/null || true
     warn "터미널을 재시작하거나 'newgrp docker' 를 실행하면 sudo 없이 docker를 쓸 수 있습니다."
@@ -88,6 +89,20 @@ cleanup_admin_vars() {
   fi
 }
 
+# ── 모바일 앱 IP 업데이트 ────────────────────────────────
+update_mobile_config() {
+  local ip="$1"
+  if [ ! -f "$MOBILE_CLIENT" ]; then
+    warn "모바일 설정 파일이 없습니다: $MOBILE_CLIENT (건너뜁니다)"
+    return
+  fi
+
+  # API_BASE_URL 과 WEB_BASE_URL 의 IP:PORT 부분만 교체
+  sed -i "s|http://[0-9.]*:3001/api|http://${ip}:3001/api|g" "$MOBILE_CLIENT"
+  sed -i "s|http://[0-9.]*:3000|http://${ip}:3000|g"         "$MOBILE_CLIENT"
+  ok "모바일 앱 서버 주소 업데이트 완료 → http://${ip}:3001"
+}
+
 # ── 백업 실행 함수 ───────────────────────────────────────
 do_backup() {
   check_running
@@ -106,7 +121,6 @@ do_backup() {
     ok "업로드 백업 완료: backups/uploads_${ts}/" || \
     warn "업로드 폴더가 없거나 비어있습니다 (무시)"
 
-  # 오래된 백업 30개 초과 시 삭제
   local count
   count=$(ls "$BACKUP_DIR"/backup_*.db 2>/dev/null | wc -l)
   if [ "$count" -gt 30 ]; then
@@ -123,12 +137,13 @@ do_backup() {
 # ════════════════════════════════════════════════════════
 echo -e "${BOLD}무엇을 하시겠습니까?${NC}"
 echo ""
-echo "  1) 새로 설치     (처음 설치하는 경우)"
-echo "  2) 시스템 업데이트 (이미 설치된 경우 — 데이터 유지)"
-echo "  3) 백업 만들기   (DB + 업로드 파일 로컬 저장)"
-echo "  4) 백업에서 복원 (저장된 백업으로 DB 되돌리기)"
+echo "  1) 새로 설치       (처음 설치하는 경우)"
+echo "  2) 시스템 업데이트  (이미 설치된 경우 — 데이터 유지)"
+echo "  3) 백업 만들기     (DB + 업로드 파일 로컬 저장)"
+echo "  4) 백업에서 복원   (저장된 백업으로 DB 되돌리기)"
+echo "  5) 모바일 앱 빌드  (Android APK 생성)"
 echo ""
-read -p "선택 (1/2/3/4): " CHOICE
+read -p "선택 (1/2/3/4/5): " CHOICE
 echo ""
 
 # ════════════════════════════════════════════════════════
@@ -203,6 +218,10 @@ EOF
 
   ok ".env 파일 생성 완료"
 
+  # 모바일 앱 서버 주소 업데이트
+  info "모바일 앱 서버 주소 업데이트 중..."
+  update_mobile_config "$SERVER_IP"
+
   info "Docker 이미지 빌드 및 컨테이너 시작 중... (처음에는 시간이 걸립니다)"
   docker compose up -d --build
 
@@ -214,11 +233,11 @@ EOF
   echo -e "${GREEN}${BOLD}║         설치가 완료되었습니다! ✓         ║${NC}"
   echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
   echo ""
-  echo -e "  접속 주소:  ${CYAN}${BOLD}http://${SERVER_IP}:3000${NC}"
-  echo -e "  이메일:     ${BOLD}${ADMIN_EMAIL}${NC}"
-  echo -e "  비밀번호:   (입력하신 비밀번호)"
+  echo -e "  웹 접속 주소:   ${CYAN}${BOLD}http://${SERVER_IP}:3000${NC}"
+  echo -e "  이메일:         ${BOLD}${ADMIN_EMAIL}${NC}"
+  echo -e "  비밀번호:       (입력하신 비밀번호)"
   echo ""
-  echo -e "  ${YELLOW}보호소와 강아지는 관리자 패널에서 직접 추가하세요.${NC}"
+  echo -e "  ${YELLOW}모바일 APK를 빌드하려면: ${BOLD}sudo bash install.sh → 5번${NC}"
   echo ""
 
 # ════════════════════════════════════════════════════════
@@ -247,7 +266,7 @@ elif [ "$CHOICE" = "2" ]; then
   fi
 
   if [ -d .git ]; then
-    info "최신 코드 가져오는 중 (GitHub → VPS)..."
+    info "최신 코드 가져오는 중 (GitHub → 서버)..."
     REMOTE_URL=$(git remote get-url origin 2>/dev/null || echo "")
     if [ -n "$REMOTE_URL" ]; then
       echo "  저장소: $REMOTE_URL"
@@ -261,6 +280,13 @@ elif [ "$CHOICE" = "2" ]; then
     warn ".git 폴더가 없습니다. 코드 업데이트를 건너뜁니다."
   fi
 
+  # .env에서 IP를 읽어 모바일 앱 설정 자동 동기화
+  STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
+  if [ -n "$STORED_IP" ]; then
+    info "모바일 앱 서버 주소 동기화 중..."
+    update_mobile_config "$STORED_IP"
+  fi
+
   info "Docker 이미지 재빌드 및 재시작 중..."
   docker compose up -d --build
 
@@ -271,9 +297,7 @@ elif [ "$CHOICE" = "2" ]; then
   echo -e "${GREEN}${BOLD}║       업데이트가 완료되었습니다! ✓       ║${NC}"
   echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
   echo ""
-
-  STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
-  [ -n "$STORED_IP" ] && echo -e "  접속 주소:  ${CYAN}${BOLD}http://${STORED_IP}:3000${NC}" && echo ""
+  [ -n "$STORED_IP" ] && echo -e "  웹 접속 주소:   ${CYAN}${BOLD}http://${STORED_IP}:3000${NC}" && echo ""
 
 # ════════════════════════════════════════════════════════
 # 3번 — 백업 만들기
@@ -299,7 +323,6 @@ elif [ "$CHOICE" = "4" ]; then
 
   check_running
 
-  # 사용 가능한 백업 목록
   if [ ! -d "$BACKUP_DIR" ] || [ -z "$(ls "$BACKUP_DIR"/*.db 2>/dev/null)" ]; then
     err "복원할 백업 파일이 없습니다. 먼저 '백업 만들기(3번)'를 실행하세요."
   fi
@@ -329,7 +352,6 @@ elif [ "$CHOICE" = "4" ]; then
   warn "복원 전 현재 상태를 자동 백업합니다..."
   echo ""
 
-  # 복원 전 현재 상태 자동 백업
   ts=$(date '+%Y%m%d_%H%M%S')
   docker cp sheltercare-backend:/app/data/dev.db "$BACKUP_DIR/before_restore_${ts}.db" && \
     ok "현재 상태 백업 완료: backups/before_restore_${ts}.db" || \
@@ -351,7 +373,173 @@ elif [ "$CHOICE" = "4" ]; then
   echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
   echo ""
 
+# ════════════════════════════════════════════════════════
+# 5번 — 모바일 앱 빌드 (Android APK)
+# ════════════════════════════════════════════════════════
+elif [ "$CHOICE" = "5" ]; then
+
+  echo -e "${BOLD}━━━ 모바일 앱 빌드 (Android APK) ━━━━━━━━━━━━${NC}"
+  echo ""
+
+  # Node.js 확인
+  if ! command -v node >/dev/null 2>&1; then
+    warn "Node.js가 설치되어 있지 않습니다."
+    read -p "지금 자동으로 설치하시겠습니까? (y/N): " DO_NODE
+    if [[ "$DO_NODE" =~ ^[Yy]$ ]]; then
+      info "Node.js 20 LTS 설치 중..."
+      curl -fsSL https://deb.nodesource.com/setup_20.x | bash - 2>&1 | tail -5
+      apt-get install -y nodejs 2>&1 | tail -3
+      ok "Node.js 설치 완료: $(node -v)"
+    else
+      err "Node.js가 필요합니다. https://nodejs.org 에서 설치하세요."
+    fi
+  else
+    ok "Node.js 확인: $(node -v)"
+  fi
+
+  # npm 확인
+  command -v npm >/dev/null 2>&1 || err "npm이 없습니다. Node.js를 재설치하세요."
+  ok "npm 확인: $(npm -v)"
+
+  # EAS CLI 확인
+  if ! command -v eas >/dev/null 2>&1; then
+    info "EAS CLI 설치 중..."
+    npm install -g eas-cli 2>&1 | tail -3
+    ok "EAS CLI 설치 완료"
+  else
+    ok "EAS CLI 확인: $(eas --version 2>/dev/null | head -1)"
+  fi
+
+  # mobile 폴더 존재 확인
+  [ -d "$MOBILE_DIR" ] || err "mobile/ 폴더가 없습니다. 저장소 루트에서 실행하세요."
+
+  # .env에서 IP 읽기
+  if [ -f .env ]; then
+    STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
+  fi
+
+  # IP 확인 / 수동 입력
+  if [ -n "$STORED_IP" ]; then
+    echo -e "  현재 서버 IP: ${CYAN}${BOLD}${STORED_IP}${NC}"
+    read -p "이 IP를 사용하시겠습니까? (Y/n): " USE_STORED
+    if [[ "$USE_STORED" =~ ^[Nn]$ ]]; then
+      read -p "새 서버 IP를 입력하세요: " STORED_IP
+    fi
+  else
+    read -p "서버 IP 주소를 입력하세요 (예: 192.168.1.100): " STORED_IP
+    [ -n "$STORED_IP" ] || err "IP 주소는 필수입니다."
+  fi
+
+  # 모바일 설정 업데이트
+  info "모바일 앱 서버 주소 업데이트 중..."
+  update_mobile_config "$STORED_IP"
+
+  # npm install
+  info "모바일 패키지 설치 중..."
+  cd "$MOBILE_DIR"
+  npm install 2>&1 | tail -5
+  ok "패키지 설치 완료"
+
+  echo ""
+  echo -e "${BOLD}━━━ 빌드 방식 선택 ━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+  echo ""
+  echo "  a) EAS Build (Expo 클라우드 빌드) — Expo 계정 필요"
+  echo "  b) 로컬 빌드 (expo prebuild + gradle) — Android SDK 필요"
+  echo "  c) Expo Go용 개발 서버만 시작 (빌드 없이 즉시 테스트)"
+  echo ""
+  read -p "선택 (a/b/c): " BUILD_TYPE
+  echo ""
+
+  if [ "$BUILD_TYPE" = "a" ]; then
+    # ── EAS Cloud Build ──
+    echo -e "${YELLOW}EAS 빌드는 Expo 계정 로그인이 필요합니다.${NC}"
+    echo ""
+    info "EAS 로그인 (계정이 없으면 https://expo.dev 에서 무료 가입)..."
+    eas login || err "EAS 로그인 실패"
+    ok "EAS 로그인 완료"
+
+    info "APK 빌드 시작 중... (클라우드에서 빌드됩니다 — 약 5~15분 소요)"
+    eas build --platform android --profile preview --non-interactive 2>&1 || \
+      err "EAS 빌드 실패. 'eas.json' 파일을 확인하거나 https://expo.dev 대시보드를 확인하세요."
+
+    echo ""
+    echo -e "${GREEN}${BOLD}╔══════════════════════════════════════════╗${NC}"
+    echo -e "${GREEN}${BOLD}║     EAS 빌드가 시작되었습니다! ✓         ║${NC}"
+    echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
+    echo ""
+    echo -e "  ${CYAN}https://expo.dev${NC} 에서 빌드 진행 상황을 확인하세요."
+    echo -e "  완료되면 APK 다운로드 링크가 제공됩니다."
+    echo ""
+
+  elif [ "$BUILD_TYPE" = "b" ]; then
+    # ── 로컬 빌드 ──
+    if ! command -v java >/dev/null 2>&1; then
+      warn "Java가 설치되어 있지 않습니다. Android 로컬 빌드에는 JDK 17이 필요합니다."
+      read -p "지금 JDK 17을 설치하시겠습니까? (y/N): " DO_JDK
+      if [[ "$DO_JDK" =~ ^[Yy]$ ]]; then
+        apt-get install -y openjdk-17-jdk 2>&1 | tail -5
+        ok "JDK 17 설치 완료"
+      else
+        err "Java가 필요합니다. 수동으로 설치하세요: apt install openjdk-17-jdk"
+      fi
+    else
+      ok "Java 확인: $(java -version 2>&1 | head -1)"
+    fi
+
+    info "Expo prebuild 실행 중 (android 네이티브 프로젝트 생성)..."
+    npx expo prebuild --platform android --clean 2>&1 | tail -10
+
+    info "Gradle APK 빌드 중... (처음에는 시간이 걸립니다)"
+    cd android
+    ./gradlew assembleRelease 2>&1 | tail -20
+    cd ..
+
+    APK_PATH="$MOBILE_DIR/android/app/build/outputs/apk/release/app-release.apk"
+    if [ -f "$APK_PATH" ]; then
+      cp "$APK_PATH" "$MOBILE_DIR/ShelterCare.apk"
+      echo ""
+      echo -e "${GREEN}${BOLD}╔══════════════════════════════════════════╗${NC}"
+      echo -e "${GREEN}${BOLD}║       APK 빌드 완료! ✓                   ║${NC}"
+      echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
+      echo ""
+      echo -e "  APK 위치: ${CYAN}${BOLD}mobile/ShelterCare.apk${NC}"
+      echo ""
+      echo -e "  ${YELLOW}설치 방법:${NC}"
+      echo -e "  1) APK 파일을 Android 기기로 전송"
+      echo -e "  2) 기기에서 '알 수 없는 앱 설치 허용' 활성화"
+      echo -e "  3) APK 파일을 열어 설치"
+      echo ""
+    else
+      err "APK 파일을 찾을 수 없습니다. Gradle 빌드 로그를 확인하세요."
+    fi
+
+  elif [ "$BUILD_TYPE" = "c" ]; then
+    # ── 개발 서버 (Expo Go) ──
+    echo ""
+    echo -e "${CYAN}${BOLD}Expo Go 개발 서버를 시작합니다.${NC}"
+    echo ""
+    echo -e "  ${BOLD}사전 준비:${NC}"
+    echo -e "  1) Android/iOS 기기에 'Expo Go' 앱 설치"
+    echo -e "     Android: https://play.google.com/store/apps/details?id=host.exp.exponent"
+    echo -e "     iOS:     https://apps.apple.com/app/expo-go/id982107779"
+    echo -e "  2) 기기와 이 서버가 ${BOLD}같은 WiFi${NC}에 연결되어 있어야 합니다"
+    echo ""
+    read -p "개발 서버를 시작하시겠습니까? (Y/n): " DO_START
+    [[ "$DO_START" =~ ^[Nn]$ ]] && { echo "취소되었습니다."; exit 0; }
+
+    echo ""
+    info "Expo 개발 서버 시작 중... (Ctrl+C로 종료)"
+    echo ""
+    npx expo start --clear
+
+  else
+    warn "잘못된 선택입니다. a/b/c 중에서 입력하세요."
+    exit 1
+  fi
+
+  cd "$(dirname "$MOBILE_DIR")"
+
 else
-  warn "잘못된 선택입니다. 1~4 중에서 입력하세요."
+  warn "잘못된 선택입니다. 1~5 중에서 입력하세요."
   exit 1
 fi

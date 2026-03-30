@@ -15,6 +15,7 @@ import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, C
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { exportDogCard, exportDogCardPdf } from '@/lib/excel';
+import QRCode from 'qrcode';
 
 interface DogModalProps {
   dogId: string | null;
@@ -83,6 +84,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [isUnadopting, setIsUnadopting] = useState(false);
   // Cage reassign state (같은 보호소 내 구역/케이지 변경)
   const [showCageChangeModal, setShowCageChangeModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [cageChangeSections, setCageChangeSections] = useState<any[]>([]);
   const [cageChangeCages, setCageChangeCages] = useState<any[]>([]);
   const [cageChangeSectionId, setCageChangeSectionId] = useState('');
@@ -440,6 +443,15 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 </p>
               </div>
               <div className="flex gap-2">
+                {!isEditing && (
+                  <Button variant="outline" size="sm" onClick={async () => {
+                    const url = await QRCode.toDataURL(JSON.stringify({ dogId: dog.id }), { width: 256, margin: 2 });
+                    setQrDataUrl(url);
+                    setShowQrModal(true);
+                  }}>
+                    QR
+                  </Button>
+                )}
                 {!isEditing && (
                   <div className="relative">
                     <Button variant="outline" size="sm" onClick={() => setShowExportMenu(v => !v)}>
@@ -1095,6 +1107,36 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
           </div>
         </div>
       </Modal>
+
+      {/* QR 코드 모달 */}
+      {showQrModal && dog && (
+        <Modal isOpen={showQrModal} onClose={() => setShowQrModal(false)} title={`${dog.name} — QR 코드`} size="sm">
+          <div className="flex flex-col items-center gap-4 py-4">
+            {qrDataUrl && (
+              <img src={qrDataUrl} alt="QR Code" className="w-56 h-56 rounded-xl border border-gray-200" />
+            )}
+            <p className="text-sm text-gray-500 text-center">
+              QR 코드를 스캔하면 강아지 정보로 이동합니다
+            </p>
+            <p className="text-xs text-gray-400 font-mono">ID: {dog.id}</p>
+            <div className="flex gap-2 w-full">
+              <a
+                href={qrDataUrl || ''}
+                download={`${dog.name}-qr.png`}
+                className="flex-1 text-center py-2 rounded-lg bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors"
+              >
+                PNG 저장
+              </a>
+              <button
+                onClick={() => setShowQrModal(false)}
+                className="flex-1 py-2 rounded-lg bg-gray-100 text-gray-700 text-sm font-semibold hover:bg-gray-200 transition-colors"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

@@ -23,8 +23,9 @@ export default function HospitalListScreen() {
       const data = await dogsApi.getHospitalList();
       // backend { dogs: [...] } döndürür
       setRecords(data.dogs || data);
-    } catch (e) {
-      console.error('Hospital load error:', e);
+    } catch (e: any) {
+      const status = e?.response?.status;
+      if (status !== 401 && status !== 403) console.warn('Hospital load error:', e);
     } finally {
       setLoading(false);
       setRefreshing(false);

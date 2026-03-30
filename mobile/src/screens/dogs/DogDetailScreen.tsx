@@ -13,6 +13,8 @@ import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
 import { colors } from '../../constants/colors';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { useAuth } from '../../contexts/AuthContext';
+import { useFontSize } from '../../contexts/FontSizeContext';
+import DogQRCode from '../../components/DogQRCode';
 import { Dog, Shelter, Section, Cage, StatusLog } from '../../types';
 
 // ─── 유틸 ────────────────────────────────────────────────────────────────────
@@ -124,6 +126,7 @@ export default function DogDetailScreen() {
   const [photoLoading, setPhotoLoading] = useState(false);
 
   // Modals
+  const [qrModal, setQrModal] = useState(false);
   const [photoModal, setPhotoModal] = useState(false);
   const [hospitalModal, setHospitalModal] = useState(false);
   const [transferModal, setTransferModal] = useState(false);
@@ -168,6 +171,7 @@ export default function DogDetailScreen() {
   // 권한 계산
   const perms = (permissions || {}) as Record<string, boolean>;
   const canDeceased = ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'].includes(user?.role || '');
+  const { fs } = useFontSize();
 
   const load = useCallback(async () => {
     try {
@@ -415,11 +419,16 @@ export default function DogDetailScreen() {
         <TouchableOpacity onPress={() => navigation.goBack()} style={S.backBtn}>
           <Text style={S.backText}>‹ 목록</Text>
         </TouchableOpacity>
-        {perms.dog_edit && (
-          <TouchableOpacity onPress={() => setEditModal(true)} style={S.editBtn}>
-            <Text style={S.editBtnText}>편집</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity onPress={() => setQrModal(true)} style={S.qrBtn}>
+            <Text style={S.qrBtnText}>QR</Text>
           </TouchableOpacity>
-        )}
+          {perms.dog_edit && (
+            <TouchableOpacity onPress={() => setEditModal(true)} style={S.editBtn}>
+              <Text style={S.editBtnText}>편집</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       {/* ── 프로필 ── */}
@@ -759,6 +768,14 @@ export default function DogDetailScreen() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
+
+      {/* QR 코드 */}
+      <DogQRCode
+        dogId={dogId}
+        dogName={dog.name}
+        visible={qrModal}
+        onClose={() => setQrModal(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -793,6 +810,8 @@ const S = StyleSheet.create({
   },
   backBtn: { padding: 4 },
   backText: { fontSize: 16, color: colors.tealLight, fontWeight: '700' },
+  qrBtn: { backgroundColor: colors.purple + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
+  qrBtnText: { color: colors.purple, fontWeight: '700', fontSize: 14 },
   editBtn: { backgroundColor: colors.teal + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
   editBtnText: { color: colors.tealLight, fontWeight: '700', fontSize: 14 },
   // Profile

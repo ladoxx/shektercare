@@ -27,10 +27,10 @@ interface FontSizeContextType {
 }
 
 const FontSizeContext = createContext<FontSizeContextType>({
-  level: 'medium',
-  multiplier: 1.0,
+  level: 'large',
+  multiplier: 1.2,
   setLevel: () => {},
-  fs: (n) => n,
+  fs: (n) => Math.round(n * 1.2),
   LABEL,
   LEVELS: ['small', 'medium', 'large', 'xlarge'],
 });
@@ -38,7 +38,7 @@ const FontSizeContext = createContext<FontSizeContextType>({
 const STORAGE_KEY = 'font_size_level';
 
 export function FontSizeProvider({ children }: { children: ReactNode }) {
-  const [level, setLevelState] = useState<FontSizeLevel>('medium');
+  const [level, setLevelState] = useState<FontSizeLevel>('large');
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then(saved => {

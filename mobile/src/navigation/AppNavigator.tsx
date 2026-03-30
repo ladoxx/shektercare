@@ -35,6 +35,7 @@ export default function AppNavigator() {
 
   return (
     <Tab.Navigator
+      key={role}
       screenOptions={{
         headerShown: false,
         tabBarStyle: {

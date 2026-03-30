@@ -4,6 +4,7 @@ import {
   RefreshControl, TouchableOpacity, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
 import { colors } from '../../constants/colors';
 
@@ -21,6 +22,7 @@ function getCageStyle(status: string) {
 function CageGrid({ sectionId }: { sectionId: string }) {
   const [cages, setCages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const navigation = useNavigation<any>();
 
   useEffect(() => {
     cagesApi.getBySection(sectionId)
@@ -59,10 +61,16 @@ function CageGrid({ sectionId }: { sectionId: string }) {
         {cages.map(cage => {
           const st = getCageStyle(cage.status);
           const isEmpty = cage.status === 'EMPTY';
+          const hasDog = cage.dog?.id;
+          const Cell = hasDog ? TouchableOpacity : View;
           return (
-            <View
+            <Cell
               key={cage.id}
               style={[GS.cell, { backgroundColor: st.bg, borderColor: st.border }]}
+              {...(hasDog ? {
+                onPress: () => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: cage.dog.id } }),
+                activeOpacity: 0.7,
+              } : {})}
             >
               <Text style={[GS.cellNum, { color: st.text }]}>#{cage.number}</Text>
               {isEmpty
@@ -74,7 +82,7 @@ function CageGrid({ sectionId }: { sectionId: string }) {
                     </Text>
                   </>
               }
-            </View>
+            </Cell>
           );
         })}
       </View>
@@ -284,8 +292,8 @@ export default function ShelterListScreen() {
     try {
       const data = await sheltersApi.getAll();
       setShelters(data);
-    } catch (e) {
-      console.error('Shelter load error:', e);
+    } catch (e: any) {
+      if (e?.response?.status !== 401) console.warn('Shelter load error:', e);
     } finally {
       setLoading(false);
       setRefreshing(false);

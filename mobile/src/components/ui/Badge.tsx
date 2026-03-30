@@ -31,12 +31,12 @@ export function DogStatusBadge({ status }: { status: string }) {
 
 const styles = StyleSheet.create({
   badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 20,
   },
   label: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
   },
 });

@@ -1,82 +1,77 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { colors } from '../constants/colors';
 import { UserRole } from '../constants/roles';
 
+import DashboardScreen from '../screens/dashboard/DashboardScreen';
+import ShelterStackNavigator from './stacks/ShelterStackNavigator';
+import AdoptionStackNavigator from './stacks/AdoptionStackNavigator';
 import DogStackNavigator from './stacks/DogStackNavigator';
 import HospitalStackNavigator from './stacks/HospitalStackNavigator';
-import AdoptionStackNavigator from './stacks/AdoptionStackNavigator';
-import ShelterStackNavigator from './stacks/ShelterStackNavigator';
 import ManagementStackNavigator from './stacks/ManagementStackNavigator';
-import DashboardScreen from '../screens/dashboard/DashboardScreen';
 
 const Tab = createBottomTabNavigator();
 
 function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
   return (
-    <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.4 }}>{emoji}</Text>
+    <Text style={{ fontSize: 22, opacity: focused ? 1 : 0.35 }}>{emoji}</Text>
   );
-}
-
-function EmptyScreen() {
-  return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 }
 
 export default function AppNavigator() {
   const { user, permissions } = useAuth();
+  const insets = useSafeAreaInsets();
   const role = user?.role || '';
 
-  const isAdmin = role === UserRole.SUPER_ADMIN || role === UserRole.SHELTER_ADMIN;
-  const isManager = role === UserRole.SHELTER_MANAGER;
   const isAdoptionTeam = role === UserRole.ADOPTION_TEAM;
-  const isStaff = role === UserRole.STAFF;
 
-  // Tab 3 görünürlüğü
-  const showHospital = isAdmin || isManager || isAdoptionTeam;
-  // Tab 4 görünürlüğü
-  const showAdoption = isAdmin || isAdoptionTeam;
-  const showShelter = isManager;
-
-  // Tab 4'te ne göstereceğimizi belirle
-  const tab4Component = showAdoption
-    ? AdoptionStackNavigator
-    : showShelter
-    ? ShelterStackNavigator
-    : EmptyScreen;
-
-  const tab4Label = showAdoption ? '입양' : showShelter ? '보호소' : '';
-  const tab4Emoji = showAdoption ? '❤️' : showShelter ? '🏡' : '';
-  const showTab4 = showAdoption || showShelter;
+  // Tab 2: 입양팀은 입양 관리, diğerleri 보호소 관리
+  const tab2Component = isAdoptionTeam ? AdoptionStackNavigator : ShelterStackNavigator;
+  const tab2Label = isAdoptionTeam ? '입양 관리' : '보호소 관리';
+  const tab2Emoji = isAdoptionTeam ? '❤️' : '🏠';
 
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: 'rgba(30,41,59,0.97)',
-          borderTopColor: colors.border,
-          height: 64,
-          paddingBottom: 8,
-          paddingTop: 4,
+          backgroundColor: 'rgba(18,25,43,0.98)',
+          borderTopColor: 'rgba(255,255,255,0.08)',
+          borderTopWidth: 1,
+          // Android sistem butonları için paddingBottom dinamik
+          paddingBottom: insets.bottom > 0 ? insets.bottom : 10,
+          paddingTop: 8,
+          height: 58 + (insets.bottom > 0 ? insets.bottom : 10),
         },
         tabBarActiveTintColor: colors.tealLight,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: { fontSize: 9, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '700', marginTop: 2 },
       }}
     >
-      {/* Tab 1: 대시보드 — herkeste var */}
+      {/* 1. 대시보드 */}
       <Tab.Screen
         name="Dashboard"
         component={DashboardScreen}
         options={{
           tabBarLabel: '대시보드',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏠" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} />,
         }}
       />
 
-      {/* Tab 2: 강아지 — herkeste var */}
+      {/* 2. 보호소 관리 or 입양 관리 */}
+      <Tab.Screen
+        name="Tab2"
+        component={tab2Component}
+        options={{
+          tabBarLabel: tab2Label,
+          tabBarIcon: ({ focused }) => <TabIcon emoji={tab2Emoji} focused={focused} />,
+        }}
+      />
+
+      {/* 3. 강아지 */}
       <Tab.Screen
         name="Dogs"
         component={DogStackNavigator}
@@ -86,32 +81,17 @@ export default function AppNavigator() {
         }}
       />
 
-      {/* Tab 3: 병원 — admin/manager/adoption */}
+      {/* 4. 병원 */}
       <Tab.Screen
         name="Hospital"
-        component={showHospital ? HospitalStackNavigator : EmptyScreen}
+        component={HospitalStackNavigator}
         options={{
           tabBarLabel: '병원',
           tabBarIcon: ({ focused }) => <TabIcon emoji="🏥" focused={focused} />,
-          tabBarItemStyle: showHospital ? {} : { display: 'none' },
-          tabBarButton: showHospital ? undefined : () => null,
         }}
       />
 
-      {/* Tab 4: 입양(admin/adoption) veya 보호소(manager) */}
-      <Tab.Screen
-        name="Tab4"
-        component={tab4Component}
-        options={{
-          tabBarLabel: tab4Label,
-          tabBarIcon: ({ focused }) => tab4Emoji
-            ? <TabIcon emoji={tab4Emoji} focused={focused} />
-            : null,
-          tabBarButton: showTab4 ? undefined : () => null,
-        }}
-      />
-
-      {/* Tab 5: 관리 — herkeste var */}
+      {/* 5. 관리 */}
       <Tab.Screen
         name="Management"
         component={ManagementStackNavigator}

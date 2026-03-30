@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  title: { fontSize: 16, fontWeight: '900', color: colors.text },
+  title: { fontSize: 20, fontWeight: '900', color: colors.text },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: { padding: 4 },
   addBtn: {
@@ -166,6 +166,6 @@ const styles = StyleSheet.create({
   },
   dogPhoto: { width: 42, height: 42 },
   dogInfo: { flex: 1 },
-  dogName: { fontSize: 13, fontWeight: '700', color: colors.text },
-  dogMeta: { fontSize: 10, color: colors.textMuted, marginTop: 2 },
+  dogName: { fontSize: 15, fontWeight: '700', color: colors.text },
+  dogMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
 });

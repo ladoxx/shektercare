@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  title: { fontSize: 16, fontWeight: '900', color: colors.text },
+  title: { fontSize: 20, fontWeight: '900', color: colors.text },
   content: { padding: 14, gap: 16 },
   profileCard: {
     backgroundColor: colors.surface,
@@ -131,6 +131,6 @@ const styles = StyleSheet.create({
   },
   menuIcon: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   menuInfo: { flex: 1 },
-  menuLabel: { fontSize: 13, fontWeight: '700', color: colors.text },
-  menuDesc: { fontSize: 10, color: colors.textMuted, marginTop: 2 },
+  menuLabel: { fontSize: 15, fontWeight: '700', color: colors.text },
+  menuDesc: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
 });

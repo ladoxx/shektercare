@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emoji: { fontSize: 16 },
-  value: { fontSize: 24, fontWeight: '900', color: colors.text },
-  label: { fontSize: 9, fontWeight: '700', color: colors.textMuted },
+  emoji: { fontSize: 20 },
+  value: { fontSize: 28, fontWeight: '900', color: colors.text },
+  label: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
 });

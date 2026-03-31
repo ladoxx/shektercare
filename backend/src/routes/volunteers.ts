@@ -69,10 +69,21 @@ router.get('/', authenticateToken, async (req: any, res) => {
 });
 
 // 상태 변경 (승인/거절/메모)
-router.patch('/:id', authenticateToken, async (req: any, res) => {
+router.patch('/:id', authenticateToken, requireRole(
+  UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER
+), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { status, notes } = req.body;
+
+    // SHELTER_MANAGER는 자신의 보호소 신청만 수정 가능
+    if (req.user.role === UserRole.SHELTER_MANAGER && req.user.shelterId) {
+      const application = await prisma.volunteerApplication.findUnique({ where: { id } });
+      if (!application || application.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '권한이 없습니다.' });
+        return;
+      }
+    }
 
     const updateData: any = {};
     if (status !== undefined) updateData.status = status;
@@ -87,7 +98,7 @@ router.patch('/:id', authenticateToken, async (req: any, res) => {
     res.json({ application });
   } catch (error: any) {
     console.error('volunteer patch error:', error);
-    res.status(500).json({ error: error.message || '업데이트 중 오류가 발생했습니다.' });
+    res.status(500).json({ error: '업데이트 중 오류가 발생했습니다.' });
   }
 });
 

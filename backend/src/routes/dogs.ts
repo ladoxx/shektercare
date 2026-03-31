@@ -11,7 +11,9 @@ const prisma = new PrismaClient();
 router.get('/', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible } = req.query;
-    const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
+    const pageNum = Math.max(1, parseInt(page as string) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit as string) || 50));
+    const skip = (pageNum - 1) * limitNum;
 
     const where: any = {};
     if (shelterId) where.shelterId = shelterId as string;
@@ -41,7 +43,7 @@ router.get('/', authenticateToken, checkPermission('dog_view'), async (req: Auth
       prisma.dog.findMany({
         where,
         skip,
-        take: parseInt(limit as string),
+        take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: {
           shelter: { select: { id: true, name: true } },

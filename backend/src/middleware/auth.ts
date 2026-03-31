@@ -19,7 +19,7 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const payload = jwt.decode(token, JWT_SECRET!) as JWTPayload & { exp?: number };
+    const payload = jwt.decode(token, JWT_SECRET!, false, 'HS256') as JWTPayload & { exp?: number };
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
       res.status(401).json({ error: '토큰이 만료되었습니다.' });
       return;
@@ -59,8 +59,12 @@ export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunc
   }
 
   if (role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) {
+    if (!shelterId) {
+      res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
+      return;
+    }
     const requestedShelterId = req.params.shelterId || req.query.shelterId as string || req.body.shelterId;
-    if (shelterId && requestedShelterId && shelterId !== requestedShelterId) {
+    if (requestedShelterId && shelterId !== requestedShelterId) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }

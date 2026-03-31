@@ -150,9 +150,6 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <p className="text-center text-xs text-gray-500 mt-6">
-          <a href="/" className="hover:text-korean-600">← 사이트 홈으로 돌아가기</a>
-        </p>
       </div>
     </div>
   );

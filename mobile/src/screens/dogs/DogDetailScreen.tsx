@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   ActivityIndicator, Alert, Image, Modal, Pressable,
@@ -10,7 +10,8 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { dogsApi } from '../../api/dogs';
 import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
-import { colors } from '../../constants/colors';
+import { useColors } from '../../contexts/ThemeContext';
+import { getDogPhotoUrl } from '../../utils/photo';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { useAuth } from '../../contexts/AuthContext';
 import { useFontSize } from '../../contexts/FontSizeContext';
@@ -25,6 +26,8 @@ function formatDate(d?: string) {
 
 // ─── 작은 컴포넌트 ────────────────────────────────────────────────────────────
 function InfoRow({ label, value }: { label: string; value: string }) {
+  const c = useColors();
+  const S = createStyles(c);
   return (
     <View style={S.infoRow}>
       <Text style={S.infoKey}>{label}</Text>
@@ -34,11 +37,15 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 }
 
 function SectionHeader({ title }: { title: string }) {
+  const c = useColors();
+  const S = createStyles(c);
   return <Text style={S.sectionHeader}>{title}</Text>;
 }
 
 // ─── 모달 컴포넌트 ────────────────────────────────────────────────────────────
 function BottomModal({ visible, onClose, title, children }: any) {
+  const c = useColors();
+  const S = createStyles(c);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={S.overlay} onPress={onClose}>
@@ -53,6 +60,8 @@ function BottomModal({ visible, onClose, title, children }: any) {
 }
 
 function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboardType }: any) {
+  const c = useColors();
+  const S = createStyles(c);
   return (
     <View style={S.fieldBox}>
       <Text style={S.fieldLabel}>{label}</Text>
@@ -61,7 +70,7 @@ function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboa
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={c.textMuted}
         multiline={multiline}
         keyboardType={keyboardType}
       />
@@ -75,16 +84,18 @@ function SelectPicker({ label, value, options, onSelect }: {
   options: { id: string; label: string }[];
   onSelect: (id: string) => void;
 }) {
+  const c = useColors();
+  const S = createStyles(c);
   const [open, setOpen] = useState(false);
   const selected = options.find(o => o.id === value);
   return (
     <View style={S.fieldBox}>
       <Text style={S.fieldLabel}>{label}</Text>
       <TouchableOpacity style={S.selectBtn} onPress={() => setOpen(true)}>
-        <Text style={[S.selectText, !selected && { color: colors.textMuted }]}>
+        <Text style={[S.selectText, !selected && { color: c.textMuted }]}>
           {selected ? selected.label : '선택하세요'}
         </Text>
-        <Text style={{ color: colors.textMuted }}>›</Text>
+        <Text style={{ color: c.textMuted }}>›</Text>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <Pressable style={S.overlay} onPress={() => setOpen(false)}>
@@ -102,7 +113,7 @@ function SelectPicker({ label, value, options, onSelect }: {
                   <Text style={[S.optionText, item.id === value && S.optionTextActive]}>
                     {item.label}
                   </Text>
-                  {item.id === value && <Text style={{ color: colors.tealLight }}>✓</Text>}
+                  {item.id === value && <Text style={{ color: c.tealLight }}>✓</Text>}
                 </TouchableOpacity>
               )}
             />
@@ -167,6 +178,9 @@ export default function DogDetailScreen() {
 
   // Edit form
   const [editForm, setEditForm] = useState<any>({});
+
+  const c = useColors();
+  const S = useMemo(() => createStyles(c), [c]);
 
   // 권한 계산
   const perms = (permissions || {}) as Record<string, boolean>;
@@ -399,7 +413,7 @@ export default function DogDetailScreen() {
   };
 
   // ─── 렌더 ──────────────────────────────────────────────────────────────────
-  if (loading) return <View style={S.center}><ActivityIndicator color={colors.tealLight} size="large" /></View>;
+  if (loading) return <View style={S.center}><ActivityIndicator color={c.tealLight} size="large" /></View>;
   if (!dog) return null;
 
   const isHospital = dog.status === 'HOSPITAL' || dog.status === 'TREATMENT';
@@ -439,10 +453,10 @@ export default function DogDetailScreen() {
           disabled={!perms.dog_edit}
         >
           {photoLoading
-            ? <ActivityIndicator color={colors.tealLight} />
-            : dog.photoUrl
-              ? <Image source={{ uri: dog.photoUrl }} style={S.dogPhoto} />
-              : <Text style={{ fontSize: 40 }}>🐶</Text>
+            ? <ActivityIndicator color={c.tealLight} />
+            : (() => { const photoUri = getDogPhotoUrl(dog); return photoUri
+              ? <Image source={{ uri: photoUri }} style={S.dogPhoto} />
+              : <Text style={{ fontSize: 40 }}>🐶</Text>; })()
           }
           {perms.dog_edit && !photoLoading && (
             <View style={S.cameraTag}><Text style={S.cameraTagText}>📷</Text></View>
@@ -553,7 +567,7 @@ export default function DogDetailScreen() {
             {perms.hospital_admit && !isHospital && !isAdopted && (
               <ActionBtn
                 emoji="🏥" label="병원으로 이동"
-                color={colors.amber}
+                color={c.amber}
                 onPress={() => setHospitalModal(true)}
               />
             )}
@@ -562,7 +576,7 @@ export default function DogDetailScreen() {
             {perms.hospital_discharge && isHospital && (
               <ActionBtn
                 emoji="🏠" label="보호소로 복귀"
-                color={colors.green}
+                color={c.green}
                 onPress={handleReturn}
               />
             )}
@@ -571,7 +585,7 @@ export default function DogDetailScreen() {
             {perms.adoption_start && !isAdopted && (
               <ActionBtn
                 emoji="❤️" label="입양 처리"
-                color={colors.purple}
+                color={c.purple}
                 onPress={() => setAdoptionModal(true)}
               />
             )}
@@ -581,7 +595,7 @@ export default function DogDetailScreen() {
               <ActionBtn
                 emoji={dog.fosterEligible ? '🔴' : '💚'}
                 label={dog.fosterEligible ? '임시보호 가능 해제' : '임시보호 가능 설정'}
-                color={dog.fosterEligible ? colors.red : colors.green}
+                color={dog.fosterEligible ? c.red : c.green}
                 onPress={handleToggleFoster}
               />
             )}
@@ -590,7 +604,7 @@ export default function DogDetailScreen() {
             {perms.cage_status_change && !isAdopted && (
               <ActionBtn
                 emoji="🔀" label="케이지 변경"
-                color={colors.blue}
+                color={c.blue}
                 onPress={() => setCageModal(true)}
               />
             )}
@@ -599,7 +613,7 @@ export default function DogDetailScreen() {
             {perms.cage_transfer && (
               <ActionBtn
                 emoji="🚚" label="보호소 이동"
-                color={colors.teal}
+                color={c.teal}
                 onPress={() => { setTransferShelterId(''); setTransferModal(true); }}
               />
             )}
@@ -608,7 +622,7 @@ export default function DogDetailScreen() {
             {canDeceased && !isDeceased && (
               <ActionBtn
                 emoji="💔" label="사망 처리"
-                color={colors.textMuted}
+                color={c.textMuted}
                 onPress={() => setDeceasedModal(true)}
               />
             )}
@@ -617,7 +631,7 @@ export default function DogDetailScreen() {
             {perms.dog_delete && (
               <ActionBtn
                 emoji="🗑️" label="강아지 삭제"
-                color={colors.red}
+                color={c.red}
                 onPress={handleDelete}
               />
             )}
@@ -712,7 +726,7 @@ export default function DogDetailScreen() {
         <FieldInput label="사망일 *" value={deceasedDate} onChangeText={setDeceasedDate} placeholder="YYYY-MM-DD" />
         <FieldInput label="사망 원인" value={deceasedReason} onChangeText={setDeceasedReason} placeholder="예: 노환, 질병" />
         <FieldInput label="메모" value={deceasedNotes} onChangeText={setDeceasedNotes} placeholder="추가 내용" multiline />
-        <TouchableOpacity style={[S.submitBtn, { backgroundColor: colors.red }]} onPress={handleDeceasedSubmit}>
+        <TouchableOpacity style={[S.submitBtn, { backgroundColor: c.red }]} onPress={handleDeceasedSubmit}>
           <Text style={S.submitBtnText}>사망 처리</Text>
         </TouchableOpacity>
       </BottomModal>
@@ -794,172 +808,174 @@ function ActionBtn({ emoji, label, color, onPress }: { emoji: string; label: str
   );
 }
 
-const S = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  center: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
-  // Header
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backBtn: { padding: 4 },
-  backText: { fontSize: 16, color: colors.tealLight, fontWeight: '700' },
-  qrBtn: { backgroundColor: colors.purple + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
-  qrBtnText: { color: colors.purple, fontWeight: '700', fontSize: 14 },
-  editBtn: { backgroundColor: colors.teal + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
-  editBtnText: { color: colors.tealLight, fontWeight: '700', fontSize: 14 },
-  // Profile
-  profileCard: {
-    backgroundColor: colors.tealDark,
-    padding: 18,
-    flexDirection: 'row',
-    gap: 16,
-    alignItems: 'center',
-  },
-  photoBox: {
-    width: 80, height: 80,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: 'rgba(255,255,255,0.15)',
-    overflow: 'hidden',
-  },
-  dogPhoto: { width: 80, height: 80 },
-  cameraTag: {
-    position: 'absolute', bottom: 4, right: 4,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: 8, padding: 3,
-  },
-  cameraTagText: { fontSize: 12 },
-  profileInfo: { flex: 1, gap: 4 },
-  dogName: { fontSize: 22, fontWeight: '900', color: 'white' },
-  dogMeta: { fontSize: 13, color: 'rgba(255,255,255,0.65)' },
-  badgeRow: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
-  fosterBadge: { backgroundColor: 'rgba(168,85,247,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
-  fosterBadgeText: { fontSize: 11, color: '#a855f7', fontWeight: '700' },
-  specialBadge: { backgroundColor: 'rgba(245,158,11,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
-  specialBadgeText: { fontSize: 11, color: colors.amber, fontWeight: '700' },
-  // Tabs
-  tabs: { flexDirection: 'row', backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
-  tab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
-  tabActive: { borderBottomWidth: 2, borderBottomColor: colors.tealLight },
-  tabText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
-  tabTextActive: { color: colors.tealLight, fontWeight: '700' },
-  scroll: { flex: 1 },
-  // Tab content
-  tabContent: { padding: 14, gap: 0 },
-  infoRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  infoKey: { fontSize: 14, color: colors.textMuted, fontWeight: '500' },
-  infoVal: { fontSize: 14, color: colors.text, fontWeight: '700', maxWidth: '60%', textAlign: 'right' },
-  sectionHeader: {
-    fontSize: 11, fontWeight: '700', color: colors.tealLight,
-    letterSpacing: 1.5, textTransform: 'uppercase',
-    marginTop: 16, marginBottom: 8,
-  },
-  recordCard: {
-    backgroundColor: colors.surface2, borderRadius: 12,
-    padding: 12, marginBottom: 8, gap: 4,
-  },
-  recordTitle: { fontSize: 14, fontWeight: '700', color: colors.text },
-  recordMeta: { fontSize: 12, color: colors.textMuted },
-  recordNotes: { fontSize: 12, color: colors.textMuted, fontStyle: 'italic' },
-  logRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
-  logDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.tealLight, marginTop: 4 },
-  logInfo: { flex: 1, gap: 3 },
-  logStatus: { fontSize: 14, fontWeight: '700', color: colors.text },
-  logReason: { fontSize: 13, color: colors.textMuted },
-  logDate: { fontSize: 12, color: colors.textMuted },
-  emptyText: { color: colors.textMuted, textAlign: 'center', marginTop: 30, fontSize: 14 },
-  // Actions
-  actionsSection: { margin: 14, gap: 8 },
-  actionsTitle: {
-    fontSize: 11, fontWeight: '700', color: colors.textMuted,
-    letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 4,
-  },
-  actionBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    padding: 16, borderRadius: 14, borderWidth: 1,
-  },
-  actionEmoji: { fontSize: 20 },
-  actionLabel: { flex: 1, fontSize: 15, fontWeight: '700' },
-  // Modal
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 20, paddingBottom: 36, gap: 10,
-  },
-  sheetHandle: {
-    width: 36, height: 4, backgroundColor: colors.surface2,
-    borderRadius: 2, alignSelf: 'center', marginBottom: 8,
-  },
-  sheetTitle: { fontSize: 18, fontWeight: '900', color: colors.text, marginBottom: 6 },
-  sheetOption: {
-    backgroundColor: colors.surface2, borderRadius: 12,
-    padding: 16, marginBottom: 6,
-  },
-  sheetOptionText: { fontSize: 15, fontWeight: '700', color: colors.text },
-  // Fields
-  fieldBox: { marginBottom: 10 },
-  fieldLabel: { fontSize: 12, color: colors.textMuted, fontWeight: '700', marginBottom: 6 },
-  fieldInput: {
-    backgroundColor: colors.surface2, borderRadius: 11,
-    padding: 13, fontSize: 14, color: colors.text,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  selectBtn: {
-    backgroundColor: colors.surface2, borderRadius: 11,
-    padding: 13, borderWidth: 1, borderColor: colors.border,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-  },
-  selectText: { fontSize: 14, color: colors.text, fontWeight: '600' },
-  optionRow: {
-    padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border,
-    flexDirection: 'row', justifyContent: 'space-between',
-  },
-  optionRowActive: { backgroundColor: colors.teal + '15' },
-  optionText: { fontSize: 14, color: colors.text },
-  optionTextActive: { color: colors.tealLight, fontWeight: '700' },
-  warnText: { fontSize: 13, color: colors.amber, marginVertical: 4 },
-  submitBtn: {
-    backgroundColor: colors.tealDark, borderRadius: 13,
-    padding: 16, alignItems: 'center', marginTop: 6,
-  },
-  submitBtnDisabled: { opacity: 0.6 },
-  submitBtnText: { color: 'white', fontWeight: '900', fontSize: 15 },
-  // Edit modal
-  editHeader: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: 16, backgroundColor: colors.surface,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  cancelText: { fontSize: 15, color: colors.textMuted, fontWeight: '600' },
-  editTitle: { fontSize: 17, fontWeight: '900', color: colors.text },
-  saveText: { fontSize: 15, color: colors.tealLight, fontWeight: '900' },
-  editSectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.tealLight,
-    letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10,
-  },
-  genderRow: { flexDirection: 'row', gap: 8 },
-  genderBtn: {
-    flex: 1, padding: 12, backgroundColor: colors.surface2,
-    borderRadius: 11, alignItems: 'center',
-    borderWidth: 1, borderColor: colors.border,
-  },
-  genderActive: { backgroundColor: colors.teal + '25', borderColor: colors.teal },
-  genderText: { color: colors.textMuted, fontWeight: '700', fontSize: 14 },
-  genderActiveText: { color: colors.tealLight },
-  checkRow: { flexDirection: 'row', gap: 12, marginBottom: 10 },
-  checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: colors.surface2, borderRadius: 11 },
-  checkMark: { fontSize: 20, color: colors.tealLight },
-  checkLabel: { fontSize: 14, color: colors.text, fontWeight: '600' },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
+    // Header
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      backgroundColor: c.surface,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+    },
+    backBtn: { padding: 4 },
+    backText: { fontSize: 16, color: c.tealLight, fontWeight: '700' },
+    qrBtn: { backgroundColor: c.purple + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
+    qrBtnText: { color: c.purple, fontWeight: '700', fontSize: 14 },
+    editBtn: { backgroundColor: c.teal + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
+    editBtnText: { color: c.tealLight, fontWeight: '700', fontSize: 14 },
+    // Profile
+    profileCard: {
+      backgroundColor: c.tealDark,
+      padding: 18,
+      flexDirection: 'row',
+      gap: 16,
+      alignItems: 'center',
+    },
+    photoBox: {
+      width: 80, height: 80,
+      borderRadius: 20,
+      backgroundColor: 'rgba(0,0,0,0.25)',
+      alignItems: 'center', justifyContent: 'center',
+      borderWidth: 2, borderColor: 'rgba(255,255,255,0.15)',
+      overflow: 'hidden',
+    },
+    dogPhoto: { width: 80, height: 80 },
+    cameraTag: {
+      position: 'absolute', bottom: 4, right: 4,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      borderRadius: 8, padding: 3,
+    },
+    cameraTagText: { fontSize: 12 },
+    profileInfo: { flex: 1, gap: 4 },
+    dogName: { fontSize: 22, fontWeight: '900', color: 'white' },
+    dogMeta: { fontSize: 13, color: 'rgba(255,255,255,0.65)' },
+    badgeRow: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
+    fosterBadge: { backgroundColor: 'rgba(168,85,247,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
+    fosterBadgeText: { fontSize: 11, color: '#a855f7', fontWeight: '700' },
+    specialBadge: { backgroundColor: 'rgba(245,158,11,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
+    specialBadgeText: { fontSize: 11, color: c.amber, fontWeight: '700' },
+    // Tabs
+    tabs: { flexDirection: 'row', backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.border },
+    tab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+    tabActive: { borderBottomWidth: 2, borderBottomColor: c.tealLight },
+    tabText: { fontSize: 13, fontWeight: '600', color: c.textMuted },
+    tabTextActive: { color: c.tealLight, fontWeight: '700' },
+    scroll: { flex: 1 },
+    // Tab content
+    tabContent: { padding: 14, gap: 0 },
+    infoRow: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    infoKey: { fontSize: 14, color: c.textMuted, fontWeight: '500' },
+    infoVal: { fontSize: 14, color: c.text, fontWeight: '700', maxWidth: '60%', textAlign: 'right' },
+    sectionHeader: {
+      fontSize: 11, fontWeight: '700', color: c.tealLight,
+      letterSpacing: 1.5, textTransform: 'uppercase',
+      marginTop: 16, marginBottom: 8,
+    },
+    recordCard: {
+      backgroundColor: c.surface2, borderRadius: 12,
+      padding: 12, marginBottom: 8, gap: 4,
+    },
+    recordTitle: { fontSize: 14, fontWeight: '700', color: c.text },
+    recordMeta: { fontSize: 12, color: c.textMuted },
+    recordNotes: { fontSize: 12, color: c.textMuted, fontStyle: 'italic' },
+    logRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border },
+    logDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.tealLight, marginTop: 4 },
+    logInfo: { flex: 1, gap: 3 },
+    logStatus: { fontSize: 14, fontWeight: '700', color: c.text },
+    logReason: { fontSize: 13, color: c.textMuted },
+    logDate: { fontSize: 12, color: c.textMuted },
+    emptyText: { color: c.textMuted, textAlign: 'center', marginTop: 30, fontSize: 14 },
+    // Actions
+    actionsSection: { margin: 14, gap: 8 },
+    actionsTitle: {
+      fontSize: 11, fontWeight: '700', color: c.textMuted,
+      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 4,
+    },
+    actionBtn: {
+      flexDirection: 'row', alignItems: 'center', gap: 12,
+      padding: 16, borderRadius: 14, borderWidth: 1,
+    },
+    actionEmoji: { fontSize: 20 },
+    actionLabel: { flex: 1, fontSize: 15, fontWeight: '700' },
+    // Modal
+    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+    sheet: {
+      backgroundColor: c.surface,
+      borderTopLeftRadius: 24, borderTopRightRadius: 24,
+      padding: 20, paddingBottom: 36, gap: 10,
+    },
+    sheetHandle: {
+      width: 36, height: 4, backgroundColor: c.surface2,
+      borderRadius: 2, alignSelf: 'center', marginBottom: 8,
+    },
+    sheetTitle: { fontSize: 18, fontWeight: '900', color: c.text, marginBottom: 6 },
+    sheetOption: {
+      backgroundColor: c.surface2, borderRadius: 12,
+      padding: 16, marginBottom: 6,
+    },
+    sheetOptionText: { fontSize: 15, fontWeight: '700', color: c.text },
+    // Fields
+    fieldBox: { marginBottom: 10 },
+    fieldLabel: { fontSize: 12, color: c.textMuted, fontWeight: '700', marginBottom: 6 },
+    fieldInput: {
+      backgroundColor: c.surface2, borderRadius: 11,
+      padding: 13, fontSize: 14, color: c.text,
+      borderWidth: 1, borderColor: c.border,
+    },
+    selectBtn: {
+      backgroundColor: c.surface2, borderRadius: 11,
+      padding: 13, borderWidth: 1, borderColor: c.border,
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    },
+    selectText: { fontSize: 14, color: c.text, fontWeight: '600' },
+    optionRow: {
+      padding: 14, borderBottomWidth: 1, borderBottomColor: c.border,
+      flexDirection: 'row', justifyContent: 'space-between',
+    },
+    optionRowActive: { backgroundColor: c.teal + '15' },
+    optionText: { fontSize: 14, color: c.text },
+    optionTextActive: { color: c.tealLight, fontWeight: '700' },
+    warnText: { fontSize: 13, color: c.amber, marginVertical: 4 },
+    submitBtn: {
+      backgroundColor: c.tealDark, borderRadius: 13,
+      padding: 16, alignItems: 'center', marginTop: 6,
+    },
+    submitBtnDisabled: { opacity: 0.6 },
+    submitBtnText: { color: 'white', fontWeight: '900', fontSize: 15 },
+    // Edit modal
+    editHeader: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      padding: 16, backgroundColor: c.surface,
+      borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    cancelText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
+    editTitle: { fontSize: 17, fontWeight: '900', color: c.text },
+    saveText: { fontSize: 15, color: c.tealLight, fontWeight: '900' },
+    editSectionTitle: {
+      fontSize: 12, fontWeight: '700', color: c.tealLight,
+      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10,
+    },
+    genderRow: { flexDirection: 'row', gap: 8 },
+    genderBtn: {
+      flex: 1, padding: 12, backgroundColor: c.surface2,
+      borderRadius: 11, alignItems: 'center',
+      borderWidth: 1, borderColor: c.border,
+    },
+    genderActive: { backgroundColor: c.teal + '25', borderColor: c.teal },
+    genderText: { color: c.textMuted, fontWeight: '700', fontSize: 14 },
+    genderActiveText: { color: c.tealLight },
+    checkRow: { flexDirection: 'row', gap: 12, marginBottom: 10 },
+    checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: c.surface2, borderRadius: 11 },
+    checkMark: { fontSize: 20, color: c.tealLight },
+    checkLabel: { fontSize: 14, color: c.text, fontWeight: '600' },
+  });
+}

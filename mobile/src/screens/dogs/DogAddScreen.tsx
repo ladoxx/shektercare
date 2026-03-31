@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, Alert, ActivityIndicator, Image, FlatList,
@@ -10,9 +10,78 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { dogsApi } from '../../api/dogs';
 import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
-import { colors } from '../../constants/colors';
+import { useColors } from '../../contexts/ThemeContext';
+
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    header: {
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      padding: 16, backgroundColor: c.surface,
+      borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    cancelText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
+    title: { fontSize: 17, fontWeight: '900', color: c.text },
+    saveText: { fontSize: 15, color: c.tealLight, fontWeight: '900' },
+    scroll: { flex: 1, paddingHorizontal: 16 },
+    sectionTitle: {
+      fontSize: 12, fontWeight: '700', color: c.tealLight,
+      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10, marginTop: 8,
+    },
+    photoSection: { alignItems: 'center', paddingVertical: 20 },
+    photoBox: {
+      width: 110, height: 110, borderRadius: 20,
+      backgroundColor: c.surface, borderWidth: 2, borderColor: c.surface2,
+      borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+    },
+    photoPreview: { width: 110, height: 110 },
+    photoHint: { fontSize: 11, color: c.textMuted, marginTop: 6 },
+    fieldBox: { marginBottom: 12 },
+    fieldLabel: { fontSize: 13, color: c.textMuted, fontWeight: '700', marginBottom: 6 },
+    fieldInput: {
+      backgroundColor: c.surface, borderRadius: 12,
+      padding: 14, fontSize: 15, color: c.text,
+      borderWidth: 1, borderColor: c.surface2,
+    },
+    selectBtn: {
+      backgroundColor: c.surface, borderRadius: 12,
+      padding: 14, borderWidth: 1, borderColor: c.surface2,
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    },
+    selectBtnDisabled: { opacity: 0.4 },
+    selectText: { fontSize: 15, color: c.text, fontWeight: '600' },
+    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+    sheet: {
+      backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+      padding: 20, paddingBottom: 36, gap: 10,
+    },
+    sheetHandle: { width: 36, height: 4, backgroundColor: c.surface2, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
+    sheetTitle: { fontSize: 18, fontWeight: '900', color: c.text, marginBottom: 6 },
+    sheetOption: { backgroundColor: c.surface2, borderRadius: 12, padding: 16, marginBottom: 6 },
+    sheetOptionText: { fontSize: 15, fontWeight: '700', color: c.text },
+    optionRow: { padding: 14, borderBottomWidth: 1, borderBottomColor: c.border, flexDirection: 'row', justifyContent: 'space-between' },
+    optionActive: { backgroundColor: c.teal + '15' },
+    optionText: { fontSize: 15, color: c.text },
+    optionTextActive: { color: c.tealLight, fontWeight: '700' },
+    genderRow: { flexDirection: 'row', gap: 10 },
+    genderBtn: {
+      flex: 1, padding: 14, backgroundColor: c.surface, borderRadius: 12,
+      alignItems: 'center', borderWidth: 1, borderColor: c.surface2,
+    },
+    genderActive: { backgroundColor: c.teal + '25', borderColor: c.teal },
+    genderText: { color: c.textMuted, fontWeight: '700', fontSize: 15 },
+    genderActiveText: { color: c.tealLight },
+    checkRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+    checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: c.surface, borderRadius: 12, borderWidth: 1, borderColor: c.surface2 },
+    checkMark: { fontSize: 22, color: c.tealLight },
+    checkLabel: { fontSize: 14, color: c.text, fontWeight: '600' },
+    warnText: { fontSize: 13, color: c.amber, marginBottom: 12 },
+  });
+}
 
 function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboardType, required }: any) {
+  const c = useColors();
+  const S = createStyles(c);
   return (
     <View style={S.fieldBox}>
       <Text style={S.fieldLabel}>{label}{required ? ' *' : ''}</Text>
@@ -21,7 +90,7 @@ function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboa
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={c.textMuted}
         multiline={multiline}
         keyboardType={keyboardType}
       />
@@ -30,6 +99,8 @@ function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboa
 }
 
 function SelectPicker({ label, value, options, onSelect, disabled, required }: any) {
+  const c = useColors();
+  const S = createStyles(c);
   const [open, setOpen] = useState(false);
   const selected = options.find((o: any) => o.id === value);
   return (
@@ -39,10 +110,10 @@ function SelectPicker({ label, value, options, onSelect, disabled, required }: a
         style={[S.selectBtn, disabled && S.selectBtnDisabled]}
         onPress={() => !disabled && setOpen(true)}
       >
-        <Text style={[S.selectText, !selected && { color: colors.textMuted }]}>
+        <Text style={[S.selectText, !selected && { color: c.textMuted }]}>
           {selected ? selected.label : '선택하세요'}
         </Text>
-        <Text style={{ color: colors.textMuted }}>›</Text>
+        <Text style={{ color: c.textMuted }}>›</Text>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <Pressable style={S.overlay} onPress={() => setOpen(false)}>
@@ -58,7 +129,7 @@ function SelectPicker({ label, value, options, onSelect, disabled, required }: a
                   onPress={() => { onSelect(item.id); setOpen(false); }}
                 >
                   <Text style={[S.optionText, item.id === value && S.optionTextActive]}>{item.label}</Text>
-                  {item.id === value && <Text style={{ color: colors.tealLight }}>✓</Text>}
+                  {item.id === value && <Text style={{ color: c.tealLight }}>✓</Text>}
                 </TouchableOpacity>
               )}
             />
@@ -71,6 +142,8 @@ function SelectPicker({ label, value, options, onSelect, disabled, required }: a
 
 export default function DogAddScreen() {
   const navigation = useNavigation<any>();
+  const c = useColors();
+  const S = useMemo(() => createStyles(c), [c]);
   const [loading, setLoading] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoModal, setPhotoModal] = useState(false);
@@ -193,7 +266,7 @@ export default function DogAddScreen() {
         <Text style={S.title}>강아지 등록</Text>
         <TouchableOpacity onPress={handleSubmit} disabled={loading}>
           {loading
-            ? <ActivityIndicator color={colors.tealLight} size="small" />
+            ? <ActivityIndicator color={c.tealLight} size="small" />
             : <Text style={S.saveText}>저장</Text>
           }
         </TouchableOpacity>
@@ -282,68 +355,3 @@ export default function DogAddScreen() {
     </SafeAreaView>
   );
 }
-
-const S = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: 16, backgroundColor: colors.surface,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  cancelText: { fontSize: 15, color: colors.textMuted, fontWeight: '600' },
-  title: { fontSize: 17, fontWeight: '900', color: colors.text },
-  saveText: { fontSize: 15, color: colors.tealLight, fontWeight: '900' },
-  scroll: { flex: 1, paddingHorizontal: 16 },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.tealLight,
-    letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10, marginTop: 8,
-  },
-  photoSection: { alignItems: 'center', paddingVertical: 20 },
-  photoBox: {
-    width: 110, height: 110, borderRadius: 20,
-    backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.surface2,
-    borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-  },
-  photoPreview: { width: 110, height: 110 },
-  photoHint: { fontSize: 11, color: colors.textMuted, marginTop: 6 },
-  fieldBox: { marginBottom: 12 },
-  fieldLabel: { fontSize: 13, color: colors.textMuted, fontWeight: '700', marginBottom: 6 },
-  fieldInput: {
-    backgroundColor: colors.surface, borderRadius: 12,
-    padding: 14, fontSize: 15, color: colors.text,
-    borderWidth: 1, borderColor: colors.surface2,
-  },
-  selectBtn: {
-    backgroundColor: colors.surface, borderRadius: 12,
-    padding: 14, borderWidth: 1, borderColor: colors.surface2,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-  },
-  selectBtnDisabled: { opacity: 0.4 },
-  selectText: { fontSize: 15, color: colors.text, fontWeight: '600' },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 20, paddingBottom: 36, gap: 10,
-  },
-  sheetHandle: { width: 36, height: 4, backgroundColor: colors.surface2, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
-  sheetTitle: { fontSize: 18, fontWeight: '900', color: colors.text, marginBottom: 6 },
-  sheetOption: { backgroundColor: colors.surface2, borderRadius: 12, padding: 16, marginBottom: 6 },
-  sheetOptionText: { fontSize: 15, fontWeight: '700', color: colors.text },
-  optionRow: { padding: 14, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', justifyContent: 'space-between' },
-  optionActive: { backgroundColor: colors.teal + '15' },
-  optionText: { fontSize: 15, color: colors.text },
-  optionTextActive: { color: colors.tealLight, fontWeight: '700' },
-  genderRow: { flexDirection: 'row', gap: 10 },
-  genderBtn: {
-    flex: 1, padding: 14, backgroundColor: colors.surface, borderRadius: 12,
-    alignItems: 'center', borderWidth: 1, borderColor: colors.surface2,
-  },
-  genderActive: { backgroundColor: colors.teal + '25', borderColor: colors.teal },
-  genderText: { color: colors.textMuted, fontWeight: '700', fontSize: 15 },
-  genderActiveText: { color: colors.tealLight },
-  checkRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.surface2 },
-  checkMark: { fontSize: 22, color: colors.tealLight },
-  checkLabel: { fontSize: 14, color: colors.text, fontWeight: '600' },
-  warnText: { fontSize: 13, color: colors.amber, marginBottom: 12 },
-});

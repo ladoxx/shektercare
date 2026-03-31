@@ -28,14 +28,14 @@ export default function DogCard({ dog, onClick, compact = false }: DogCardProps)
       <div className="flex flex-col items-center gap-1 text-center">
         <div className="w-9 h-9 rounded-full bg-gray-200 overflow-hidden flex-shrink-0">
           {photoUrl ? (
-            <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
+            <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-green-100">
               <PawPrint className="w-4 h-4 text-green-600" />
             </div>
           )}
         </div>
-        <p className="text-xs font-semibold text-gray-900 w-full break-words line-clamp-2 leading-tight">
+        <p className="text-xs font-semibold text-gray-900 w-full break-words line-clamp-2 leading-tight text-center">
           {dog.name}
         </p>
       </div>
@@ -50,7 +50,7 @@ export default function DogCard({ dog, onClick, compact = false }: DogCardProps)
       <div className="flex items-center gap-2">
         <div className="w-10 h-10 rounded-full bg-gray-200 overflow-hidden flex-shrink-0">
           {photoUrl ? (
-            <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
+            <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-green-100">
               <PawPrint className="w-5 h-5 text-green-600" />

@@ -128,19 +128,17 @@ function CageTile({ cage, onClick }: { cage: Cage; onClick: () => void }) {
     <button
       onClick={onClick}
       className={cn(
-        'border-2 rounded-xl p-2 transition-all duration-150 text-left',
-        'hover:shadow-md hover:-translate-y-0.5 cursor-pointer',
+        'border-2 rounded-xl p-2 transition-all duration-150 flex flex-col items-center',
+        'hover:shadow-md hover:-translate-y-0.5 cursor-pointer min-h-[72px]',
         borderColors[cage.status] || 'border-gray-200',
         bgColors[cage.status] || 'bg-white',
       )}
     >
-      <div className="text-xs font-bold text-gray-500 mb-1 text-center">#{cage.number}</div>
+      <div className="text-xs font-bold text-gray-500 mb-1">#{cage.number}</div>
       {isOccupied && dog ? (
-        <div className="flex justify-center">
-          <DogCard dog={dog as any} compact />
-        </div>
+        <DogCard dog={dog as any} compact />
       ) : (
-        <div className="flex items-center justify-center h-10">
+        <div className="flex items-center justify-center flex-1">
           {cage.status === 'EMPTY' && (
             <span className="text-xs text-gray-300">빈 케이지</span>
           )}

@@ -16,7 +16,12 @@ import { cn, getDogStatusText, getDogStatusColor, getGenderText, formatDate } fr
 import { exportShelterRoster } from '@/lib/excel';
 import { useSearchParams } from 'next/navigation';
 
-const UPLOADS_URL = process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads';
+function getUploadsBase(): string {
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  }
+  return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
+}
 const STATUS_OPTIONS = [
   { value: '', label: '전체 상태' },
   { value: 'IN_SHELTER', label: '보호 중' },
@@ -214,7 +219,7 @@ export default function DogsPage() {
                 <tbody className="divide-y divide-gray-50">
                   {dogs.map(dog => {
                     const photoUrl = dog.photo
-                      ? (dog.photo.startsWith('http') ? dog.photo : `${UPLOADS_URL.replace('/uploads', '')}${dog.photo}`)
+                      ? (dog.photo.startsWith('http') ? dog.photo : `${getUploadsBase()}${dog.photo}`)
                       : null;
                     return (
                       <tr
@@ -222,31 +227,31 @@ export default function DogsPage() {
                         className="hover:bg-gray-50 cursor-pointer transition-colors"
                         onClick={() => handleDogClick(dog.id)}
                       >
-                        <td className="px-5 py-3">
-                          <div className="w-9 h-9 rounded-full overflow-hidden bg-gray-100 flex items-center justify-center">
+                        <td className="px-5 py-3 align-middle">
+                          <div className="w-9 h-9 rounded-full overflow-hidden bg-gray-100 flex items-center justify-center mx-auto">
                             {photoUrl ? (
-                              <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
+                              <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
                             ) : (
                               <PawPrint className="w-4 h-4 text-gray-300" />
                             )}
                           </div>
                         </td>
-                        <td className="px-5 py-3 text-sm font-semibold text-gray-900">{dog.name}</td>
-                        <td className="px-5 py-3 text-sm text-gray-500">{dog.breed || '-'}</td>
-                        <td className="px-5 py-3 text-sm text-gray-500">
+                        <td className="px-5 py-3 align-middle text-sm font-semibold text-gray-900">{dog.name}</td>
+                        <td className="px-5 py-3 align-middle text-sm text-gray-500">{dog.breed || '-'}</td>
+                        <td className="px-5 py-3 align-middle text-sm text-gray-500">
                           {getGenderText(dog.gender)} · {dog.age ? `${dog.age}살` : '-'}
                         </td>
-                        <td className="px-5 py-3 text-sm text-gray-500">{dog.shelter?.name || '-'}</td>
-                        <td className="px-5 py-3 text-sm text-gray-500">
+                        <td className="px-5 py-3 align-middle text-sm text-gray-500">{dog.shelter?.name || '-'}</td>
+                        <td className="px-5 py-3 align-middle text-sm text-gray-500">
                           {dog.section?.name || '-'}
                           {dog.cage ? ` · ${dog.cage.number}번` : ''}
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-3 align-middle">
                           <Badge color={statusBadgeColor[dog.status] || 'gray'} dot>
                             {getDogStatusText(dog.status)}
                           </Badge>
                         </td>
-                        <td className="px-5 py-3 text-xs text-gray-400">{formatDate(dog.arrivalDate)}</td>
+                        <td className="px-5 py-3 align-middle text-xs text-gray-400">{formatDate(dog.arrivalDate)}</td>
                       </tr>
                     );
                   })}

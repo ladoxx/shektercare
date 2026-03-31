@@ -8,15 +8,14 @@ import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../contexts/AuthContext';
 import { useFontSize } from '../../contexts/FontSizeContext';
 import { dashboardApi } from '../../api/dashboard';
+import { API_BASE_URL } from '../../api/client';
 import { colors } from '../../constants/colors';
-import { UserRole, getRoleText, getRoleColor } from '../../constants/roles';
+import { getRoleText, getRoleColor } from '../../constants/roles';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { DashboardStats } from '../../types';
 
-function getUploadsBase() {
-  const { API_BASE_URL } = require('../../api/client');
-  return API_BASE_URL.replace('/api', '');
-}
+const SERVER_BASE = API_BASE_URL.replace('/api', '');
+function getUploadsBase() { return SERVER_BASE; }
 
 export default function DashboardScreen() {
   const { user } = useAuth();

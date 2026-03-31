@@ -6,17 +6,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { dogsApi } from '../../api/dogs';
+import { API_BASE_URL } from '../../api/client';
 import { colors } from '../../constants/colors';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { useFontSize } from '../../contexts/FontSizeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { Dog } from '../../types';
 
+const SERVER_BASE = API_BASE_URL.replace('/api', '');
+
 function getPhotoUri(url?: string | null) {
   if (!url) return null;
   if (url.startsWith('http')) return url;
-  const { API_BASE_URL } = require('../../api/client');
-  return `${API_BASE_URL.replace('/api', '')}${url}`;
+  return `${SERVER_BASE}${url}`;
 }
 
 export default function DogListScreen() {
@@ -81,6 +83,7 @@ export default function DogListScreen() {
         </View>
       ) : (
         <FlatList
+          style={styles.flex}
           data={dogs}
           keyExtractor={d => d.id}
           contentContainerStyle={styles.list}
@@ -162,6 +165,7 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, color: colors.text },
   list: { padding: 12, gap: 10, paddingBottom: 30 },
+  flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 12 },
   row: {
     backgroundColor: colors.surface,

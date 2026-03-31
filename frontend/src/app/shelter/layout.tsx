@@ -9,7 +9,7 @@ import { UserRole } from '@/types';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Building2, PawPrint, Users, BarChart3,
-  Globe, LogOut, Menu, X, ChevronRight, PawPrintIcon, Heart, Stethoscope, HandHeart, ShieldCheck,
+  LogOut, Menu, X, ChevronRight, PawPrintIcon, Stethoscope, HandHeart, ShieldCheck, Settings,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
@@ -30,10 +30,10 @@ const navItems: NavItem[] = [
   { href: '/shelter/dogs', label: '강아지 관리', icon: PawPrint, permission: 'dog_view' },
   { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope, permission: 'hospital_view' },
   { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart, permission: 'adoption_view' },
-  { href: '/shelter/volunteers', label: '자원봉사 신청', icon: Heart },
   { href: '/shelter/users', label: '사용자 관리', icon: Users, roles: ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'] },
   { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3, permission: 'report_excel' },
+  { href: '/shelter/system', label: '시스템 관리', icon: Settings, roles: ['SUPER_ADMIN', 'SHELTER_ADMIN'] },
 ];
 
 export default function ShelterLayout({ children }: { children: React.ReactNode }) {
@@ -167,16 +167,6 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
             );
           })}
 
-          {isAdmin && (
-            <Link
-              href="/admin"
-              onClick={() => setSidebarOpen(false)}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-800"
-            >
-              <Globe className="w-4.5 h-4.5 flex-shrink-0" />
-              사이트 관리
-            </Link>
-          )}
         </nav>
 
         {/* User */}

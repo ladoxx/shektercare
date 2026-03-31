@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View, Text, FlatList, TextInput, TouchableOpacity,
   StyleSheet, ActivityIndicator, RefreshControl, Image,
@@ -6,22 +6,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { dogsApi } from '../../api/dogs';
-import { API_BASE_URL } from '../../api/client';
-import { colors } from '../../constants/colors';
+import { useColors } from '../../contexts/ThemeContext';
+import { getDogPhotoUrl } from '../../utils/photo';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { useFontSize } from '../../contexts/FontSizeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { Dog } from '../../types';
 
-const SERVER_BASE = API_BASE_URL.replace('/api', '');
-
-function getPhotoUri(url?: string | null) {
-  if (!url) return null;
-  if (url.startsWith('http')) return url;
-  return `${SERVER_BASE}${url}`;
-}
-
 export default function DogListScreen() {
+  const c = useColors();
   const navigation = useNavigation<any>();
   const { permissions } = useAuth();
   const { fs } = useFontSize();
@@ -29,6 +22,8 @@ export default function DogListScreen() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const styles = useMemo(() => createStyles(c), [c]);
 
   const load = async () => {
     try {
@@ -65,21 +60,21 @@ export default function DogListScreen() {
         <TextInput
           style={[styles.searchInput, { fontSize: fs(15) }]}
           placeholder="이름, 품종, 등록번호 검색..."
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={c.textMuted}
           value={search}
           onChangeText={setSearch}
           returnKeyType="search"
         />
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch('')}>
-            <Text style={{ fontSize: fs(16), color: colors.textMuted }}>✕</Text>
+            <Text style={{ fontSize: fs(16), color: c.textMuted }}>✕</Text>
           </TouchableOpacity>
         )}
       </View>
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={colors.tealLight} size="large" />
+          <ActivityIndicator color={c.tealLight} size="large" />
         </View>
       ) : (
         <FlatList
@@ -91,11 +86,11 @@ export default function DogListScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => { setRefreshing(true); load(); }}
-              tintColor={colors.tealLight}
+              tintColor={c.tealLight}
             />
           }
           renderItem={({ item: dog }) => {
-            const photoUri = getPhotoUri(dog.photoUrl);
+            const photoUri = getDogPhotoUrl(dog);
             return (
               <TouchableOpacity
                 style={styles.row}
@@ -118,7 +113,7 @@ export default function DogListScreen() {
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
                   <DogStatusBadge status={dog.status} />
-                  <Text style={{ color: colors.textMuted, fontSize: fs(18) }}>›</Text>
+                  <Text style={{ color: c.textMuted, fontSize: fs(18) }}>›</Text>
                 </View>
               </TouchableOpacity>
             );
@@ -126,7 +121,7 @@ export default function DogListScreen() {
           ListEmptyComponent={
             <View style={styles.center}>
               <Text style={{ fontSize: 48 }}>🐕</Text>
-              <Text style={[{ color: colors.textMuted }, { fontSize: fs(16) }]}>
+              <Text style={[{ color: c.textMuted }, { fontSize: fs(16) }]}>
                 {search ? '검색 결과가 없습니다' : '등록된 강아지가 없습니다'}
               </Text>
             </View>
@@ -137,50 +132,52 @@ export default function DogListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 18, paddingVertical: 14,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  title: { fontWeight: '900', color: colors.text },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconBtn: { padding: 4 },
-  addBtn: {
-    width: 36, height: 36,
-    backgroundColor: colors.teal,
-    borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  addBtnText: { color: 'white', fontWeight: '900', lineHeight: 26 },
-  searchBox: {
-    margin: 12,
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    paddingHorizontal: 14, paddingVertical: 12,
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  searchInput: { flex: 1, color: colors.text },
-  list: { padding: 12, gap: 10, paddingBottom: 30 },
-  flex: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 12 },
-  row: {
-    backgroundColor: colors.surface,
-    borderRadius: 16, padding: 13,
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  dogAvatar: {
-    width: 52, height: 52, borderRadius: 14,
-    backgroundColor: colors.teal + '20',
-    alignItems: 'center', justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  dogPhoto: { width: 52, height: 52 },
-  dogInfo: { flex: 1, gap: 4 },
-  dogName: { fontWeight: '800', color: colors.text },
-  dogMeta: { color: colors.textMuted },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    header: {
+      backgroundColor: c.surface,
+      paddingHorizontal: 18, paddingVertical: 14,
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    title: { fontWeight: '900', color: c.text },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    iconBtn: { padding: 4 },
+    addBtn: {
+      width: 36, height: 36,
+      backgroundColor: c.teal,
+      borderRadius: 10,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    addBtnText: { color: 'white', fontWeight: '900', lineHeight: 26 },
+    searchBox: {
+      margin: 12,
+      backgroundColor: c.surface,
+      borderRadius: 14,
+      paddingHorizontal: 14, paddingVertical: 12,
+      flexDirection: 'row', alignItems: 'center', gap: 10,
+      borderWidth: 1, borderColor: c.border,
+    },
+    searchInput: { flex: 1, color: c.text },
+    list: { padding: 12, gap: 10, paddingBottom: 30 },
+    flex: { flex: 1 },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 12 },
+    row: {
+      backgroundColor: c.surface,
+      borderRadius: 16, padding: 13,
+      flexDirection: 'row', alignItems: 'center', gap: 12,
+      borderWidth: 1, borderColor: c.border,
+    },
+    dogAvatar: {
+      width: 52, height: 52, borderRadius: 14,
+      backgroundColor: c.teal + '20',
+      alignItems: 'center', justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    dogPhoto: { width: 52, height: 52 },
+    dogInfo: { flex: 1, gap: 4 },
+    dogName: { fontWeight: '800', color: c.text },
+    dogMeta: { color: c.textMuted },
+  });
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View, Text, FlatList, StyleSheet, ActivityIndicator,
   RefreshControl, TouchableOpacity,
@@ -8,13 +8,14 @@ import { useNavigation } from '@react-navigation/native';
 import { dogsApi } from '../../api/dogs';
 import { fosterApi } from '../../api/adoption';
 import { useFontSize } from '../../contexts/FontSizeContext';
-import { colors } from '../../constants/colors';
+import { useColors } from '../../contexts/ThemeContext';
 
 function daysSince(d: string) {
   return Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
 }
 
 export default function AdoptionListScreen() {
+  const c = useColors();
   const navigation = useNavigation<any>();
   const { fs } = useFontSize();
   const [tab, setTab] = useState<'eligible' | 'foster'>('eligible');
@@ -22,6 +23,8 @@ export default function AdoptionListScreen() {
   const [fosters, setFosters] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const styles = useMemo(() => createStyles(c), [c]);
 
   const load = async () => {
     try {
@@ -45,7 +48,7 @@ export default function AdoptionListScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.tealLight} size="large" />
+        <ActivityIndicator color={c.tealLight} size="large" />
       </View>
     );
   }
@@ -58,10 +61,10 @@ export default function AdoptionListScreen() {
       <View style={styles.header}>
         <Text style={[styles.title, { fontSize: fs(20) }]}>입양 관리</Text>
         <View style={[styles.badge, {
-          backgroundColor: (tab === 'eligible' ? colors.purple : colors.teal) + '25',
+          backgroundColor: (tab === 'eligible' ? c.purple : c.teal) + '25',
         }]}>
           <Text style={[styles.badgeText, {
-            color: tab === 'eligible' ? colors.purple : colors.tealLight,
+            color: tab === 'eligible' ? c.purple : c.tealLight,
             fontSize: fs(13),
           }]}>
             {tab === 'eligible' ? `가능 ${eligible.length}마리` : `진행중 ${fosters.length}건`}
@@ -97,7 +100,7 @@ export default function AdoptionListScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => { setRefreshing(true); load(); }}
-            tintColor={colors.tealLight}
+            tintColor={c.tealLight}
           />
         }
         renderItem={({ item }) => {
@@ -109,7 +112,7 @@ export default function AdoptionListScreen() {
                 onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id } })}
                 activeOpacity={0.75}
               >
-                <View style={[styles.icon, { backgroundColor: colors.purple + '25' }]}>
+                <View style={[styles.icon, { backgroundColor: c.purple + '25' }]}>
                   <Text style={{ fontSize: fs(24) }}>🐾</Text>
                 </View>
                 <View style={styles.info}>
@@ -123,10 +126,10 @@ export default function AdoptionListScreen() {
                   )}
                 </View>
                 <View style={styles.rightCol}>
-                  <View style={[styles.statusBadge, { backgroundColor: colors.purple + '25' }]}>
-                    <Text style={[styles.statusText, { color: colors.purple, fontSize: fs(12) }]}>가능</Text>
+                  <View style={[styles.statusBadge, { backgroundColor: c.purple + '25' }]}>
+                    <Text style={[styles.statusText, { color: c.purple, fontSize: fs(12) }]}>가능</Text>
                   </View>
-                  <Text style={{ color: colors.textMuted, fontSize: fs(20) }}>›</Text>
+                  <Text style={{ color: c.textMuted, fontSize: fs(20) }}>›</Text>
                 </View>
               </TouchableOpacity>
             );
@@ -134,14 +137,14 @@ export default function AdoptionListScreen() {
             // 임시보호 진행 중 기록
             const dog = item.dog;
             const days = daysSince(item.startDate);
-            const dayColor = days > 30 ? colors.amber : colors.tealLight;
+            const dayColor = days > 30 ? c.amber : c.tealLight;
             return (
               <TouchableOpacity
                 style={styles.card}
                 onPress={() => dog?.id && navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
                 activeOpacity={0.75}
               >
-                <View style={[styles.icon, { backgroundColor: colors.teal + '25' }]}>
+                <View style={[styles.icon, { backgroundColor: c.teal + '25' }]}>
                   <Text style={{ fontSize: fs(24) }}>🏡</Text>
                 </View>
                 <View style={styles.info}>
@@ -160,7 +163,7 @@ export default function AdoptionListScreen() {
                   <View style={[styles.dayBadge, { backgroundColor: dayColor + '25' }]}>
                     <Text style={[styles.dayText, { color: dayColor, fontSize: fs(13) }]}>D+{days}</Text>
                   </View>
-                  <Text style={{ color: colors.textMuted, fontSize: fs(20) }}>›</Text>
+                  <Text style={{ color: c.textMuted, fontSize: fs(20) }}>›</Text>
                 </View>
               </TouchableOpacity>
             );
@@ -181,45 +184,47 @@ export default function AdoptionListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  header: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 18, paddingVertical: 14,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  title: { fontWeight: '900', color: colors.text },
-  badge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20 },
-  badgeText: { fontWeight: '700' },
-  tabs: {
-    flexDirection: 'row', backgroundColor: colors.surface,
-    paddingHorizontal: 14, paddingBottom: 12, paddingTop: 8, gap: 8,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  tab: {
-    flex: 1, paddingVertical: 10, borderRadius: 12,
-    alignItems: 'center', backgroundColor: colors.surface2,
-  },
-  tabActive: { backgroundColor: colors.teal + '30' },
-  tabText: { fontWeight: '700', color: colors.textMuted },
-  tabTextActive: { color: colors.tealLight },
-  list: { padding: 14, gap: 10, paddingBottom: 30 },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 16, borderWidth: 1, borderColor: colors.border,
-    padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12,
-  },
-  icon: { width: 50, height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  info: { flex: 1, gap: 3 },
-  dogName: { fontWeight: '900', color: colors.text },
-  meta: { color: colors.textMuted },
-  rightCol: { alignItems: 'center', gap: 6 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
-  statusText: { fontWeight: '700' },
-  dayBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  dayText: { fontWeight: '900' },
-  empty: { alignItems: 'center', justifyContent: 'center', paddingTop: 80, gap: 12 },
-  emptyText: { color: colors.textMuted },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
+    header: {
+      backgroundColor: c.surface,
+      paddingHorizontal: 18, paddingVertical: 14,
+      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+      borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    title: { fontWeight: '900', color: c.text },
+    badge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20 },
+    badgeText: { fontWeight: '700' },
+    tabs: {
+      flexDirection: 'row', backgroundColor: c.surface,
+      paddingHorizontal: 14, paddingBottom: 12, paddingTop: 8, gap: 8,
+      borderBottomWidth: 1, borderBottomColor: c.border,
+    },
+    tab: {
+      flex: 1, paddingVertical: 10, borderRadius: 12,
+      alignItems: 'center', backgroundColor: c.surface2,
+    },
+    tabActive: { backgroundColor: c.teal + '30' },
+    tabText: { fontWeight: '700', color: c.textMuted },
+    tabTextActive: { color: c.tealLight },
+    list: { padding: 14, gap: 10, paddingBottom: 30 },
+    card: {
+      backgroundColor: c.surface,
+      borderRadius: 16, borderWidth: 1, borderColor: c.border,
+      padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12,
+    },
+    icon: { width: 50, height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    info: { flex: 1, gap: 3 },
+    dogName: { fontWeight: '900', color: c.text },
+    meta: { color: c.textMuted },
+    rightCol: { alignItems: 'center', gap: 6 },
+    statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+    statusText: { fontWeight: '700' },
+    dayBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
+    dayText: { fontWeight: '900' },
+    empty: { alignItems: 'center', justifyContent: 'center', paddingTop: 80, gap: 12 },
+    emptyText: { color: c.textMuted },
+  });
+}

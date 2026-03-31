@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, RefreshControl,
   ActivityIndicator, TouchableOpacity, Image,
@@ -7,23 +7,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../contexts/AuthContext';
 import { useFontSize } from '../../contexts/FontSizeContext';
+import { useColors } from '../../contexts/ThemeContext';
 import { dashboardApi } from '../../api/dashboard';
-import { API_BASE_URL } from '../../api/client';
-import { colors } from '../../constants/colors';
+import { getDogPhotoUrl } from '../../utils/photo';
 import { getRoleText, getRoleColor } from '../../constants/roles';
 import { DogStatusBadge } from '../../components/ui/Badge';
 import { DashboardStats } from '../../types';
 
-const SERVER_BASE = API_BASE_URL.replace('/api', '');
-function getUploadsBase() { return SERVER_BASE; }
-
 export default function DashboardScreen() {
+  const c = useColors();
   const { user } = useAuth();
   const { fs } = useFontSize();
   const navigation = useNavigation<any>();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const styles = useMemo(() => createStyles(c), [c]);
 
   const load = async () => {
     try {
@@ -38,7 +38,7 @@ export default function DashboardScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.tealLight} size="large" />
+        <ActivityIndicator color={c.tealLight} size="large" />
       </View>
     );
   }
@@ -67,7 +67,7 @@ export default function DashboardScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => { setRefreshing(true); load(); }}
-            tintColor={colors.tealLight}
+            tintColor={c.tealLight}
           />
         }
         showsVerticalScrollIndicator={false}
@@ -76,22 +76,22 @@ export default function DashboardScreen() {
         <View style={styles.grid}>
           <BigStatCard
             emoji="🐕" value={stats?.totalDogs ?? 0}
-            label="전체 강아지" color={colors.tealLight} fs={fs}
+            label="전체 강아지" color={c.tealLight} fs={fs}
             onPress={() => navigation.navigate('Dogs')}
           />
           <BigStatCard
             emoji="🏠" value={stats?.shelterCount ?? 0}
-            label="보호소" color={colors.blue} fs={fs}
+            label="보호소" color={c.blue} fs={fs}
             onPress={() => navigation.navigate('Tab2')}
           />
           <BigStatCard
             emoji="🏥" value={stats?.hospitalCount ?? 0}
-            label="치료 중" color={colors.amber} fs={fs}
+            label="치료 중" color={c.amber} fs={fs}
             onPress={() => navigation.navigate('Hospital')}
           />
           <BigStatCard
             emoji="❤️" value={stats?.adoptionReadyCount ?? 0}
-            label="임시보호 가능" color={colors.purple} fs={fs}
+            label="임시보호 가능" color={c.purple} fs={fs}
           />
         </View>
 
@@ -101,7 +101,7 @@ export default function DashboardScreen() {
             <SectionHeader title="보호소별 현황" fs={fs} />
             {stats.shelterStats.map(s => {
               const pct = s.cageCount > 0 ? (s.occupiedCount / s.cageCount) * 100 : 0;
-              const barColor = pct > 80 ? colors.red : pct > 60 ? colors.amber : colors.tealLight;
+              const barColor = pct > 80 ? c.red : pct > 60 ? c.amber : c.tealLight;
               return (
                 <TouchableOpacity
                   key={s.id}
@@ -143,9 +143,7 @@ export default function DashboardScreen() {
           <>
             <SectionHeader title="최근 등록" fs={fs} />
             {stats.recentDogs.slice(0, 6).map(dog => {
-              const photoUri = dog.photoUrl
-                ? (dog.photoUrl.startsWith('http') ? dog.photoUrl : `${getUploadsBase()}${dog.photoUrl}`)
-                : null;
+              const photoUri = getDogPhotoUrl(dog);
               return (
                 <TouchableOpacity
                   key={dog.id}
@@ -169,7 +167,7 @@ export default function DashboardScreen() {
                   </View>
                   <View style={styles.dogRight}>
                     <DogStatusBadge status={dog.status} />
-                    <Text style={[{ color: colors.textMuted, fontSize: fs(18) }]}>›</Text>
+                    <Text style={[{ color: c.textMuted, fontSize: fs(18) }]}>›</Text>
                   </View>
                 </TouchableOpacity>
               );
@@ -197,6 +195,8 @@ function BigStatCard({ emoji, value, label, color, fs, onPress }: {
   emoji: string; value: number; label: string; color: string;
   fs: (n: number) => number; onPress?: () => void;
 }) {
+  const c = useColors();
+  const styles = useMemo(() => createStyles(c), [c]);
   const Wrapper = onPress ? TouchableOpacity : View;
   return (
     <Wrapper
@@ -213,96 +213,100 @@ function BigStatCard({ emoji, value, label, color, fs, onPress }: {
 }
 
 function SectionHeader({ title, fs }: { title: string; fs: (n: number) => number }) {
+  const c = useColors();
+  const styles = useMemo(() => createStyles(c), [c]);
   return (
     <Text style={[styles.sectionTitle, { fontSize: fs(11) }]}>{title}</Text>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  center: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
-  header: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 18, paddingVertical: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  headerLeft: { gap: 2 },
-  hi: { color: colors.textMuted, fontWeight: '500' },
-  name: { fontWeight: '900', color: colors.text },
-  rolePill: {
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20,
-  },
-  roleText: { fontWeight: '800' },
-  scroll: { flex: 1 },
-  content: { padding: 14, gap: 12, paddingBottom: 30 },
-  sectionTitle: {
-    fontWeight: '800', color: colors.tealLight,
-    letterSpacing: 1.2, textTransform: 'uppercase',
-    marginTop: 6, marginBottom: 2,
-  },
-  // 통계 그리드
-  grid: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 10,
-  },
-  statCard: {
-    width: '47%',
-    backgroundColor: colors.surface,
-    borderRadius: 18, borderWidth: 1.5,
-    padding: 16, gap: 8,
-  },
-  statIcon: {
-    width: 48, height: 48, borderRadius: 14,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  statValue: { fontWeight: '900' },
-  statLabel: { color: colors.textMuted, fontWeight: '700' },
-  // 보호소 카드
-  shelterCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 16, borderWidth: 1, borderColor: colors.border,
-    padding: 14,
-  },
-  shelterRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  shelterIconBox: {
-    width: 48, height: 48, borderRadius: 14,
-    backgroundColor: colors.blue + '20',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  shelterTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  shelterName: { fontWeight: '800', color: colors.text },
-  shelterSub: { color: colors.textMuted, fontWeight: '600' },
-  progressBg: {
-    height: 6, backgroundColor: colors.surface2,
-    borderRadius: 3, overflow: 'hidden',
-  },
-  progressFill: { height: '100%', borderRadius: 3 },
-  shelterCageText: { fontWeight: '600' },
-  // 강아지 행
-  dogRow: {
-    backgroundColor: colors.surface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.border,
-    padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
-  },
-  dogAvatar: {
-    width: 50, height: 50, borderRadius: 14,
-    backgroundColor: colors.teal + '20',
-    alignItems: 'center', justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  dogPhoto: { width: 50, height: 50 },
-  dogInfo: { flex: 1, gap: 3 },
-  dogName: { fontWeight: '800', color: colors.text },
-  dogMeta: { color: colors.textMuted, fontWeight: '500' },
-  dogRight: { alignItems: 'flex-end', gap: 4 },
-  moreBtn: {
-    backgroundColor: colors.teal + '18',
-    borderRadius: 12, padding: 14,
-    alignItems: 'center',
-    borderWidth: 1, borderColor: colors.teal + '40',
-  },
-  moreBtnText: { color: colors.tealLight, fontWeight: '800' },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
+    header: {
+      backgroundColor: c.surface,
+      paddingHorizontal: 18, paddingVertical: 16,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+    },
+    headerLeft: { gap: 2 },
+    hi: { color: c.textMuted, fontWeight: '500' },
+    name: { fontWeight: '900', color: c.text },
+    rolePill: {
+      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20,
+    },
+    roleText: { fontWeight: '800' },
+    scroll: { flex: 1 },
+    content: { padding: 14, gap: 12, paddingBottom: 30 },
+    sectionTitle: {
+      fontWeight: '800', color: c.tealLight,
+      letterSpacing: 1.2, textTransform: 'uppercase',
+      marginTop: 6, marginBottom: 2,
+    },
+    // 통계 그리드
+    grid: {
+      flexDirection: 'row', flexWrap: 'wrap', gap: 10,
+    },
+    statCard: {
+      width: '47%',
+      backgroundColor: c.surface,
+      borderRadius: 18, borderWidth: 1.5,
+      padding: 16, gap: 8,
+    },
+    statIcon: {
+      width: 48, height: 48, borderRadius: 14,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    statValue: { fontWeight: '900' },
+    statLabel: { color: c.textMuted, fontWeight: '700' },
+    // 보호소 카드
+    shelterCard: {
+      backgroundColor: c.surface,
+      borderRadius: 16, borderWidth: 1, borderColor: c.border,
+      padding: 14,
+    },
+    shelterRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+    shelterIconBox: {
+      width: 48, height: 48, borderRadius: 14,
+      backgroundColor: c.blue + '20',
+      alignItems: 'center', justifyContent: 'center',
+    },
+    shelterTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    shelterName: { fontWeight: '800', color: c.text },
+    shelterSub: { color: c.textMuted, fontWeight: '600' },
+    progressBg: {
+      height: 6, backgroundColor: c.surface2,
+      borderRadius: 3, overflow: 'hidden',
+    },
+    progressFill: { height: '100%', borderRadius: 3 },
+    shelterCageText: { fontWeight: '600' },
+    // 강아지 행
+    dogRow: {
+      backgroundColor: c.surface,
+      borderRadius: 14, borderWidth: 1, borderColor: c.border,
+      padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+    },
+    dogAvatar: {
+      width: 50, height: 50, borderRadius: 14,
+      backgroundColor: c.teal + '20',
+      alignItems: 'center', justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    dogPhoto: { width: 50, height: 50 },
+    dogInfo: { flex: 1, gap: 3 },
+    dogName: { fontWeight: '800', color: c.text },
+    dogMeta: { color: c.textMuted, fontWeight: '500' },
+    dogRight: { alignItems: 'flex-end', gap: 4 },
+    moreBtn: {
+      backgroundColor: c.teal + '18',
+      borderRadius: 12, padding: 14,
+      alignItems: 'center',
+      borderWidth: 1, borderColor: c.teal + '40',
+    },
+    moreBtnText: { color: c.tealLight, fontWeight: '800' },
+  });
+}

@@ -52,6 +52,6 @@ export const dogsApi = {
     if (!uploadRes.ok) throw new Error(uploadData.error || '업로드 실패');
 
     // Dönen URL'i köpek kaydına işle
-    return client.put(`/dogs/${id}`, { photoUrl: uploadData.url }).then(r => r.data);
+    return client.put(`/dogs/${id}`, { photo: uploadData.url }).then(r => r.data);
   },
 };

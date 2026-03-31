@@ -1,7 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useRef, useMemo } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable, Share, Alert, Linking } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { colors } from '../constants/colors';
+import { useColors } from '../contexts/ThemeContext';
 import { WEB_BASE_URL } from '../api/client';
 
 interface Props {
@@ -12,9 +12,11 @@ interface Props {
 }
 
 export default function DogQRCode({ dogId, dogName, visible, onClose }: Props) {
+  const c = useColors();
+  const styles = useMemo(() => createStyles(c), [c]);
   const svgRef = useRef<any>(null);
 
-  // QR içeriği: web sitesi URL'si — tarayıcıda doğrudan açılır
+  // QR 내용: 웹사이트 URL — 브라우저에서 바로 열림
   const qrValue = `${WEB_BASE_URL}/shelter/dogs?dog=${dogId}`;
 
   const handleShare = async () => {
@@ -74,46 +76,48 @@ export default function DogQRCode({ dogId, dogName, visible, onClose }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 24, padding: 24,
-    alignItems: 'center', gap: 12,
-    width: '85%',
-    borderWidth: 1, borderColor: colors.border,
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2,
-    backgroundColor: colors.border, marginBottom: 4,
-  },
-  title: { fontSize: 20, fontWeight: '900', color: colors.text },
-  subtitle: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
-  qrBox: {
-    backgroundColor: 'white',
-    borderRadius: 16, padding: 16,
-    marginVertical: 8,
-  },
-  urlText: {
-    fontSize: 10, color: colors.textMuted,
-    fontFamily: 'monospace', textAlign: 'center',
-  },
-  btnRow: { flexDirection: 'row', gap: 8, marginTop: 8, width: '100%' },
-  browserBtn: {
-    flex: 1, backgroundColor: colors.blue + 'cc',
-    paddingVertical: 12, borderRadius: 12, alignItems: 'center',
-  },
-  shareBtn: {
-    flex: 1, backgroundColor: colors.teal,
-    paddingVertical: 12, borderRadius: 12, alignItems: 'center',
-  },
-  shareBtnText: { color: 'white', fontWeight: '800', fontSize: 15 },
-  closeBtn: {
-    width: '100%', backgroundColor: colors.surface2,
-    paddingVertical: 11, borderRadius: 12, alignItems: 'center',
-  },
-  closeBtnText: { color: colors.textMuted, fontWeight: '700', fontSize: 15 },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    overlay: {
+      flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
+      justifyContent: 'center', alignItems: 'center',
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderRadius: 24, padding: 24,
+      alignItems: 'center', gap: 12,
+      width: '85%',
+      borderWidth: 1, borderColor: c.border,
+    },
+    handle: {
+      width: 36, height: 4, borderRadius: 2,
+      backgroundColor: c.border, marginBottom: 4,
+    },
+    title: { fontSize: 20, fontWeight: '900', color: c.text },
+    subtitle: { fontSize: 13, color: c.textMuted, textAlign: 'center' },
+    qrBox: {
+      backgroundColor: 'white',
+      borderRadius: 16, padding: 16,
+      marginVertical: 8,
+    },
+    urlText: {
+      fontSize: 10, color: c.textMuted,
+      fontFamily: 'monospace', textAlign: 'center',
+    },
+    btnRow: { flexDirection: 'row', gap: 8, marginTop: 8, width: '100%' },
+    browserBtn: {
+      flex: 1, backgroundColor: c.blue + 'cc',
+      paddingVertical: 12, borderRadius: 12, alignItems: 'center',
+    },
+    shareBtn: {
+      flex: 1, backgroundColor: c.teal,
+      paddingVertical: 12, borderRadius: 12, alignItems: 'center',
+    },
+    shareBtnText: { color: 'white', fontWeight: '800', fontSize: 15 },
+    closeBtn: {
+      width: '100%', backgroundColor: c.surface2,
+      paddingVertical: 11, borderRadius: 12, alignItems: 'center',
+    },
+    closeBtnText: { color: c.textMuted, fontWeight: '700', fontSize: 15 },
+  });
+}

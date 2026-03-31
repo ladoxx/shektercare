@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator, Alert, ScrollView,
@@ -6,11 +6,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../../contexts/AuthContext';
-import { colors } from '../../constants/colors';
+import { useColors } from '../../contexts/ThemeContext';
 
 const REMEMBER_KEY = 'remember_email';
 
 export default function LoginScreen() {
+  const c = useColors();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,6 +19,8 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const passwordRef = useRef<TextInput>(null);
+
+  const styles = useMemo(() => createStyles(c), [c]);
 
   // 저장된 이메일 불러오기
   useEffect(() => {
@@ -71,7 +74,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="이메일 주소"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={c.textMuted}
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
@@ -90,7 +93,7 @@ export default function LoginScreen() {
               ref={passwordRef}
               style={styles.input}
               placeholder="비밀번호"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={c.textMuted}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPw}
@@ -132,98 +135,100 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  container: {
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 28,
-    paddingTop: 60,
-    paddingBottom: 60,
-  },
-  logoBox: {
-    width: 84,
-    height: 84,
-    backgroundColor: colors.tealDark,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-    shadowColor: colors.teal,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  logoEmoji: { fontSize: 40 },
-  title: { fontSize: 26, fontWeight: '900', color: colors.text },
-  subtitle: {
-    fontSize: 14,
-    color: colors.textMuted,
-    textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 36,
-    lineHeight: 22,
-  },
-  field: {
-    width: '100%',
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.surface2,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  fieldActive: { borderColor: colors.teal },
-  fieldIcon: { fontSize: 18, opacity: 0.7 },
-  input: {
-    flex: 1,
-    fontSize: 16,
-    color: colors.text,
-  },
-  eyeBtn: { padding: 4 },
-  eyeText: { fontSize: 18 },
-  rememberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 10,
-    marginBottom: 20,
-    marginTop: 4,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: colors.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  checkboxActive: {
-    backgroundColor: colors.teal,
-    borderColor: colors.teal,
-  },
-  checkmark: { color: 'white', fontSize: 13, fontWeight: '900' },
-  rememberText: { fontSize: 15, color: colors.textMuted, fontWeight: '600' },
-  btn: {
-    width: '100%',
-    backgroundColor: colors.teal,
-    borderRadius: 14,
-    padding: 17,
-    alignItems: 'center',
-    shadowColor: colors.teal,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  btnDisabled: { opacity: 0.7 },
-  btnText: { color: 'white', fontWeight: '900', fontSize: 17 },
-});
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    container: {
+      flexGrow: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 28,
+      paddingTop: 60,
+      paddingBottom: 60,
+    },
+    logoBox: {
+      width: 84,
+      height: 84,
+      backgroundColor: c.tealDark,
+      borderRadius: 26,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 18,
+      shadowColor: c.teal,
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.45,
+      shadowRadius: 20,
+      elevation: 10,
+    },
+    logoEmoji: { fontSize: 40 },
+    title: { fontSize: 26, fontWeight: '900', color: c.text },
+    subtitle: {
+      fontSize: 14,
+      color: c.textMuted,
+      textAlign: 'center',
+      marginTop: 6,
+      marginBottom: 36,
+      lineHeight: 22,
+    },
+    field: {
+      width: '100%',
+      backgroundColor: c.surface,
+      borderWidth: 1.5,
+      borderColor: c.surface2,
+      borderRadius: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    fieldActive: { borderColor: c.teal },
+    fieldIcon: { fontSize: 18, opacity: 0.7 },
+    input: {
+      flex: 1,
+      fontSize: 16,
+      color: c.text,
+    },
+    eyeBtn: { padding: 4 },
+    eyeText: { fontSize: 18 },
+    rememberRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: 10,
+      marginBottom: 20,
+      marginTop: 4,
+    },
+    checkbox: {
+      width: 22,
+      height: 22,
+      borderRadius: 6,
+      borderWidth: 2,
+      borderColor: c.surface2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surface,
+    },
+    checkboxActive: {
+      backgroundColor: c.teal,
+      borderColor: c.teal,
+    },
+    checkmark: { color: 'white', fontSize: 13, fontWeight: '900' },
+    rememberText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
+    btn: {
+      width: '100%',
+      backgroundColor: c.teal,
+      borderRadius: 14,
+      padding: 17,
+      alignItems: 'center',
+      shadowColor: c.teal,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.4,
+      shadowRadius: 12,
+      elevation: 8,
+    },
+    btnDisabled: { opacity: 0.7 },
+    btnText: { color: 'white', fontWeight: '900', fontSize: 17 },
+  });
+}

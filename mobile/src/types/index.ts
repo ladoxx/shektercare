@@ -48,7 +48,8 @@ export interface Dog {
   section?: { id: string; name: string };
   cageId?: string;
   cage?: { id: string; number: number };
-  photoUrl?: string;
+  photo?: string;      // backend field name
+  photoUrl?: string;   // alias used in some places
   neutered?: boolean;
   specialCare?: boolean;
   healthStatus?: string;

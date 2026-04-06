@@ -103,6 +103,23 @@ update_mobile_config() {
   ok "모바일 앱 서버 주소 업데이트 완료 → http://${ip}:3001"
 }
 
+# ── UFW 방화벽 설정 ─────────────────────────────────────
+setup_ufw() {
+  if command -v ufw >/dev/null 2>&1; then
+    info "UFW 방화벽 설정 중..."
+    ufw --force reset
+    ufw default deny incoming
+    ufw default allow outgoing
+    ufw allow 22/tcp    # SSH
+    ufw allow 3000/tcp  # 웹 서비스
+    ufw allow 3001/tcp  # 백엔드 API
+    ufw --force enable
+    ok "UFW 방화벽 활성화: 22, 3000, 3001 개방 — 나머지 포트 차단"
+  else
+    warn "UFW를 찾을 수 없습니다. 직접 설치하려면: apt install ufw"
+  fi
+}
+
 # ── 백업 실행 함수 ───────────────────────────────────────
 do_backup() {
   check_running
@@ -142,8 +159,9 @@ echo "  2) 시스템 업데이트  (이미 설치된 경우 — 데이터 유지
 echo "  3) 백업 만들기     (DB + 업로드 파일 로컬 저장)"
 echo "  4) 백업에서 복원   (저장된 백업으로 DB 되돌리기)"
 echo "  5) 모바일 앱 빌드  (Android APK 생성)"
+echo "  6) 로그 보기       (백엔드 / 프론트엔드 로그)"
 echo ""
-read -p "선택 (1/2/3/4/5): " CHOICE
+read -p "선택 (1/2/3/4/5/6): " CHOICE
 echo ""
 
 # ════════════════════════════════════════════════════════
@@ -194,6 +212,30 @@ if [ "$CHOICE" = "1" ]; then
   done
 
   echo ""
+  echo -e "${BOLD}━━━ 이메일 (SMTP) 설정 — 선택 사항 ━━━━━━━━${NC}"
+  echo -e "${YELLOW}ℹ  주간 자동 백업 이메일 전송 및 비밀번호 재설정에 사용됩니다.${NC}"
+  echo -e "${YELLOW}   건너뛰려면 Enter를 누르세요.${NC}"
+  echo ""
+  read -p "SMTP 서버 주소 (예: smtp.gmail.com): " SMTP_HOST
+  if [ -n "$SMTP_HOST" ]; then
+    read -p "SMTP 포트 (기본: 587): " SMTP_PORT
+    SMTP_PORT="${SMTP_PORT:-587}"
+    read -p "SMTP 사용자 이메일: " SMTP_USER
+    read -s -p "SMTP 비밀번호 (앱 비밀번호): " SMTP_PASS
+    echo ""
+    read -p "발신자 이메일 (예: noreply@example.com): " SMTP_FROM
+    read -p "백업 수신 이메일: " BACKUP_EMAIL
+    ok "이메일 설정 완료"
+  else
+    SMTP_PORT="587"
+    SMTP_USER=""
+    SMTP_PASS=""
+    SMTP_FROM=""
+    BACKUP_EMAIL=""
+    warn "이메일 설정을 건너뜁니다. 나중에 .env 파일에서 직접 설정할 수 있습니다."
+  fi
+
+  echo ""
   echo -e "${BOLD}━━━ 설치 시작 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo ""
 
@@ -214,6 +256,14 @@ HOST_PROJECT_DIR=$(pwd)
 ADMIN_EMAIL=${ADMIN_EMAIL}
 ADMIN_NAME=${ADMIN_NAME}
 ADMIN_PASSWORD=${ADMIN_PASSWORD}
+
+# SMTP 이메일 설정 (백업 발송 및 비밀번호 재설정)
+SMTP_HOST=${SMTP_HOST}
+SMTP_PORT=${SMTP_PORT}
+SMTP_USER=${SMTP_USER}
+SMTP_PASS=${SMTP_PASS}
+SMTP_FROM=${SMTP_FROM:-noreply@example.com}
+BACKUP_EMAIL=${BACKUP_EMAIL}
 EOF
 
   ok ".env 파일 생성 완료"
@@ -221,6 +271,9 @@ EOF
   # 모바일 앱 서버 주소 업데이트
   info "모바일 앱 서버 주소 업데이트 중..."
   update_mobile_config "$SERVER_IP"
+
+  # UFW 방화벽 설정
+  setup_ufw
 
   info "Docker 이미지 빌드 및 컨테이너 시작 중... (처음에는 시간이 걸립니다)"
   docker compose up -d --build
@@ -539,7 +592,57 @@ elif [ "$CHOICE" = "5" ]; then
 
   cd "$(dirname "$MOBILE_DIR")"
 
+# ════════════════════════════════════════════════════════
+# 6번 — 로그 보기
+# ════════════════════════════════════════════════════════
+elif [ "$CHOICE" = "6" ]; then
+
+  echo -e "${BOLD}━━━ 로그 보기 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+  echo ""
+  echo "  a) 백엔드 로그    (실시간 — Ctrl+C로 종료)"
+  echo "  b) 프론트엔드 로그 (실시간 — Ctrl+C로 종료)"
+  echo "  c) 전체 로그      (백엔드 + 프론트엔드 동시)"
+  echo "  d) 백엔드 최근 200줄"
+  echo "  e) 프론트엔드 최근 200줄"
+  echo ""
+  read -p "선택 (a/b/c/d/e): " LOG_CHOICE
+  echo ""
+
+  check_running
+
+  case "$LOG_CHOICE" in
+    a)
+      info "백엔드 실시간 로그 (Ctrl+C로 종료)"
+      echo ""
+      docker compose logs -f --tail=50 backend
+      ;;
+    b)
+      info "프론트엔드 실시간 로그 (Ctrl+C로 종료)"
+      echo ""
+      docker compose logs -f --tail=50 frontend
+      ;;
+    c)
+      info "전체 실시간 로그 (Ctrl+C로 종료)"
+      echo ""
+      docker compose logs -f --tail=50
+      ;;
+    d)
+      info "백엔드 최근 200줄"
+      echo ""
+      docker compose logs --tail=200 backend
+      ;;
+    e)
+      info "프론트엔드 최근 200줄"
+      echo ""
+      docker compose logs --tail=200 frontend
+      ;;
+    *)
+      warn "잘못된 선택입니다. a~e 중에서 입력하세요."
+      exit 1
+      ;;
+  esac
+
 else
-  warn "잘못된 선택입니다. 1~5 중에서 입력하세요."
+  warn "잘못된 선택입니다. 1~6 중에서 입력하세요."
   exit 1
 fi

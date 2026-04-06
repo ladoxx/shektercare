@@ -54,7 +54,7 @@ router.get('/', authenticateToken, async (req: any, res) => {
       where.shelterId = req.user.shelterId;
     }
 
-    if (status) where.status = status;
+    if (status) where.status = (status as string).toUpperCase();
 
     const applications = await prisma.volunteerApplication.findMany({
       where,

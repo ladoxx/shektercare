@@ -1,0 +1,163 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useAuth } from '@/lib/auth';
+import { Eye, EyeOff, KeyRound, User } from 'lucide-react';
+import toast from 'react-hot-toast';
+
+export default function ProfilePage() {
+  const { user } = useAuth();
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const getApiUrl = () => {
+    if (typeof window !== 'undefined') {
+      return `${window.location.protocol}//${window.location.hostname}:3001/api`;
+    }
+    return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      toast.error('새 비밀번호가 일치하지 않습니다.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      toast.error('새 비밀번호는 최소 8자 이상이어야 합니다.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+      const res = await fetch(`${getApiUrl()}/auth/change-password`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '오류가 발생했습니다.');
+      toast.success('비밀번호가 변경되었습니다.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      toast.error(err.message || '오류가 발생했습니다.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-lg mx-auto space-y-6">
+      <h1 className="text-xl font-bold text-gray-900">내 프로필</h1>
+
+      {/* 계정 정보 */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <div className="flex items-center gap-4 mb-4">
+          <div className="w-14 h-14 bg-korean-100 rounded-full flex items-center justify-center">
+            <User className="w-7 h-7 text-korean-600" />
+          </div>
+          <div>
+            <p className="font-semibold text-gray-900 text-lg">{user?.name}</p>
+            <p className="text-gray-500 text-sm">{user?.email}</p>
+            {user?.phone && <p className="text-gray-400 text-xs mt-0.5">{user.phone}</p>}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <div className="bg-gray-50 rounded-xl px-4 py-3">
+            <p className="text-gray-400 text-xs mb-1">역할</p>
+            <p className="font-medium text-gray-700">{user?.role}</p>
+          </div>
+          {user?.shelter && (
+            <div className="bg-gray-50 rounded-xl px-4 py-3">
+              <p className="text-gray-400 text-xs mb-1">보호소</p>
+              <p className="font-medium text-gray-700">{user.shelter.name}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 비밀번호 변경 */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <div className="flex items-center gap-2 mb-5">
+          <KeyRound className="w-5 h-5 text-korean-600" />
+          <h2 className="font-semibold text-gray-900">비밀번호 변경</h2>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">현재 비밀번호</label>
+            <div className="relative">
+              <input
+                type={showCurrent ? 'text' : 'password'}
+                required
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm pr-12 focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                placeholder="현재 비밀번호"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrent(!showCurrent)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              >
+                {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">새 비밀번호</label>
+            <div className="relative">
+              <input
+                type={showNew ? 'text' : 'password'}
+                required
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm pr-12 focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                placeholder="최소 8자 이상"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNew(!showNew)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              >
+                {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">새 비밀번호 확인</label>
+            <input
+              type={showNew ? 'text' : 'password'}
+              required
+              value={confirmPassword}
+              onChange={e => setConfirmPassword(e.target.value)}
+              className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              placeholder="비밀번호를 다시 입력하세요"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full bg-korean-600 hover:bg-korean-700 text-white font-semibold py-3 px-6 rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isLoading ? (
+              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <KeyRound className="w-5 h-5" />
+            )}
+            {isLoading ? '변경 중...' : '비밀번호 변경'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

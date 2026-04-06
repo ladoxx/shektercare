@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { PawPrint, Eye, EyeOff, LogIn } from 'lucide-react';
@@ -147,6 +148,12 @@ export default function LoginPage() {
               )}
               {isLoading ? '로그인 중...' : '로그인'}
             </button>
+
+            <div className="text-center">
+              <Link href="/forgot-password" className="text-sm text-korean-600 hover:text-korean-700 hover:underline">
+                비밀번호를 잊으셨나요?
+              </Link>
+            </div>
           </form>
         </div>
 

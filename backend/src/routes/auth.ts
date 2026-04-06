@@ -1,9 +1,11 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jwt-simple';
+import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { authenticateToken } from '../middleware/auth.js';
 import { AuthRequest } from '../types/index.js';
+import { sendMail } from '../utils/mailer.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -98,6 +100,118 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res: Response): Pr
 // POST /api/auth/logout
 router.post('/logout', (_req: Request, res: Response): void => {
   res.json({ message: '로그아웃되었습니다.' });
+});
+
+// POST /api/auth/forgot-password
+router.post('/forgot-password', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      res.status(400).json({ error: '이메일을 입력해주세요.' });
+      return;
+    }
+
+    // Always return 200 to prevent email enumeration attacks
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user && user.isActive) {
+      // Delete previous unused tokens for this user (prevents token accumulation)
+      await (prisma as any).passwordResetToken.deleteMany({
+        where: { userId: user.id, used: false },
+      });
+
+      const token = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+      await (prisma as any).passwordResetToken.create({
+        data: { id: crypto.randomUUID(), userId: user.id, token, expiresAt },
+      });
+
+      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const resetLink = `${frontendUrl}/reset-password?token=${token}`;
+
+      await sendMail({
+        to: email,
+        subject: '[ShelterCare] 비밀번호 재설정',
+        html: `
+          <p>안녕하세요 <b>${user.name}</b>님,</p>
+          <p>비밀번호 재설정을 요청하셨습니다. 아래 링크를 클릭하여 새 비밀번호를 설정해 주세요.</p>
+          <p><a href="${resetLink}">${resetLink}</a></p>
+          <p>이 링크는 <b>1시간</b> 동안만 유효합니다.</p>
+          <p>본인이 요청하지 않으셨다면 이 이메일을 무시해 주세요.</p>
+        `,
+      });
+    }
+
+    res.json({ message: '이메일을 확인해주세요. 계정이 존재하면 재설정 링크가 발송됩니다.' });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
+// POST /api/auth/reset-password
+router.post('/reset-password', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { token, password } = req.body;
+    if (!token || !password) {
+      res.status(400).json({ error: '토큰과 새 비밀번호를 입력해주세요.' });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({ error: '비밀번호는 최소 8자 이상이어야 합니다.' });
+      return;
+    }
+
+    const resetToken = await (prisma as any).passwordResetToken.findUnique({ where: { token } });
+    if (!resetToken || resetToken.used || new Date(resetToken.expiresAt) < new Date()) {
+      res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
+      return;
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    await prisma.user.update({ where: { id: resetToken.userId }, data: { password: hashedPassword } });
+    await (prisma as any).passwordResetToken.update({ where: { token }, data: { used: true } });
+
+    res.json({ message: '비밀번호가 성공적으로 변경되었습니다.' });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
+// PUT /api/auth/change-password (requires authentication)
+router.put('/change-password', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: '현재 비밀번호와 새 비밀번호를 입력해주세요.' });
+      return;
+    }
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: '새 비밀번호는 최소 8자 이상이어야 합니다.' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) {
+      res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
+      return;
+    }
+
+    const isValid = await bcrypt.compare(currentPassword, user.password);
+    if (!isValid) {
+      res.status(400).json({ error: '현재 비밀번호가 올바르지 않습니다.' });
+      return;
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    await prisma.user.update({ where: { id: user.id }, data: { password: hashedPassword } });
+
+    res.json({ message: '비밀번호가 성공적으로 변경되었습니다.' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
 });
 
 export default router;

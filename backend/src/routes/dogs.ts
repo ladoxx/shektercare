@@ -230,14 +230,17 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       shelterId, sectionId, specialCare, fosterEligible, notes,
     } = req.body;
 
-    // SHELTER_MANAGER는 자신의 보호소 강아지만 수정 가능
-    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+    // SHELTER_MANAGER / STAFF는 자신의 보호소 강아지만 수정 가능
+    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
       const existing = await prisma.dog.findUnique({ where: { id }, select: { shelterId: true } });
       if (!existing || existing.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
         return;
       }
     }
+
+    // shelterId 변경은 SUPER_ADMIN만 가능
+    const resolvedShelterId = req.user?.role === UserRole.SUPER_ADMIN ? shelterId : undefined;
 
     const dog = await prisma.dog.update({
       where: { id },
@@ -255,7 +258,7 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
         vaccineStatus,
         neutered,
         arrivalDate: arrivalDate ? new Date(arrivalDate) : undefined,
-        shelterId,
+        ...(resolvedShelterId !== undefined && { shelterId: resolvedShelterId }),
         sectionId,
         specialCare,
         fosterEligible,

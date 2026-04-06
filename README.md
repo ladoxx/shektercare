@@ -9,7 +9,7 @@ Full-stack platform for managing animal shelters — web application + React Nat
 ## Project Structure
 
 ```
-shektercare/
+sheltercare/
 ├── backend/           # Express.js + Prisma + SQLite API server
 ├── frontend/          # Next.js 15 web application
 ├── mobile/            # React Native (Expo) mobile app
@@ -25,8 +25,8 @@ shektercare/
 **Requirements:** Docker, Docker Compose, Git
 
 ```bash
-git clone https://github.com/ladoxx/shektercare.git
-cd shektercare
+git clone https://github.com/ladoxx/sheltercare.git
+cd sheltercare
 bash install.sh
 ```
 
@@ -34,11 +34,26 @@ The script guides you through everything interactively:
 
 | Option | Description |
 |--------|-------------|
-| **1) Fresh Install** | Asks for server IP, admin email & password → auto-generates JWT_SECRET → builds Docker → creates admin account |
+| **1) Fresh Install** | Asks for server IP, admin credentials, optional SMTP → auto-generates JWT_SECRET → configures UFW firewall → builds Docker → creates admin account |
 | **2) System Update** | Auto-backs up DB → `git pull` → `docker compose up --build` → keeps all data |
 | **3) Create Backup** | Copies DB + uploads folder to `./backups/` |
 | **4) Restore Backup** | Lists saved backups → restores selected one (auto-saves current state first) |
 | **5) Build Mobile App** | Builds React Native APK (Android) via EAS Build |
+
+---
+
+## VPS Firewall (UFW)
+
+Option 1 (Fresh Install) automatically configures UFW:
+
+| Port | Service | Status |
+|------|---------|--------|
+| 22 | SSH | Open |
+| 3000 | Web application | Open |
+| 3001 | Backend API | Open |
+| All others | — | Blocked |
+
+UFW is only configured if it is already installed on the system. If not present, a warning is shown with the manual install command.
 
 ---
 
@@ -76,13 +91,18 @@ bash install.sh   # → choose 3 (backup) or 4 (restore)
 Backups are saved to `./backups/` on the host machine.
 Up to 30 `.db` files are kept; older ones are pruned automatically.
 
-### Via Admin Panel (UI)
+### Via System Page (UI)
 
-Go to **Admin Panel → Database Backup**:
+Go to **Shelter Management → System Management** (`/shelter/system`):
 - Manual backup / download as `.db` file
 - Upload a `.db` file to restore
 - Automatic backup every Monday at 03:00 (server time)
 - Last 12 weekly backups are retained
+
+### Email Backup
+
+If `SMTP_HOST` and `BACKUP_EMAIL` are set in `.env`, the weekly automatic backup is sent as an email attachment.
+Configure SMTP during `install.sh → option 1` or edit `.env` manually.
 
 ---
 
@@ -107,7 +127,13 @@ You will be redirected automatically to the login page (`/login`).
 Click **Login**. On success you are taken to the shelter management dashboard (`/shelter/dashboard`).
 
 > **First-time setup:** After running `install.sh → option 1`, log in with the email and password you entered during installation.
-> The database starts **empty**. Add your shelter(s) in **Admin Panel → Shelters** before registering dogs.
+> The database starts **empty**. Add your shelter(s) in **Shelter Management → Shelters** before registering dogs.
+
+### Forgot Password
+
+Click **"비밀번호를 잊으셨나요?"** on the login page → enter your email → check your inbox for a reset link (valid 1 hour).
+
+> Requires SMTP to be configured in `.env`.
 
 ---
 
@@ -126,7 +152,8 @@ Full access to every feature.
 | `/shelter/users` | Create / edit / delete all users; edit role display names (System Settings tab) |
 | `/shelter/permissions` | Fine-tune per-user permissions |
 | `/shelter/reports` | Export Excel roster |
-| `/admin` | Edit public website content, gallery, app settings, run system update, manage backups |
+| `/shelter/system` | System update, database backup / restore |
+| `/shelter/profile` | Change own password |
 
 ---
 
@@ -142,6 +169,8 @@ Same shelter operations as System Admin. Cannot edit role labels or access syste
 | `/shelter/adoption` | Full adoption management |
 | `/shelter/users` | Create / edit / delete users (cannot manage SUPER_ADMIN accounts) |
 | `/shelter/reports` | Export Excel roster |
+| `/shelter/system` | System update, database backup / restore |
+| `/shelter/profile` | Change own password |
 
 ---
 
@@ -157,6 +186,7 @@ Restricted to their **assigned shelter only**.
 | `/shelter/adoption` | View adoptions for own shelter |
 | `/shelter/users` | View and activate/deactivate own shelter's STAFF; add new STAFF accounts |
 | `/shelter/reports` | Export own shelter roster |
+| `/shelter/profile` | Change own password |
 
 ---
 
@@ -166,9 +196,10 @@ Read access across all shelters. Focused on adoption workflow.
 | Where to go | What you can do |
 |-------------|-----------------|
 | `/shelter/dashboard` | View stats |
-| `/shelter/dogs` | View all dogs; toggle **Foster Eligible** flag on dog cards |
+| `/shelter/dogs` | View all dogs; toggle **Foster Eligible** flag |
 | `/shelter/hospital` | View hospital records |
 | `/shelter/adoption` | Start / approve foster care and adoptions |
+| `/shelter/profile` | Change own password |
 
 ---
 
@@ -181,6 +212,7 @@ View-only access. Cannot make any changes.
 | `/shelter/dogs` | View dog list and dog cards |
 | `/shelter/hospital` | View hospital records |
 | `/shelter/adoption` | View adoption records |
+| `/shelter/profile` | Change own password |
 
 ---
 
@@ -191,17 +223,13 @@ Minimal access — assigned shelter only.
 |-------------|-----------------|
 | `/shelter/dashboard` | View stats |
 | `/shelter/dogs` | View dog list in own shelter; transfer dogs between cages |
+| `/shelter/profile` | Change own password |
 
 > STAFF accounts are created by Shelter Managers. They cannot access user management, hospital, adoption, or reports pages.
 
 ---
 
 ## Features
-
-### Public Website
-- Home page (hero, about, stats, gallery, CTA)
-- About / Contact / Gallery pages
-- Volunteer application form
 
 ### Shelter Management (`/shelter`)
 
@@ -218,17 +246,8 @@ Minimal access — assigned shelter only.
 | Volunteer Applications | Approve / reject requests |
 | Reports | Shelter roster Excel export |
 | User Management | Role-based access control with hierarchy enforcement |
-
-### Admin Panel (`/admin`)
-
-| Feature | Description |
-|---------|-------------|
-| Content Editor | Hero, about, contact, stats, header, footer |
-| App Settings | Sidebar name, logo, browser tab title |
-| Role Label Editor | Customize display names for each role (System Admin only) |
-| Gallery Management | Upload and order images |
-| System Update | One-click GitHub pull + Docker rebuild |
-| Database Backup | Auto + manual backup, download, upload-restore |
+| System Management | System update (GitHub pull + Docker rebuild), database backup / restore |
+| Profile | Change own password |
 
 ---
 
@@ -297,10 +316,11 @@ npx eas build --profile preview --platform android
 | Frontend | Next.js 15, TypeScript, Tailwind CSS |
 | Backend | Express.js, TypeScript, Prisma ORM |
 | Database | SQLite (Docker named volume) |
-| Auth | JWT (HS256) |
-| Security | Helmet, CORS whitelist, Rate limiting |
+| Auth | JWT (HS256, algorithm pinned) |
+| Security | Helmet, CORS whitelist, Rate limiting, UFW |
+| Email | Nodemailer (SMTP) |
 | Container | Docker, Docker Compose |
-| Scheduler | node-cron (weekly auto-backup) |
+| Scheduler | node-cron (weekly auto-backup + email) |
 | Excel | ExcelJS (styled roster export) |
 | Mobile | React Native (Expo), React Navigation |
 
@@ -315,10 +335,18 @@ JWT_SECRET=<96-char hex — generated automatically>
 FRONTEND_URL=http://YOUR_SERVER_IP:3000
 API_URL=http://YOUR_SERVER_IP:3001/api
 UPLOADS_URL=http://YOUR_SERVER_IP:3001/uploads
-HOST_PROJECT_DIR=/absolute/path/to/shektercare
+HOST_PROJECT_DIR=/absolute/path/to/sheltercare
+
+# Optional — email features (backup delivery + password reset)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-app-password
+SMTP_FROM=noreply@yourdomain.com
+BACKUP_EMAIL=admin@yourdomain.com
 ```
 
-> `JWT_SECRET` and `FRONTEND_URL` are required. The backend refuses to start without them.
+> `JWT_SECRET` and `FRONTEND_URL` are required. SMTP variables are optional — if omitted, email features are silently disabled.
 
 ---
 

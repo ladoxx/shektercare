@@ -9,7 +9,7 @@ import { UserRole } from '@/types';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Building2, PawPrint, Users, BarChart3,
-  LogOut, Menu, X, ChevronRight, PawPrintIcon, Stethoscope, HandHeart, ShieldCheck, Settings,
+  LogOut, Menu, X, ChevronRight, PawPrintIcon, Stethoscope, HandHeart, ShieldCheck, Settings, UserCircle,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
@@ -34,6 +34,7 @@ const navItems: NavItem[] = [
   { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3, permission: 'report_excel' },
   { href: '/shelter/system', label: '시스템 관리', icon: Settings, roles: ['SUPER_ADMIN', 'SHELTER_ADMIN'] },
+  { href: '/shelter/profile', label: '내 프로필', icon: UserCircle },
 ];
 
 export default function ShelterLayout({ children }: { children: React.ReactNode }) {

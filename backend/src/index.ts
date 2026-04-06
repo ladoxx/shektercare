@@ -20,7 +20,8 @@ import uploadRouter from './routes/upload.js';
 import volunteersRouter from './routes/volunteers.js';
 import systemRouter from './routes/system.js';
 import fosterRouter from './routes/foster.js';
-import backupRouter, { createBackup } from './routes/backup.js';
+import backupRouter, { createBackup, BACKUP_DIR_PATH } from './routes/backup.js';
+import { sendMail } from './utils/mailer.js';
 import permissionsRouter from './routes/permissions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -111,6 +112,9 @@ const volunteerLimiter = rateLimit({
 
 // Rate limit 적용
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth/forgot-password', loginLimiter);
+app.use('/api/auth/reset-password', loginLimiter);
+app.use('/api/auth/change-password', loginLimiter);
 app.use('/api/backup', sensitiveOpLimiter);
 app.use('/api/system', sensitiveOpLimiter);
 app.use('/api/volunteers', volunteerLimiter);
@@ -147,10 +151,22 @@ app.listen(PORT, () => {
 });
 
 // 매주 월요일 새벽 3시에 자동 백업
-cron.schedule('0 3 * * 1', () => {
+cron.schedule('0 3 * * 1', async () => {
   try {
     const filename = createBackup();
     console.log(`[Backup] 주간 자동 백업 완료: ${filename}`);
+
+    const backupEmail = process.env.BACKUP_EMAIL;
+    if (backupEmail) {
+      const filePath = path.join(BACKUP_DIR_PATH, filename);
+      await sendMail({
+        to: backupEmail,
+        subject: `[ShelterCare] 주간 자동 백업 — ${filename}`,
+        html: `<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>${filename}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`,
+        attachments: [{ filename, path: filePath }],
+      });
+      console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
+    }
   } catch (e) {
     console.error('[Backup] 자동 백업 실패:', e);
   }

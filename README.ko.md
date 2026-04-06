@@ -2,14 +2,14 @@
 
 > English: [README.md](./README.md)
 
-동물 보호소 관리 + 공개 웹사이트 + React Native 모바일 앱 풀스택 플랫폼
+동물 보호소 관리 + React Native 모바일 앱 풀스택 플랫폼
 
 ---
 
 ## 프로젝트 구조
 
 ```
-shektercare/
+sheltercare/
 ├── backend/           # Express.js + Prisma + SQLite API 서버
 ├── frontend/          # Next.js 15 웹 애플리케이션
 ├── mobile/            # React Native (Expo) 모바일 앱
@@ -25,8 +25,8 @@ shektercare/
 **요구사항:** Docker, Docker Compose, Git
 
 ```bash
-git clone https://github.com/ladoxx/shektercare.git
-cd shektercare
+git clone https://github.com/ladoxx/sheltercare.git
+cd sheltercare
 bash install.sh
 ```
 
@@ -34,11 +34,26 @@ bash install.sh
 
 | 선택 | 설명 |
 |------|------|
-| **1) 새로 설치** | 서버 IP, 관리자 이메일·비밀번호 입력 → JWT_SECRET 자동 생성 → Docker 빌드 → 관리자 계정 생성 |
+| **1) 새로 설치** | 서버 IP, 관리자 계정, SMTP(선택) 입력 → JWT_SECRET 자동 생성 → UFW 방화벽 설정 → Docker 빌드 → 관리자 계정 생성 |
 | **2) 시스템 업데이트** | DB 자동 백업 → `git pull` → `docker compose up --build` → 모든 데이터 유지 |
 | **3) 백업 만들기** | DB + 업로드 파일을 `./backups/` 에 저장 |
 | **4) 백업에서 복원** | 저장된 백업 목록 표시 → 선택한 시점으로 복원 (복원 전 현재 상태 자동 저장) |
 | **5) 모바일 앱 빌드** | EAS Build로 Android APK 빌드 |
+
+---
+
+## VPS 방화벽 (UFW)
+
+1번 (새로 설치) 실행 시 UFW를 자동 설정합니다:
+
+| 포트 | 서비스 | 상태 |
+|------|--------|------|
+| 22 | SSH | 개방 |
+| 3000 | 웹 애플리케이션 | 개방 |
+| 3001 | 백엔드 API | 개방 |
+| 나머지 | — | 차단 |
+
+UFW가 시스템에 설치되어 있을 때만 설정됩니다. 없으면 수동 설치 명령어가 안내됩니다.
 
 ---
 
@@ -62,7 +77,6 @@ bash install.sh
 `install.sh` 는 이 명령을 절대 실행하지 않습니다.
 
 **추가로**, 2번(시스템 업데이트) 선택 시 재빌드 전에 `backups/pre_update_날짜시간.db` 스냅샷을 자동으로 생성합니다.
-문제가 생기면 언제든 4번(복원)으로 되돌릴 수 있습니다.
 
 ---
 
@@ -77,13 +91,18 @@ bash install.sh   # → 3번 (백업) 또는 4번 (복원) 선택
 백업 파일은 호스트의 `./backups/` 디렉토리에 저장됩니다.
 최대 30개의 `.db` 파일을 보관하며, 초과분은 오래된 것부터 자동 삭제됩니다.
 
-### 관리자 패널 사용 (웹 UI)
+### 시스템 관리 페이지 (웹 UI)
 
-**관리자 패널 → 데이터베이스 백업** 에서:
+**보호소 관리 → 시스템 관리** (`/shelter/system`) 에서:
 - 수동 백업 / `.db` 파일 다운로드
 - `.db` 파일 업로드로 복원
 - 매주 월요일 오전 3시 자동 백업
 - 최근 12개 주간 백업 보관
+
+### 이메일 백업
+
+`.env`에 `SMTP_HOST`와 `BACKUP_EMAIL`이 설정되어 있으면 매주 자동 백업 파일이 이메일 첨부로 발송됩니다.
+`install.sh → 1번` 실행 중에 SMTP를 설정하거나 `.env` 파일에서 직접 수정할 수 있습니다.
 
 ---
 
@@ -108,7 +127,13 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 **로그인** 버튼을 클릭하면 보호소 관리 대시보드(`/shelter/dashboard`)로 이동합니다.
 
 > **최초 설치 후:** `install.sh → 1번` 실행 시 입력한 이메일과 비밀번호로 로그인합니다.
-> 데이터베이스는 **완전히 빈 상태**로 시작됩니다. 강아지를 등록하기 전에 **관리자 패널 → 보호소**에서 보호소를 먼저 추가하세요.
+> 데이터베이스는 **완전히 빈 상태**로 시작됩니다. 강아지를 등록하기 전에 **보호소 관리 → 보호소**에서 보호소를 먼저 추가하세요.
+
+### 비밀번호 분실
+
+로그인 페이지의 **"비밀번호를 잊으셨나요?"** 클릭 → 이메일 입력 → 받은 편지함에서 재설정 링크 클릭 (1시간 유효).
+
+> SMTP 설정이 필요합니다.
 
 ---
 
@@ -124,15 +149,16 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | `/shelter/dogs` | 강아지 등록·수정·삭제·이송·사망 처리 |
 | `/shelter/hospital` | 입원·퇴원 처리, 병원 기록 작성 |
 | `/shelter/adoption` | 임시 보호 및 입양 관리 전체 |
-| `/shelter/users` | 전체 사용자 생성·수정·삭제; 시스템 설정 탭에서 역할 표시명 편집 |
+| `/shelter/users` | 전체 사용자 생성·수정·삭제; 역할 표시명 편집 |
 | `/shelter/permissions` | 사용자별 세부 권한 조정 |
 | `/shelter/reports` | 강아지 명단 엑셀 내보내기 |
-| `/admin` | 공개 웹사이트 콘텐츠·갤러리·앱 설정·시스템 업데이트·백업 관리 |
+| `/shelter/system` | 시스템 업데이트, 데이터베이스 백업·복원 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 ---
 
 ### 보호소 관리자 (`SHELTER_ADMIN`)
-시스템 관리자와 동일한 보호소 운영 권한. 역할명 편집 및 시스템 설정은 불가.
+시스템 관리자와 동일한 보호소 운영 권한. 역할명 편집 불가.
 
 | 페이지 | 할 수 있는 작업 |
 |--------|----------------|
@@ -143,6 +169,8 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | `/shelter/adoption` | 전체 입양 관리 |
 | `/shelter/users` | 사용자 생성·수정·삭제 (SUPER_ADMIN 계정 관리 불가) |
 | `/shelter/reports` | 명단 엑셀 내보내기 |
+| `/shelter/system` | 시스템 업데이트, 데이터베이스 백업·복원 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 ---
 
@@ -158,6 +186,7 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | `/shelter/adoption` | 배정 보호소 입양 현황 조회 |
 | `/shelter/users` | 배정 보호소 케어 직원 조회·활성화/비활성화; 신규 직원 추가 |
 | `/shelter/reports` | 배정 보호소 명단 내보내기 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 ---
 
@@ -167,9 +196,10 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | 페이지 | 할 수 있는 작업 |
 |--------|----------------|
 | `/shelter/dashboard` | 통계 확인 |
-| `/shelter/dogs` | 전체 강아지 조회; 견사 카드에서 **임시 보호 가능** 표시 토글 |
+| `/shelter/dogs` | 전체 강아지 조회; **임시 보호 가능** 표시 토글 |
 | `/shelter/hospital` | 병원 기록 조회 |
 | `/shelter/adoption` | 임시 보호 시작·종료, 입양 처리 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 ---
 
@@ -182,6 +212,7 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | `/shelter/dogs` | 강아지 목록 및 견사 카드 조회 |
 | `/shelter/hospital` | 병원 기록 조회 |
 | `/shelter/adoption` | 입양 기록 조회 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 ---
 
@@ -192,17 +223,13 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 |--------|----------------|
 | `/shelter/dashboard` | 통계 확인 |
 | `/shelter/dogs` | 배정 보호소 강아지 목록 조회; 케이지 간 이송 |
+| `/shelter/profile` | 내 비밀번호 변경 |
 
 > 케어 직원 계정은 보호소 매니저가 생성합니다. 사용자 관리·병원·입양·보고서 페이지는 접근 불가합니다.
 
 ---
 
 ## 주요 기능
-
-### 공개 웹사이트
-- 메인 페이지 (히어로, 소개, 통계, 갤러리, CTA)
-- 단체 소개 / 문의 / 갤러리 페이지
-- 자원봉사 신청 폼
 
 ### 보호소 관리 시스템 (`/shelter`)
 
@@ -219,17 +246,8 @@ http://192.168.1.100:3000     (내부망 접속 — 서버 IP로 대체)
 | 자원봉사 신청 | 승인 / 거절 처리 |
 | 보고서 | 보호소 강아지 명단 엑셀 내보내기 |
 | 사용자 관리 | 역할 기반 접근 제어 + 계층 기반 권한 관리 |
-
-### 관리자 패널 (`/admin`)
-
-| 기능 | 설명 |
-|------|------|
-| 콘텐츠 편집 | 히어로, 소개, 연락처, 통계, 헤더, 푸터 |
-| 앱 설정 | 사이드바 이름, 로고, 브라우저 탭 제목 |
-| 역할명 편집 | 각 역할의 표시 이름 커스텀 (시스템 관리자 전용) |
-| 갤러리 관리 | 이미지 업로드 및 순서 관리 |
-| 시스템 업데이트 | GitHub Pull + Docker 재빌드 원클릭 |
-| 데이터베이스 백업 | 자동+수동 백업, 다운로드, 파일 업로드 복원 |
+| 시스템 관리 | 시스템 업데이트 (GitHub pull + Docker 재빌드), 데이터베이스 백업·복원 |
+| 내 프로필 | 비밀번호 변경 |
 
 ---
 
@@ -298,10 +316,11 @@ npx eas build --profile preview --platform android
 | 프론트엔드 | Next.js 15, TypeScript, Tailwind CSS |
 | 백엔드 | Express.js, TypeScript, Prisma ORM |
 | 데이터베이스 | SQLite (Docker 명명 볼륨) |
-| 인증 | JWT (HS256) |
-| 보안 | Helmet, CORS 화이트리스트, Rate Limiting |
+| 인증 | JWT (HS256, 알고리즘 고정) |
+| 보안 | Helmet, CORS 화이트리스트, Rate Limiting, UFW |
+| 이메일 | Nodemailer (SMTP) |
 | 컨테이너 | Docker, Docker Compose |
-| 스케줄러 | node-cron (주간 자동 백업) |
+| 스케줄러 | node-cron (주간 자동 백업 + 이메일 발송) |
 | 엑셀 | ExcelJS (스타일드 명단 내보내기) |
 | 모바일 | React Native (Expo), React Navigation |
 
@@ -316,10 +335,18 @@ JWT_SECRET=<96자 hex — 자동 생성>
 FRONTEND_URL=http://서버IP:3000
 API_URL=http://서버IP:3001/api
 UPLOADS_URL=http://서버IP:3001/uploads
-HOST_PROJECT_DIR=/shektercare_절대경로
+HOST_PROJECT_DIR=/sheltercare_절대경로
+
+# 선택 사항 — 이메일 기능 (백업 발송 + 비밀번호 재설정)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-email@gmail.com
+SMTP_PASS=your-app-password
+SMTP_FROM=noreply@yourdomain.com
+BACKUP_EMAIL=admin@yourdomain.com
 ```
 
-> `JWT_SECRET` 과 `FRONTEND_URL` 은 필수입니다. 설정하지 않으면 백엔드가 시작되지 않습니다.
+> `JWT_SECRET` 과 `FRONTEND_URL` 은 필수입니다. SMTP 변수는 선택 사항이며, 없으면 이메일 기능이 비활성화됩니다 (서버는 정상 작동).
 
 ---
 

@@ -24,6 +24,7 @@ const DB_PATH = path.isAbsolute(_dbRelPath)
 // Docker: /app/data/backups (db_data 볼륨에 포함 → 재시작해도 유지)
 // 로컬:   <backend>/backups
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
+export const BACKUP_DIR_PATH = BACKUP_DIR;
 const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
 
 console.log('[Backup] DB_PATH:', DB_PATH);
@@ -103,14 +104,15 @@ router.get('/list', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async 
 router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!fs.existsSync(DB_PATH)) {
-      res.status(500).json({ error: `DB 파일을 찾을 수 없습니다: ${DB_PATH}` });
+      console.error('[Backup] DB 파일을 찾을 수 없습니다:', DB_PATH);
+      res.status(500).json({ error: 'DB 파일을 찾을 수 없습니다.' });
       return;
     }
     const filename = createBackup();
     res.json({ success: true, filename, message: '백업이 생성되었습니다.' });
   } catch (error: any) {
     console.error('Backup error:', error);
-    res.status(500).json({ error: `백업 생성에 실패했습니다: ${error?.message || error}` });
+    res.status(500).json({ error: '백업 생성에 실패했습니다.' });
   }
 });
 
@@ -121,6 +123,13 @@ router.get('/download/:filename', authenticateToken, requireRole(UserRole.SUPER_
     const filePath = path.join(BACKUP_DIR, filename);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+    // Symlink traversal 방지: 실제 경로가 BACKUP_DIR 내부인지 확인
+    const realPath = fs.realpathSync(filePath);
+    const realBackupDir = fs.realpathSync(BACKUP_DIR);
+    if (!realPath.startsWith(realBackupDir + path.sep) && realPath !== realBackupDir) {
+      res.status(403).json({ error: '접근이 거부되었습니다.' });
       return;
     }
     res.download(filePath, filename);

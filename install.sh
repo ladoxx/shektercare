@@ -152,11 +152,13 @@ do_backup() {
     if [ -n "$jwt_secret" ]; then
       local db_basename
       db_basename=$(basename "$db_file")
+      # 이메일 첨부를 위해 컨테이너 백업 디렉토리에도 복사
+      docker cp "$db_file" "sheltercare-backend:/app/data/backups/$db_basename" 2>/dev/null || true
       curl -s -X POST "http://localhost:3001/api/backup/notify" \
         -H "X-Notify-Token: $jwt_secret" \
         -H "Content-Type: application/json" \
         -d "{\"filename\":\"$db_basename\"}" \
-        >/dev/null 2>&1 && info "백업 이메일 알림 전송됨" || true
+        >/dev/null 2>&1 && info "백업 이메일 발송 중..." || true
     fi
   fi
 

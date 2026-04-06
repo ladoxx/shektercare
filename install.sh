@@ -124,15 +124,35 @@ setup_ufw() {
 do_backup() {
   check_running
   mkdir -p "$BACKUP_DIR"
-  local ts
-  ts=$(date '+%Y%m%d_%H%M%S')
-  local db_file="$BACKUP_DIR/backup_${ts}.db"
-  local up_dir="$BACKUP_DIR/uploads_${ts}"
 
+  [ -f .env ] || err ".env 파일이 없습니다."
+  local jwt_secret
+  jwt_secret=$(grep "^JWT_SECRET=" .env | cut -d'=' -f2-)
+  [ -n "$jwt_secret" ] || err "JWT_SECRET을 읽을 수 없습니다."
+
+  # 컨테이너 내부에서 백업 생성 (이메일 첨부 보장)
   info "데이터베이스 백업 중..."
-  docker cp sheltercare-backend:/app/data/dev.db "$db_file" || err "DB 백업 실패"
-  ok "DB 백업 완료: backups/backup_${ts}.db"
+  local response
+  response=$(curl -s -X POST "http://localhost:3001/api/backup/create-from-shell" \
+    -H "X-Notify-Token: $jwt_secret" \
+    -H "Content-Type: application/json")
 
+  local filename
+  filename=$(echo "$response" | grep -o '"filename":"[^"]*"' | cut -d'"' -f4)
+  [ -n "$filename" ] || err "백업 생성 실패: $response"
+
+  ok "DB 백업 완료: $filename"
+
+  # 컨테이너 → 호스트 로컬 저장
+  local db_file="$BACKUP_DIR/$filename"
+  docker cp "sheltercare-backend:/app/data/backups/$filename" "$db_file" 2>/dev/null && \
+    ok "로컬 저장 완료: backups/$filename" || \
+    warn "로컬 저장 실패 (이메일 발송은 완료됨)"
+
+  # 업로드 파일 백업
+  local ts
+  ts=$(echo "$filename" | sed 's/backup_//' | sed 's/\.db//')
+  local up_dir="$BACKUP_DIR/uploads_${ts}"
   info "업로드 파일 백업 중..."
   docker cp sheltercare-backend:/app/uploads "$up_dir" 2>/dev/null && \
     ok "업로드 백업 완료: backups/uploads_${ts}/" || \
@@ -143,23 +163,6 @@ do_backup() {
   if [ "$count" -gt 30 ]; then
     ls -t "$BACKUP_DIR"/backup_*.db | tail -n +31 | xargs rm -f
     ok "오래된 백업 정리 완료 (30개 초과분 삭제)"
-  fi
-
-  # 백업 이메일 알림 (BACKUP_EMAIL 설정 시)
-  if [ -f .env ]; then
-    local jwt_secret
-    jwt_secret=$(grep "^JWT_SECRET=" .env | cut -d'=' -f2-)
-    if [ -n "$jwt_secret" ]; then
-      local db_basename
-      db_basename=$(basename "$db_file")
-      # 이메일 첨부를 위해 컨테이너 백업 디렉토리에도 복사
-      docker cp "$db_file" "sheltercare-backend:/app/data/backups/$db_basename" 2>/dev/null || true
-      curl -s -X POST "http://localhost:3001/api/backup/notify" \
-        -H "X-Notify-Token: $jwt_secret" \
-        -H "Content-Type: application/json" \
-        -d "{\"filename\":\"$db_basename\"}" \
-        >/dev/null 2>&1 && info "백업 이메일 발송 중..." || true
-    fi
   fi
 
   echo ""

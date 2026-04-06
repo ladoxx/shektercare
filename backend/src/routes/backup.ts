@@ -144,20 +144,26 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
   }
 });
 
-// POST /api/backup/notify — install.sh에서 호출 (X-Notify-Token: JWT_SECRET)
-router.post('/notify', async (req: Request, res: Response): Promise<void> => {
+// POST /api/backup/create-from-shell — install.sh에서 호출 (X-Notify-Token: JWT_SECRET)
+// 컨테이너 내부에서 백업 생성 → 이메일 첨부 파일 보장
+router.post('/create-from-shell', async (req: Request, res: Response): Promise<void> => {
   const token = req.headers['x-notify-token'];
   if (!token || token !== process.env.JWT_SECRET) {
     res.status(403).json({ error: '인증 실패' });
     return;
   }
-  const filename = path.basename(String(req.body?.filename || ''));
-  if (!filename || !filename.endsWith('.db')) {
-    res.status(400).json({ error: '파일명이 필요합니다.' });
-    return;
+  try {
+    if (!fs.existsSync(DB_PATH)) {
+      res.status(500).json({ error: 'DB 파일을 찾을 수 없습니다.' });
+      return;
+    }
+    const filename = createBackup();
+    sendBackupEmail(filename).catch(() => {});
+    res.json({ success: true, filename });
+  } catch (error) {
+    console.error('Backup create-from-shell error:', error);
+    res.status(500).json({ error: '백업 생성에 실패했습니다.' });
   }
-  sendBackupEmail(filename).catch(() => {});
-  res.json({ success: true });
 });
 
 // GET /api/backup/download/:filename

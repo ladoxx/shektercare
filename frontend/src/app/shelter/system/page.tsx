@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
-  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail,
+  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -34,6 +34,13 @@ export default function SystemPage() {
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [uploadingRestore, setUploadingRestore] = useState(false);
   const [uploadDrag, setUploadDrag] = useState(false);
+
+  // Backup schedule state (SUPER_ADMIN)
+  const [scheduleId, setScheduleId] = useState<string | null>(null);
+  const [scheduleEnabled, setScheduleEnabled] = useState(true);
+  const [scheduleDayOfWeek, setScheduleDayOfWeek] = useState(1); // 0=일 1=월 ... 6=토
+  const [scheduleHour, setScheduleHour] = useState(3);
+  const [scheduleSaving, setScheduleSaving] = useState(false);
 
   // Email template state
   type EmailTemplate = { id: string | null; subject: string; body: string };
@@ -61,7 +68,10 @@ export default function SystemPage() {
   useEffect(() => {
     api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
     loadBackups();
-    if (user?.role === UserRole.SUPER_ADMIN) loadEmailTemplates();
+    if (user?.role === UserRole.SUPER_ADMIN) {
+      loadEmailTemplates();
+      loadBackupSchedule();
+    }
   }, [user?.role]);
 
   const loadEmailTemplates = async () => {
@@ -102,6 +112,43 @@ export default function SystemPage() {
         setBackupTmpl(t => ({ ...t, id: created.data.id }));
       }
     } catch {}
+  };
+
+  const loadBackupSchedule = async () => {
+    try {
+      const res = await api.get('/content/all');
+      const all: any[] = res.data.content || [];
+      const item = all.find((c: any) => c.section === 'backup_schedule');
+      if (item) {
+        try {
+          const d = JSON.parse(item.content || '{}');
+          setScheduleId(item.id);
+          if (typeof d.enabled === 'boolean') setScheduleEnabled(d.enabled);
+          if (typeof d.dayOfWeek === 'number') setScheduleDayOfWeek(d.dayOfWeek);
+          if (typeof d.hour === 'number') setScheduleHour(d.hour);
+        } catch { setScheduleId(item.id); }
+      } else {
+        const created = await api.post('/content', {
+          section: 'backup_schedule',
+          title: '자동 백업 스케줄',
+          content: JSON.stringify({ enabled: true, dayOfWeek: 1, hour: 3 }),
+          isVisible: false,
+        });
+        setScheduleId(created.data.id);
+      }
+    } catch {}
+  };
+
+  const handleSaveSchedule = async () => {
+    if (!scheduleId) { toast.error('스케줄 ID를 찾을 수 없습니다.'); return; }
+    setScheduleSaving(true);
+    try {
+      await api.put(`/content/${scheduleId}`, {
+        content: JSON.stringify({ enabled: scheduleEnabled, dayOfWeek: scheduleDayOfWeek, hour: scheduleHour }),
+      });
+      toast.success('자동 백업 스케줄이 저장되었습니다.');
+    } catch { toast.error('저장에 실패했습니다.'); }
+    finally { setScheduleSaving(false); }
   };
 
   const handleSaveEmailTemplate = async (type: 'reset' | 'backup') => {
@@ -342,7 +389,13 @@ export default function SystemPage() {
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-gray-400 bg-gray-50 px-2 py-1 rounded-lg">매주 월요일 03:00 자동</span>
+            {user?.role === UserRole.SUPER_ADMIN && (
+              <span className={`text-xs px-2 py-1 rounded-lg ${scheduleEnabled ? 'text-green-600 bg-green-50' : 'text-gray-400 bg-gray-50'}`}>
+                {scheduleEnabled
+                  ? `매주 ${['일','월','화','수','목','금','토'][scheduleDayOfWeek]}요일 ${String(scheduleHour).padStart(2,'0')}:00 자동`
+                  : '자동 백업 꺼짐'}
+              </span>
+            )}
             <button
               onClick={handleCreateBackup}
               disabled={creatingBackup}
@@ -432,6 +485,76 @@ export default function SystemPage() {
           </label>
         </div>
       </div>
+      {/* 자동 백업 스케줄 — SUPER_ADMIN only */}
+      {user?.role === UserRole.SUPER_ADMIN && (
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Clock className="w-5 h-5 text-gray-600 flex-shrink-0" />
+            <div>
+              <h2 className="font-semibold text-gray-900">자동 백업 스케줄</h2>
+              <p className="text-xs text-gray-400 mt-0.5">매주 지정한 요일 · 시간에 자동으로 백업하고 이메일로 전송합니다.</p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {/* 활성화 토글 */}
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-gray-700">자동 백업 활성화</span>
+              <button
+                onClick={() => setScheduleEnabled(v => !v)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                  scheduleEnabled ? 'bg-korean-600' : 'bg-gray-200'
+                }`}
+              >
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  scheduleEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`} />
+              </button>
+            </div>
+
+            {scheduleEnabled && (
+              <div className="grid grid-cols-2 gap-4">
+                {/* 요일 */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">요일</label>
+                  <select
+                    value={scheduleDayOfWeek}
+                    onChange={e => setScheduleDayOfWeek(Number(e.target.value))}
+                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                  >
+                    {['일요일','월요일','화요일','수요일','목요일','금요일','토요일'].map((d, i) => (
+                      <option key={i} value={i}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+                {/* 시간 */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">시간</label>
+                  <select
+                    value={scheduleHour}
+                    onChange={e => setScheduleHour(Number(e.target.value))}
+                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                  >
+                    {Array.from({ length: 24 }, (_, i) => (
+                      <option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <button
+              onClick={handleSaveSchedule}
+              disabled={scheduleSaving}
+              className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+            >
+              {scheduleSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}
+              저장
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 이메일 템플릿 관리 — SUPER_ADMIN only */}
       {user?.role === UserRole.SUPER_ADMIN && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">

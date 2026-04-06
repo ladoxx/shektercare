@@ -20,8 +20,7 @@ import uploadRouter from './routes/upload.js';
 import volunteersRouter from './routes/volunteers.js';
 import systemRouter from './routes/system.js';
 import fosterRouter from './routes/foster.js';
-import backupRouter, { createBackup, BACKUP_DIR_PATH } from './routes/backup.js';
-import { sendMail } from './utils/mailer.js';
+import backupRouter, { createBackup, sendBackupEmail } from './routes/backup.js';
 import permissionsRouter from './routes/permissions.js';
 import { PrismaClient } from '@prisma/client';
 
@@ -153,25 +152,30 @@ app.listen(PORT, () => {
   }
 });
 
-// 매주 월요일 새벽 3시에 자동 백업
-cron.schedule('0 3 * * 1', async () => {
+// 매시간 실행 — DB에서 스케줄 읽어 조건 충족 시 자동 백업
+let lastAutoBackupKey = '';
+cron.schedule('0 * * * *', async () => {
   try {
-    const filename = createBackup();
-    console.log(`[Backup] 주간 자동 백업 완료: ${filename}`);
+    const now = new Date();
+    const runKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}`;
+    if (lastAutoBackupKey === runKey) return; // 같은 시간대 중복 실행 방지
 
-    const backupEmail = process.env.BACKUP_EMAIL;
-    if (backupEmail) {
-      const filePath = path.join(BACKUP_DIR_PATH, filename);
-      const DEFAULT_BACKUP_BODY = `<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`;
-      const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
-      const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
-      const subject = ((tData.subject as string) || '[ShelterCare] 주간 자동 백업 — {{filename}}')
-        .replace(/\{\{filename\}\}/g, filename);
-      const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
-        .replace(/\{\{filename\}\}/g, filename);
-      await sendMail({ to: backupEmail, subject, html, attachments: [{ filename, path: filePath }] });
-      console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
-    }
+    // DB에서 스케줄 설정 읽기 (없으면 기본값: 월요일 03시 활성)
+    const schedTmpl = await prisma.websiteContent.findFirst({ where: { section: 'backup_schedule' } });
+    const sched = schedTmpl?.content ? (() => { try { return JSON.parse(schedTmpl.content!); } catch { return {}; } })() : {};
+
+    const enabled: boolean = sched.enabled !== false;
+    if (!enabled) return;
+
+    const dayOfWeek: number = typeof sched.dayOfWeek === 'number' ? sched.dayOfWeek : 1; // 0=일, 1=월 ...
+    const hour: number = typeof sched.hour === 'number' ? sched.hour : 3;
+
+    if (now.getDay() !== dayOfWeek || now.getHours() !== hour) return;
+
+    lastAutoBackupKey = runKey;
+    const filename = createBackup();
+    console.log(`[Backup] 자동 백업 완료: ${filename}`);
+    await sendBackupEmail(filename);
   } catch (e) {
     console.error('[Backup] 자동 백업 실패:', e);
   }

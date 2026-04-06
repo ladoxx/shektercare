@@ -1,10 +1,14 @@
-import { Router, Response } from 'express';
+import { Router, Request, Response } from 'express';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import multer from 'multer';
+import { PrismaClient } from '@prisma/client';
+import { sendMail } from '../utils/mailer.js';
+
+const prisma = new PrismaClient();
 
 const router = Router();
 
@@ -29,6 +33,26 @@ const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
 
 console.log('[Backup] DB_PATH:', DB_PATH);
 console.log('[Backup] BACKUP_DIR:', BACKUP_DIR);
+
+const DEFAULT_BACKUP_BODY = `<p>백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`;
+
+export async function sendBackupEmail(filename: string): Promise<void> {
+  const backupEmail = process.env.BACKUP_EMAIL;
+  if (!backupEmail) return;
+  const filePath = path.join(BACKUP_DIR, filename);
+  try {
+    const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
+    const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
+    const subject = ((tData.subject as string) || '[ShelterCare] 백업 완료 — {{filename}}')
+      .replace(/\{\{filename\}\}/g, filename);
+    const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
+      .replace(/\{\{filename\}\}/g, filename);
+    await sendMail({ to: backupEmail, subject, html, attachments: [{ filename, path: filePath }] });
+    console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
+  } catch (e) {
+    console.error('[Backup] 이메일 발송 실패:', e);
+  }
+}
 
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
@@ -109,11 +133,29 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
       return;
     }
     const filename = createBackup();
+    // 백업 이메일 발송 (비동기, 실패해도 응답에 영향 없음)
+    sendBackupEmail(filename).catch(() => {});
     res.json({ success: true, filename, message: '백업이 생성되었습니다.' });
   } catch (error: any) {
     console.error('Backup error:', error);
     res.status(500).json({ error: '백업 생성에 실패했습니다.' });
   }
+});
+
+// POST /api/backup/notify — install.sh에서 호출 (X-Notify-Token: JWT_SECRET)
+router.post('/notify', async (req: Request, res: Response): Promise<void> => {
+  const token = req.headers['x-notify-token'];
+  if (!token || token !== process.env.JWT_SECRET) {
+    res.status(403).json({ error: '인증 실패' });
+    return;
+  }
+  const filename = path.basename(String(req.body?.filename || ''));
+  if (!filename || !filename.endsWith('.db')) {
+    res.status(400).json({ error: '파일명이 필요합니다.' });
+    return;
+  }
+  sendBackupEmail(filename).catch(() => {});
+  res.json({ success: true });
 });
 
 // GET /api/backup/download/:filename

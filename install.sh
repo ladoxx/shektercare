@@ -145,6 +145,21 @@ do_backup() {
     ok "오래된 백업 정리 완료 (30개 초과분 삭제)"
   fi
 
+  # 백업 이메일 알림 (BACKUP_EMAIL 설정 시)
+  if [ -f .env ]; then
+    local jwt_secret
+    jwt_secret=$(grep "^JWT_SECRET=" .env | cut -d'=' -f2-)
+    if [ -n "$jwt_secret" ]; then
+      local db_basename
+      db_basename=$(basename "$db_file")
+      curl -s -X POST "http://localhost:3001/api/backup/notify" \
+        -H "X-Notify-Token: $jwt_secret" \
+        -H "Content-Type: application/json" \
+        -d "{\"filename\":\"$db_basename\"}" \
+        >/dev/null 2>&1 && info "백업 이메일 알림 전송됨" || true
+    fi
+  fi
+
   echo ""
   ok "백업 완료 — $db_file"
 }
@@ -213,7 +228,7 @@ if [ "$CHOICE" = "1" ]; then
 
   echo ""
   echo -e "${BOLD}━━━ 이메일 (SMTP) 설정 — 선택 사항 ━━━━━━━━${NC}"
-  echo -e "${YELLOW}ℹ  주간 자동 백업 이메일 전송 및 비밀번호 재설정에 사용됩니다.${NC}"
+  echo -e "${YELLOW}ℹ  백업 이메일 전송(수동·자동 모두) 및 비밀번호 재설정에 사용됩니다.${NC}"
   echo -e "${YELLOW}   건너뛰려면 Enter를 누르세요.${NC}"
   echo ""
   read -p "SMTP 서버 주소 (예: smtp.gmail.com): " SMTP_HOST

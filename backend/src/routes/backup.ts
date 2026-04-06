@@ -4,7 +4,6 @@ import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import zlib from 'zlib';
 import multer from 'multer';
 import { PrismaClient } from '@prisma/client';
 import { sendMail } from '../utils/mailer.js';
@@ -43,7 +42,6 @@ export async function sendBackupEmail(filename: string): Promise<void> {
   const filePath = path.join(BACKUP_DIR, filename);
   const fileExists = fs.existsSync(filePath);
 
-  let gzPath: string | null = null;
   try {
     const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
     const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
@@ -51,21 +49,11 @@ export async function sendBackupEmail(filename: string): Promise<void> {
       .replace(/\{\{filename\}\}/g, filename);
     const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
       .replace(/\{\{filename\}\}/g, filename);
-
-    let attachments: { filename: string; path: string }[] | undefined;
-    if (fileExists) {
-      // .db 파일은 이메일 보안 필터에 차단될 수 있으므로 gzip으로 압축
-      gzPath = filePath + '.gz';
-      fs.writeFileSync(gzPath, zlib.gzipSync(fs.readFileSync(filePath)));
-      attachments = [{ filename: filename + '.gz', path: gzPath }];
-    }
-
+    const attachments = fileExists ? [{ filename, path: filePath }] : undefined;
     await sendMail({ to: backupEmail, subject, html, attachments });
     console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
   } catch (e) {
     console.error('[Backup] 이메일 발송 실패:', e);
-  } finally {
-    if (gzPath && fs.existsSync(gzPath)) fs.unlinkSync(gzPath);
   }
 }
 

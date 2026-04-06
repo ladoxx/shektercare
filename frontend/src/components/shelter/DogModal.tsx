@@ -53,6 +53,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState<Partial<Dog>>({});
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHospitalModal, setShowHospitalModal] = useState(false);
   const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -407,7 +408,10 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             {/* Header */}
             <div className="flex items-start gap-4">
               <div className="relative">
-                <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0">
+                <div
+                  className={`w-20 h-20 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0 ${photoUrl && !isEditing ? 'cursor-zoom-in' : ''}`}
+                  onClick={() => { if (photoUrl && !isEditing) setLightboxOpen(true); }}
+                >
                   {photoUrl ? (
                     <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
                   ) : (
@@ -423,6 +427,25 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   </label>
                 )}
               </div>
+
+              {/* Lightbox */}
+              {lightboxOpen && photoUrl && (
+                <div
+                  className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90"
+                  onClick={() => setLightboxOpen(false)}
+                >
+                  <img
+                    src={photoUrl}
+                    alt={dog.name}
+                    className="max-w-[90vw] max-h-[90vh] object-contain rounded-xl shadow-2xl"
+                    onClick={e => e.stopPropagation()}
+                  />
+                  <button
+                    className="absolute top-4 right-4 text-white/70 hover:text-white text-3xl leading-none"
+                    onClick={() => setLightboxOpen(false)}
+                  >✕</button>
+                </div>
+              )}
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
                   <h2 className="text-2xl font-bold text-gray-900">{dog.name}</h2>

@@ -31,10 +31,11 @@ const PORT = process.env.PORT || 3001;
 
 // ── 보안 헤더 (helmet) ──────────────────────────────────────────
 app.use(helmet({
-  crossOriginResourcePolicy: { policy: 'cross-origin' }, // 업로드 이미지 외부 접근 허용
+  crossOriginResourcePolicy: { policy: 'same-site' },
   xContentTypeOptions: true,
   xFrameOptions: { action: 'deny' },
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  contentSecurityPolicy: false, // CSP 비활성 (API 서버용)
 }));
 
 // ── CORS ─────────────────────────────────────────────────────────
@@ -61,12 +62,12 @@ app.use(cors({
 }));
 
 // ── Rate Limiting ────────────────────────────────────────────────
-// 로그인 전용: 15분에 20번
+// 로그인 전용: 15분에 5번
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 5,
   message: { error: '너무 많은 로그인 시도입니다. 15분 후 다시 시도하세요.' },
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
 });
 
@@ -75,7 +76,7 @@ const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 200,
   message: { error: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
 });
 
@@ -84,7 +85,7 @@ const sensitiveOpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: '너무 많은 요청입니다. 15분 후 다시 시도하세요.' },
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
 });
 
@@ -104,7 +105,7 @@ const volunteerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
   message: { error: '너무 많은 신청입니다. 1시간 후 다시 시도하세요.' },
-  standardHeaders: true,
+  standardHeaders: false,
   legacyHeaders: false,
 });
 

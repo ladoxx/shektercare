@@ -75,6 +75,15 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       return;
     }
 
+    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능
+    if (
+      (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
+      req.user.shelterId && req.user.shelterId !== shelterId
+    ) {
+      res.status(403).json({ error: '자신의 보호소에만 강아지를 등록할 수 있습니다.' });
+      return;
+    }
+
     const dogData: any = {
       id: uuidv4(),
       name,

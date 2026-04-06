@@ -138,6 +138,16 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
       res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
       return;
     }
+    // SQLite magic bytes 검증 (첫 16바이트: "SQLite format 3\000")
+    const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
+    const header = Buffer.alloc(16);
+    const fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, header, 0, 16, 0);
+    fs.closeSync(fd);
+    if (!header.equals(SQLITE_MAGIC)) {
+      res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
+      return;
+    }
     // 복원 전 현재 DB를 임시 백업
     const tempName = `before_restore_${Date.now()}.db`;
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
@@ -162,6 +172,18 @@ router.post('/upload-restore',
         return;
       }
       const uploadedPath = path.join(BACKUP_DIR, req.file.filename);
+
+      // SQLite magic bytes 검증
+      const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
+      const header = Buffer.alloc(16);
+      const fd = fs.openSync(uploadedPath, 'r');
+      fs.readSync(fd, header, 0, 16, 0);
+      fs.closeSync(fd);
+      if (!header.equals(SQLITE_MAGIC)) {
+        fs.unlinkSync(uploadedPath); // 잘못된 파일 즉시 삭제
+        res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
+        return;
+      }
 
       // 복원 전 현재 DB를 자동 백업
       const safeName = `before_upload_restore_${Date.now()}.db`;

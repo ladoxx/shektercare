@@ -168,9 +168,13 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       return;
     }
 
-    const updateData: any = { name, email, phone, role, shelterId, isActive };
-    if (password) {
-      updateData.password = await bcrypt.hash(password, 12);
+    const updateData: any = { name, email, phone, isActive };
+    if (password) updateData.password = await bcrypt.hash(password, 12);
+
+    // SHELTER_ADMIN은 role/shelterId 변경 불가 (SUPER_ADMIN만 가능)
+    if (req.user?.role === UserRole.SUPER_ADMIN) {
+      if (role !== undefined) updateData.role = role;
+      if (shelterId !== undefined) updateData.shelterId = shelterId;
     }
 
     const user = await (prisma.user as any).update({

@@ -257,7 +257,9 @@ router.delete('/:id/documents/:docId', authenticateToken,
       const docs = JSON.parse(record.documents || '[]');
       const doc = docs.find((d: any) => d.id === req.params.docId);
       if (doc) {
-        const filePath = path.join(__dirname, '..', '..', doc.url.replace('/uploads', 'uploads'));
+        // path.basename prevents path traversal attacks (e.g. ../../etc/passwd)
+        const safeFilename = path.basename(doc.url);
+        const filePath = path.join(uploadsDir, safeFilename);
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
       const updated = docs.filter((d: any) => d.id !== req.params.docId);

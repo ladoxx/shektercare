@@ -129,17 +129,15 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
       const resetLink = `${frontendUrl}/reset-password?token=${token}`;
 
-      await sendMail({
-        to: email,
-        subject: '[ShelterCare] 비밀번호 재설정',
-        html: `
-          <p>안녕하세요 <b>${user.name}</b>님,</p>
-          <p>비밀번호 재설정을 요청하셨습니다. 아래 링크를 클릭하여 새 비밀번호를 설정해 주세요.</p>
-          <p><a href="${resetLink}">${resetLink}</a></p>
-          <p>이 링크는 <b>1시간</b> 동안만 유효합니다.</p>
-          <p>본인이 요청하지 않으셨다면 이 이메일을 무시해 주세요.</p>
-        `,
-      });
+      const DEFAULT_RESET_BODY = `<p>안녕하세요 <b>{{name}}</b>님,</p><p>비밀번호 재설정을 요청하셨습니다. 아래 링크를 클릭하여 새 비밀번호를 설정해 주세요.</p><p><a href="{{resetLink}}">{{resetLink}}</a></p><p>이 링크는 <b>1시간</b> 동안만 유효합니다.</p><p>본인이 요청하지 않으셨다면 이 이메일을 무시해 주세요.</p>`;
+      const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_password_reset' } });
+      const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
+      const subject = (tData.subject as string) || '[ShelterCare] 비밀번호 재설정';
+      const html = ((tData.body as string) || DEFAULT_RESET_BODY)
+        .replace(/\{\{name\}\}/g, user.name)
+        .replace(/\{\{resetLink\}\}/g, resetLink);
+
+      await sendMail({ to: email, subject, html });
     }
 
     res.json({ message: '이메일을 확인해주세요. 계정이 존재하면 재설정 링크가 발송됩니다.' });

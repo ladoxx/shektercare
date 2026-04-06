@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
-  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus,
+  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -35,6 +35,21 @@ export default function SystemPage() {
   const [uploadingRestore, setUploadingRestore] = useState(false);
   const [uploadDrag, setUploadDrag] = useState(false);
 
+  // Email template state
+  type EmailTemplate = { id: string | null; subject: string; body: string };
+  const [activeEmailTab, setActiveEmailTab] = useState<'reset' | 'backup'>('reset');
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [resetTmpl, setResetTmpl] = useState<EmailTemplate>({
+    id: null,
+    subject: '[ShelterCare] 비밀번호 재설정',
+    body: '<p>안녕하세요 <b>{{name}}</b>님,</p><p>비밀번호 재설정을 요청하셨습니다. 아래 링크를 클릭하여 새 비밀번호를 설정해 주세요.</p><p><a href="{{resetLink}}">{{resetLink}}</a></p><p>이 링크는 <b>1시간</b> 동안만 유효합니다.</p><p>본인이 요청하지 않으셨다면 이 이메일을 무시해 주세요.</p>',
+  });
+  const [backupTmpl, setBackupTmpl] = useState<EmailTemplate>({
+    id: null,
+    subject: '[ShelterCare] 주간 자동 백업 — {{filename}}',
+    body: '<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>',
+  });
+
   useEffect(() => {
     if (!isLoading && user) {
       if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.SHELTER_ADMIN) {
@@ -46,7 +61,61 @@ export default function SystemPage() {
   useEffect(() => {
     api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
     loadBackups();
-  }, []);
+    if (user?.role === UserRole.SUPER_ADMIN) loadEmailTemplates();
+  }, [user?.role]);
+
+  const loadEmailTemplates = async () => {
+    try {
+      const res = await api.get('/content/all');
+      const all: any[] = res.data.content || [];
+
+      const resetItem = all.find((c: any) => c.section === 'email_password_reset');
+      if (resetItem) {
+        try {
+          const d = JSON.parse(resetItem.content || '{}');
+          setResetTmpl({ id: resetItem.id, subject: d.subject || resetTmpl.subject, body: d.body || resetTmpl.body });
+        } catch { setResetTmpl(t => ({ ...t, id: resetItem.id })); }
+      } else {
+        // Create default record in DB
+        const created = await api.post('/content', {
+          section: 'email_password_reset',
+          title: '비밀번호 재설정 이메일',
+          content: JSON.stringify({ subject: resetTmpl.subject, body: resetTmpl.body }),
+          isVisible: false,
+        });
+        setResetTmpl(t => ({ ...t, id: created.data.id }));
+      }
+
+      const backupItem = all.find((c: any) => c.section === 'email_backup_notification');
+      if (backupItem) {
+        try {
+          const d = JSON.parse(backupItem.content || '{}');
+          setBackupTmpl({ id: backupItem.id, subject: d.subject || backupTmpl.subject, body: d.body || backupTmpl.body });
+        } catch { setBackupTmpl(t => ({ ...t, id: backupItem.id })); }
+      } else {
+        const created = await api.post('/content', {
+          section: 'email_backup_notification',
+          title: '백업 알림 이메일',
+          content: JSON.stringify({ subject: backupTmpl.subject, body: backupTmpl.body }),
+          isVisible: false,
+        });
+        setBackupTmpl(t => ({ ...t, id: created.data.id }));
+      }
+    } catch {}
+  };
+
+  const handleSaveEmailTemplate = async (type: 'reset' | 'backup') => {
+    const tmpl = type === 'reset' ? resetTmpl : backupTmpl;
+    if (!tmpl.id) { toast.error('템플릿 ID를 찾을 수 없습니다.'); return; }
+    setEmailSaving(true);
+    try {
+      await api.put(`/content/${tmpl.id}`, {
+        content: JSON.stringify({ subject: tmpl.subject, body: tmpl.body }),
+      });
+      toast.success('저장되었습니다.');
+    } catch { toast.error('저장에 실패했습니다.'); }
+    finally { setEmailSaving(false); }
+  };
 
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
@@ -324,6 +393,7 @@ export default function SystemPage() {
         <p className="text-xs text-gray-400 mt-3">최대 12개 백업 보관 (약 3개월치). 오래된 백업은 자동 삭제됩니다.</p>
 
         {/* 파일 업로드 복원 */}
+
         <div className="mt-5 border-t border-gray-100 pt-5">
           <p className="text-sm font-semibold text-gray-700 mb-2">백업 파일로 복원</p>
           <p className="text-xs text-gray-400 mb-3">PC에 저장된 .db 백업 파일을 업로드하면 데이터가 복원됩니다.</p>
@@ -362,6 +432,81 @@ export default function SystemPage() {
           </label>
         </div>
       </div>
+      {/* 이메일 템플릿 관리 — SUPER_ADMIN only */}
+      {user?.role === UserRole.SUPER_ADMIN && (
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Mail className="w-5 h-5 text-gray-600 flex-shrink-0" />
+            <div>
+              <h2 className="font-semibold text-gray-900">이메일 템플릿 관리</h2>
+              <p className="text-xs text-gray-400 mt-0.5">시스템이 발송하는 이메일 제목과 본문을 수정합니다.</p>
+            </div>
+          </div>
+
+          {/* 탭 */}
+          <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-fit">
+            {(['reset', 'backup'] as const).map(tab => (
+              <button
+                key={tab}
+                onClick={() => setActiveEmailTab(tab)}
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                  activeEmailTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {tab === 'reset' ? '비밀번호 재설정' : '백업 알림'}
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const isReset = activeEmailTab === 'reset';
+            const tmpl = isReset ? resetTmpl : backupTmpl;
+            const setTmpl = isReset ? setResetTmpl : setBackupTmpl;
+            const vars = isReset ? ['{{name}}', '{{resetLink}}'] : ['{{filename}}'];
+
+            return (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    제목 (Subject)
+                  </label>
+                  <input
+                    type="text"
+                    value={tmpl.subject}
+                    onChange={e => setTmpl(t => ({ ...t, subject: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    본문 (HTML)
+                  </label>
+                  <textarea
+                    value={tmpl.body}
+                    onChange={e => setTmpl(t => ({ ...t, body: e.target.value }))}
+                    rows={12}
+                    className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent resize-y"
+                  />
+                  <p className="text-xs text-gray-400 mt-1.5">
+                    사용 가능한 변수:&nbsp;
+                    {vars.map(v => (
+                      <code key={v} className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 mr-1">{v}</code>
+                    ))}
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleSaveEmailTemplate(activeEmailTab)}
+                  disabled={emailSaving}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+                >
+                  {emailSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                  저장
+                </button>
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }

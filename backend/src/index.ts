@@ -23,6 +23,9 @@ import fosterRouter from './routes/foster.js';
 import backupRouter, { createBackup, BACKUP_DIR_PATH } from './routes/backup.js';
 import { sendMail } from './utils/mailer.js';
 import permissionsRouter from './routes/permissions.js';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -159,12 +162,14 @@ cron.schedule('0 3 * * 1', async () => {
     const backupEmail = process.env.BACKUP_EMAIL;
     if (backupEmail) {
       const filePath = path.join(BACKUP_DIR_PATH, filename);
-      await sendMail({
-        to: backupEmail,
-        subject: `[ShelterCare] 주간 자동 백업 — ${filename}`,
-        html: `<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>${filename}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`,
-        attachments: [{ filename, path: filePath }],
-      });
+      const DEFAULT_BACKUP_BODY = `<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`;
+      const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
+      const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
+      const subject = ((tData.subject as string) || '[ShelterCare] 주간 자동 백업 — {{filename}}')
+        .replace(/\{\{filename\}\}/g, filename);
+      const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
+        .replace(/\{\{filename\}\}/g, filename);
+      await sendMail({ to: backupEmail, subject, html, attachments: [{ filename, path: filePath }] });
       console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
     }
   } catch (e) {

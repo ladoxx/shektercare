@@ -40,6 +40,7 @@ export async function sendBackupEmail(filename: string): Promise<void> {
   const backupEmail = process.env.BACKUP_EMAIL;
   if (!backupEmail) return;
   const filePath = path.join(BACKUP_DIR, filename);
+  const fileExists = fs.existsSync(filePath);
   try {
     const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
     const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
@@ -47,7 +48,8 @@ export async function sendBackupEmail(filename: string): Promise<void> {
       .replace(/\{\{filename\}\}/g, filename);
     const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
       .replace(/\{\{filename\}\}/g, filename);
-    await sendMail({ to: backupEmail, subject, html, attachments: [{ filename, path: filePath }] });
+    const attachments = fileExists ? [{ filename, path: filePath }] : undefined;
+    await sendMail({ to: backupEmail, subject, html, attachments });
     console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
   } catch (e) {
     console.error('[Backup] 이메일 발송 실패:', e);

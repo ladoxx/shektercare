@@ -32,6 +32,9 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Nginx 리버스 프록시 신뢰 — X-Forwarded-For 헤더 허용 (rate-limit 정상 작동)
+app.set('trust proxy', 1);
+
 // ── 보안 헤더 (helmet) ──────────────────────────────────────────
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'same-site' },

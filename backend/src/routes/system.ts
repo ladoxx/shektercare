@@ -244,12 +244,23 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
 
     fs.writeFileSync(envPath, content, 'utf-8');
 
+    // ── Nginx config rewrite (IP block) ─────────────────────────
+    if (domain !== undefined || blockIpAccess !== undefined) {
+      const nginxPath = path.join(projectDir, 'nginx.conf');
+      const ipBlockRule = blockIpAccess
+        ? `\n    # Block direct IP access\n    if ($host ~* "^\\\\d{1,3}\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}(:\\\\d+)?$") {\n      return 403;\n    }\n`
+        : '';
+      const nginxConf = `events {\n  worker_connections 1024;\n}\n\nhttp {\n  include       /etc/nginx/mime.types;\n  default_type  application/octet-stream;\n\n  upstream frontend {\n    server frontend:3000;\n  }\n\n  upstream backend {\n    server backend:3001;\n  }\n\n  server {\n    listen 80;\n    server_name _;\n${ipBlockRule}\n    location /api/ {\n      proxy_pass         http://backend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Real-IP $remote_addr;\n      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;\n      proxy_set_header   X-Forwarded-Proto $scheme;\n      client_max_body_size 10m;\n    }\n\n    location /uploads/ {\n      proxy_pass         http://backend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Forwarded-Proto $scheme;\n    }\n\n    location / {\n      proxy_pass         http://frontend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Real-IP $remote_addr;\n      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;\n      proxy_http_version 1.1;\n      proxy_set_header   Upgrade $http_upgrade;\n      proxy_set_header   Connection 'upgrade';\n      proxy_cache_bypass $http_upgrade;\n    }\n  }\n}\n`;
+      try { fs.writeFileSync(nginxPath, nginxConf, 'utf-8'); } catch { /* ignore if can't write */ }
+    }
+
     // Respond before restart so client gets the response
     res.json({ success: true, message: '설정이 저장되었습니다. 서버가 재시작됩니다.' });
 
     // `up -d` (not restart) so docker re-reads .env and applies new env vars
+    // Also restart nginx to pick up new nginx.conf
     setTimeout(() => {
-      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend'], {
+      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend', 'nginx'], {
         cwd: projectDir,
         detached: true,
         stdio: 'ignore',

@@ -694,22 +694,120 @@ elif [ "$CHOICE" = "7" ]; then
 
   case "$IP_CHOICE" in
     a)
-      warn "포트 3000/3001을 닫습니다. 이후 IP로 직접 접속 불가능합니다."
-      warn "도메인(port 80)으로는 계속 접근 가능합니다."
+      warn "IP로 직접 접속이 불가능해집니다 (포트 80 포함)."
+      warn "도메인이 설정되어 있어야 계속 접근 가능합니다."
       read -p "계속하시겠습니까? (y/N): " CONFIRM
       [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
+      # UFW: 포트 3000/3001 닫기
       ufw delete allow 3000/tcp 2>/dev/null || true
       ufw delete allow 3001/tcp 2>/dev/null || true
       ufw --force enable
-      ok "포트 3000/3001 차단 완료 — IP 직접 접근이 비활성화되었습니다."
-      info "도메인으로 접속 가능: http://$(grep '^FRONTEND_URL=' .env 2>/dev/null | cut -d'=' -f2- | sed 's|https\?://||' | sed 's|/.*||')"
+      # Nginx: IP 요청 차단 규칙 추가
+      cat > nginx.conf << 'NGINXEOF'
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  server {
+    listen 80;
+    server_name _;
+
+    # Block direct IP access
+    if ($host ~* "^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$") {
+      return 403;
+    }
+
+    location /api/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      client_max_body_size 10m;
+    }
+
+    location /uploads/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+      proxy_pass         http://frontend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header   Upgrade $http_upgrade;
+      proxy_set_header   Connection 'upgrade';
+      proxy_cache_bypass $http_upgrade;
+    }
+  }
+}
+NGINXEOF
+      docker compose restart nginx 2>/dev/null || true
+      ok "IP 접근 차단 완료 (UFW + Nginx)"
       ;;
     b)
-      info "포트 3000/3001을 엽니다..."
+      info "IP 접근을 허용합니다..."
+      # UFW: 포트 3000/3001 열기
       ufw allow 3000/tcp
       ufw allow 3001/tcp
       ufw --force enable
-      ok "포트 3000/3001 허용 완료 — IP 직접 접근이 활성화되었습니다."
+      # Nginx: IP 차단 규칙 제거
+      cat > nginx.conf << 'NGINXEOF'
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  server {
+    listen 80;
+    server_name _;
+
+    location /api/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      client_max_body_size 10m;
+    }
+
+    location /uploads/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+      proxy_pass         http://frontend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header   Upgrade $http_upgrade;
+      proxy_set_header   Connection 'upgrade';
+      proxy_cache_bypass $http_upgrade;
+    }
+  }
+}
+NGINXEOF
+      docker compose restart nginx 2>/dev/null || true
+      ok "IP 접근 허용 완료 (UFW + Nginx)"
       ;;
     *)
       warn "잘못된 선택입니다. a 또는 b를 입력하세요."

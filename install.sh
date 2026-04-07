@@ -181,8 +181,9 @@ echo "  3) 백업 만들기     (DB + 업로드 파일 로컬 저장)"
 echo "  4) 백업에서 복원   (저장된 백업으로 DB 되돌리기)"
 echo "  5) 모바일 앱 빌드  (Android APK 생성)"
 echo "  6) 로그 보기       (백엔드 / 프론트엔드 로그)"
+echo "  7) IP 접근 관리    (포트 3000/3001 열기 · 닫기)"
 echo ""
-read -p "선택 (1/2/3/4/5/6): " CHOICE
+read -p "선택 (1-7): " CHOICE
 echo ""
 
 # ════════════════════════════════════════════════════════
@@ -663,7 +664,60 @@ elif [ "$CHOICE" = "6" ]; then
       ;;
   esac
 
+# ════════════════════════════════════════════════════════
+# 7번 — IP 접근 관리 (UFW 포트 3000/3001)
+# ════════════════════════════════════════════════════════
+elif [ "$CHOICE" = "7" ]; then
+
+  echo -e "${BOLD}━━━ IP 접근 관리 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+  echo ""
+
+  if ! command -v ufw >/dev/null 2>&1; then
+    err "UFW가 설치되어 있지 않습니다. 설치: apt install ufw"
+  fi
+
+  # 현재 상태 확인
+  PORT3000=$(ufw status | grep -c "3000/tcp.*ALLOW" 2>/dev/null || echo "0")
+  PORT3001=$(ufw status | grep -c "3001/tcp.*ALLOW" 2>/dev/null || echo "0")
+
+  if [ "$PORT3000" -gt 0 ] || [ "$PORT3001" -gt 0 ]; then
+    echo -e "  현재 상태: ${GREEN}${BOLD}IP 접근 허용됨${NC} (포트 3000/3001 열림)"
+  else
+    echo -e "  현재 상태: ${RED}${BOLD}IP 접근 차단됨${NC} (포트 3000/3001 닫힘)"
+  fi
+  echo ""
+  echo "  a) IP 접근 차단  — 포트 3000/3001 닫기 (도메인만 사용)"
+  echo "  b) IP 접근 허용  — 포트 3000/3001 열기 (IP 직접 접속 가능)"
+  echo ""
+  read -p "선택 (a/b, 취소: Enter): " IP_CHOICE
+  [ -z "$IP_CHOICE" ] && { echo "취소되었습니다."; exit 0; }
+
+  case "$IP_CHOICE" in
+    a)
+      warn "포트 3000/3001을 닫습니다. 이후 IP로 직접 접속 불가능합니다."
+      warn "도메인(port 80)으로는 계속 접근 가능합니다."
+      read -p "계속하시겠습니까? (y/N): " CONFIRM
+      [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
+      ufw delete allow 3000/tcp 2>/dev/null || true
+      ufw delete allow 3001/tcp 2>/dev/null || true
+      ufw --force enable
+      ok "포트 3000/3001 차단 완료 — IP 직접 접근이 비활성화되었습니다."
+      info "도메인으로 접속 가능: http://$(grep '^FRONTEND_URL=' .env 2>/dev/null | cut -d'=' -f2- | sed 's|https\?://||' | sed 's|/.*||')"
+      ;;
+    b)
+      info "포트 3000/3001을 엽니다..."
+      ufw allow 3000/tcp
+      ufw allow 3001/tcp
+      ufw --force enable
+      ok "포트 3000/3001 허용 완료 — IP 직접 접근이 활성화되었습니다."
+      ;;
+    *)
+      warn "잘못된 선택입니다. a 또는 b를 입력하세요."
+      exit 1
+      ;;
+  esac
+
 else
-  warn "잘못된 선택입니다. 1~6 중에서 입력하세요."
+  warn "잘못된 선택입니다. 1~7 중에서 입력하세요."
   exit 1
 fi

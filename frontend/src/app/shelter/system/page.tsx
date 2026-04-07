@@ -36,7 +36,7 @@ export default function SystemPage() {
   const [uploadDrag, setUploadDrag] = useState(false);
 
   // Server config state (SUPER_ADMIN)
-  const [serverConfigTab, setServerConfigTab] = useState<'domain' | 'smtp'>('domain');
+  const [serverConfigTab, setServerConfigTab] = useState<'domain' | 'smtp' | 'email'>('domain');
   const [serverDomain, setServerDomain] = useState('');
   const [serverHttps, setServerHttps] = useState(false);
   const [serverBlockIp, setServerBlockIp] = useState(false);
@@ -506,8 +506,48 @@ export default function SystemPage() {
         )}
         <p className="text-xs text-gray-400 mt-3">최대 12개 백업 보관 (약 3개월치). 오래된 백업은 자동 삭제됩니다.</p>
 
-        {/* 파일 업로드 복원 */}
+        {/* 자동 백업 스케줄 — SUPER_ADMIN only */}
+        {user?.role === UserRole.SUPER_ADMIN && (
+          <div className="mt-5 border-t border-gray-100 pt-5">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-semibold text-gray-700">자동 백업 스케줄</p>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-gray-600">자동 백업 활성화</span>
+                <button onClick={() => setScheduleEnabled(v => !v)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${scheduleEnabled ? 'bg-korean-600' : 'bg-gray-200'}`}>
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${scheduleEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              {scheduleEnabled && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">요일</label>
+                    <select value={scheduleDayOfWeek} onChange={e => setScheduleDayOfWeek(Number(e.target.value))}
+                      className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent">
+                      {['일요일','월요일','화요일','수요일','목요일','금요일','토요일'].map((d, i) => <option key={i} value={i}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">시간</label>
+                    <select value={scheduleHour} onChange={e => setScheduleHour(Number(e.target.value))}
+                      className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent">
+                      {Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+              <button onClick={handleSaveSchedule} disabled={scheduleSaving}
+                className="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">
+                {scheduleSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Clock className="w-3.5 h-3.5" />}
+                스케줄 저장
+              </button>
+            </div>
+          </div>
+        )}
 
+        {/* 파일 업로드 복원 */}
         <div className="mt-5 border-t border-gray-100 pt-5">
           <p className="text-sm font-semibold text-gray-700 mb-2">백업 파일로 복원</p>
           <p className="text-xs text-gray-400 mb-3">PC에 저장된 .db 백업 파일을 업로드하면 데이터가 복원됩니다.</p>
@@ -558,8 +598,8 @@ export default function SystemPage() {
           </div>
 
           {/* 탭 */}
-          <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-fit">
-            {(['domain', 'smtp'] as const).map(tab => (
+          <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-fit flex-wrap">
+            {(['domain', 'smtp', 'email'] as const).map(tab => (
               <button
                 key={tab}
                 onClick={() => setServerConfigTab(tab)}
@@ -567,12 +607,46 @@ export default function SystemPage() {
                   serverConfigTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
                 }`}
               >
-                {tab === 'domain' ? '도메인' : 'SMTP'}
+                {tab === 'domain' ? '도메인' : tab === 'smtp' ? 'SMTP' : '이메일 템플릿'}
               </button>
             ))}
           </div>
 
-          {serverConfigTab === 'domain' ? (
+          {serverConfigTab === 'email' ? (
+            <div className="space-y-4">
+              <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                {(['reset', 'backup'] as const).map(tab => (
+                  <button key={tab} onClick={() => setActiveEmailTab(tab)}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${activeEmailTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                    {tab === 'reset' ? '비밀번호 재설정' : '백업 알림'}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const isReset = activeEmailTab === 'reset';
+                const tmpl = isReset ? resetTmpl : backupTmpl;
+                const setTmpl = isReset ? setResetTmpl : setBackupTmpl;
+                const vars = isReset ? ['{{name}}', '{{resetLink}}'] : ['{{filename}}'];
+                return (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">제목 (Subject)</label>
+                      <input type="text" value={tmpl.subject} onChange={e => setTmpl(t => ({ ...t, subject: e.target.value }))}
+                        className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">본문 (HTML)</label>
+                      <textarea value={tmpl.body} onChange={e => setTmpl(t => ({ ...t, body: e.target.value }))} rows={10}
+                        className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent resize-y" />
+                      <p className="text-xs text-gray-400 mt-1.5">사용 가능한 변수:&nbsp;
+                        {vars.map(v => <code key={v} className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 mr-1">{v}</code>)}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : serverConfigTab === 'domain' ? (
             <div className="space-y-4">
               {currentFrontendUrl && (
                 <div className="text-xs text-gray-400 bg-gray-50 px-3 py-2 rounded-xl">
@@ -669,162 +743,19 @@ export default function SystemPage() {
           )}
 
           <button
-            onClick={handleSaveServerConfig}
-            disabled={serverConfigSaving}
+            onClick={serverConfigTab === 'email' ? () => handleSaveEmailTemplate(activeEmailTab) : handleSaveServerConfig}
+            disabled={serverConfigSaving || emailSaving}
             className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
           >
-            {serverConfigSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-            적용
+            {(serverConfigSaving || emailSaving) ? <Loader2 className="w-4 h-4 animate-spin" /> : serverConfigTab === 'email' ? <Mail className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+            저장
           </button>
-          <p className="text-xs text-gray-400 mt-2">저장 후 서버가 약 10초 내 재시작됩니다.</p>
+          {serverConfigTab !== 'email' && (
+            <p className="text-xs text-gray-400 mt-2">저장 후 서버가 약 10초 내 재시작됩니다.</p>
+          )}
         </div>
       )}
 
-      {/* 자동 백업 스케줄 — SUPER_ADMIN only */}
-      {user?.role === UserRole.SUPER_ADMIN && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <Clock className="w-5 h-5 text-gray-600 flex-shrink-0" />
-            <div>
-              <h2 className="font-semibold text-gray-900">자동 백업 스케줄</h2>
-              <p className="text-xs text-gray-400 mt-0.5">매주 지정한 요일 · 시간에 자동으로 백업하고 이메일로 전송합니다.</p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            {/* 활성화 토글 */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-gray-700">자동 백업 활성화</span>
-              <button
-                onClick={() => setScheduleEnabled(v => !v)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  scheduleEnabled ? 'bg-korean-600' : 'bg-gray-200'
-                }`}
-              >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                  scheduleEnabled ? 'translate-x-6' : 'translate-x-1'
-                }`} />
-              </button>
-            </div>
-
-            {scheduleEnabled && (
-              <div className="grid grid-cols-2 gap-4">
-                {/* 요일 */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">요일</label>
-                  <select
-                    value={scheduleDayOfWeek}
-                    onChange={e => setScheduleDayOfWeek(Number(e.target.value))}
-                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
-                  >
-                    {['일요일','월요일','화요일','수요일','목요일','금요일','토요일'].map((d, i) => (
-                      <option key={i} value={i}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-                {/* 시간 */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">시간</label>
-                  <select
-                    value={scheduleHour}
-                    onChange={e => setScheduleHour(Number(e.target.value))}
-                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
-                  >
-                    {Array.from({ length: 24 }, (_, i) => (
-                      <option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
-            <button
-              onClick={handleSaveSchedule}
-              disabled={scheduleSaving}
-              className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
-            >
-              {scheduleSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}
-              저장
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 이메일 템플릿 관리 — SUPER_ADMIN only */}
-      {user?.role === UserRole.SUPER_ADMIN && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <Mail className="w-5 h-5 text-gray-600 flex-shrink-0" />
-            <div>
-              <h2 className="font-semibold text-gray-900">이메일 템플릿 관리</h2>
-              <p className="text-xs text-gray-400 mt-0.5">시스템이 발송하는 이메일 제목과 본문을 수정합니다.</p>
-            </div>
-          </div>
-
-          {/* 탭 */}
-          <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-fit">
-            {(['reset', 'backup'] as const).map(tab => (
-              <button
-                key={tab}
-                onClick={() => setActiveEmailTab(tab)}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                  activeEmailTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}
-              >
-                {tab === 'reset' ? '비밀번호 재설정' : '백업 알림'}
-              </button>
-            ))}
-          </div>
-
-          {(() => {
-            const isReset = activeEmailTab === 'reset';
-            const tmpl = isReset ? resetTmpl : backupTmpl;
-            const setTmpl = isReset ? setResetTmpl : setBackupTmpl;
-            const vars = isReset ? ['{{name}}', '{{resetLink}}'] : ['{{filename}}'];
-
-            return (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    제목 (Subject)
-                  </label>
-                  <input
-                    type="text"
-                    value={tmpl.subject}
-                    onChange={e => setTmpl(t => ({ ...t, subject: e.target.value }))}
-                    className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    본문 (HTML)
-                  </label>
-                  <textarea
-                    value={tmpl.body}
-                    onChange={e => setTmpl(t => ({ ...t, body: e.target.value }))}
-                    rows={12}
-                    className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent resize-y"
-                  />
-                  <p className="text-xs text-gray-400 mt-1.5">
-                    사용 가능한 변수:&nbsp;
-                    {vars.map(v => (
-                      <code key={v} className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 mr-1">{v}</code>
-                    ))}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleSaveEmailTemplate(activeEmailTab)}
-                  disabled={emailSaving}
-                  className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  {emailSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                  저장
-                </button>
-              </div>
-            );
-          })()}
-        </div>
-      )}
     </div>
   );
 }

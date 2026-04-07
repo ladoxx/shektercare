@@ -247,9 +247,9 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
     // Respond before restart so client gets the response
     res.json({ success: true, message: '설정이 저장되었습니다. 서버가 재시작됩니다.' });
 
-    // Restart backend + frontend (not rebuild — env vars re-read on start)
+    // `up -d` (not restart) so docker re-reads .env and applies new env vars
     setTimeout(() => {
-      spawn('docker', ['compose', 'restart', 'backend', 'frontend'], {
+      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend'], {
         cwd: projectDir,
         detached: true,
         stdio: 'ignore',

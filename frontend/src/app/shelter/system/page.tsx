@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
-  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock,
+  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -34,6 +34,21 @@ export default function SystemPage() {
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [uploadingRestore, setUploadingRestore] = useState(false);
   const [uploadDrag, setUploadDrag] = useState(false);
+
+  // Server config state (SUPER_ADMIN)
+  const [serverConfigTab, setServerConfigTab] = useState<'domain' | 'smtp'>('domain');
+  const [serverDomain, setServerDomain] = useState('');
+  const [serverHttps, setServerHttps] = useState(false);
+  const [serverBlockIp, setServerBlockIp] = useState(false);
+  const [currentFrontendUrl, setCurrentFrontendUrl] = useState('');
+  const [smtpHost, setSmtpHost] = useState('');
+  const [smtpPort, setSmtpPort] = useState('587');
+  const [smtpUser, setSmtpUser] = useState('');
+  const [smtpPass, setSmtpPass] = useState('');
+  const [smtpShowPass, setSmtpShowPass] = useState(false);
+  const [smtpFrom, setSmtpFrom] = useState('');
+  const [smtpBackupEmail, setSmtpBackupEmail] = useState('');
+  const [serverConfigSaving, setServerConfigSaving] = useState(false);
 
   // Backup schedule state (SUPER_ADMIN)
   const [scheduleId, setScheduleId] = useState<string | null>(null);
@@ -71,6 +86,7 @@ export default function SystemPage() {
     if (user?.role === UserRole.SUPER_ADMIN) {
       loadEmailTemplates();
       loadBackupSchedule();
+      loadServerConfig();
     }
   }, [user?.role]);
 
@@ -112,6 +128,51 @@ export default function SystemPage() {
         setBackupTmpl(t => ({ ...t, id: created.data.id }));
       }
     } catch {}
+  };
+
+  const loadServerConfig = async () => {
+    try {
+      const res = await api.get('/system/server-config');
+      const d = res.data;
+      setServerDomain(d.domain || '');
+      setServerHttps(d.useHttps || false);
+      setServerBlockIp(d.ipAccessBlocked || false);
+      setCurrentFrontendUrl(d.currentFrontendUrl || '');
+      if (d.smtp) {
+        setSmtpHost(d.smtp.host || '');
+        setSmtpPort(d.smtp.port || '587');
+        setSmtpUser(d.smtp.user || '');
+        setSmtpFrom(d.smtp.from || '');
+        setSmtpBackupEmail(d.smtp.backupEmail || '');
+      }
+    } catch {}
+  };
+
+  const handleSaveServerConfig = async () => {
+    setServerConfigSaving(true);
+    try {
+      const body: any = {};
+      if (serverConfigTab === 'domain') {
+        if (!serverDomain.trim()) { toast.error('도메인 주소를 입력하세요.'); setServerConfigSaving(false); return; }
+        body.domain = serverDomain.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+        body.useHttps = serverHttps;
+        body.blockIpAccess = serverBlockIp;
+      } else {
+        body.smtp = {
+          host: smtpHost,
+          port: smtpPort,
+          user: smtpUser,
+          ...(smtpPass ? { pass: smtpPass } : {}),
+          from: smtpFrom,
+          backupEmail: smtpBackupEmail,
+        };
+      }
+      await api.post('/system/server-config', body);
+      toast.success('저장되었습니다. 서버가 재시작됩니다 (~10초)');
+      setSmtpPass('');
+      setTimeout(() => loadServerConfig(), 12000);
+    } catch { toast.error('저장에 실패했습니다.'); }
+    finally { setServerConfigSaving(false); }
   };
 
   const loadBackupSchedule = async () => {
@@ -485,6 +546,140 @@ export default function SystemPage() {
           </label>
         </div>
       </div>
+      {/* 서버 설정 (도메인 + SMTP) — SUPER_ADMIN only */}
+      {user?.role === UserRole.SUPER_ADMIN && (
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Globe className="w-5 h-5 text-gray-600 flex-shrink-0" />
+            <div>
+              <h2 className="font-semibold text-gray-900">서버 설정</h2>
+              <p className="text-xs text-gray-400 mt-0.5">도메인 및 이메일(SMTP) 설정을 관리합니다.</p>
+            </div>
+          </div>
+
+          {/* 탭 */}
+          <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-fit">
+            {(['domain', 'smtp'] as const).map(tab => (
+              <button
+                key={tab}
+                onClick={() => setServerConfigTab(tab)}
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                  serverConfigTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {tab === 'domain' ? '도메인' : 'SMTP'}
+              </button>
+            ))}
+          </div>
+
+          {serverConfigTab === 'domain' ? (
+            <div className="space-y-4">
+              {currentFrontendUrl && (
+                <div className="text-xs text-gray-400 bg-gray-50 px-3 py-2 rounded-xl">
+                  현재 주소: <span className="font-mono text-gray-600">{currentFrontendUrl}</span>
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">도메인 주소</label>
+                <input
+                  type="text"
+                  value={serverDomain}
+                  onChange={e => setServerDomain(e.target.value)}
+                  placeholder="example.com"
+                  className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                />
+                <p className="text-xs text-gray-400 mt-1">포트 없이 입력 (예: shelter.mysite.com)</p>
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-medium text-gray-700">HTTPS 사용</span>
+                  <p className="text-xs text-gray-400 mt-0.5">SSL 인증서 및 리버스 프록시 설정이 필요합니다</p>
+                </div>
+                <button
+                  onClick={() => setServerHttps(v => !v)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${serverHttps ? 'bg-korean-600' : 'bg-gray-200'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${serverHttps ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-medium text-gray-700">IP 접근 차단</span>
+                  <p className="text-xs text-gray-400 mt-0.5">활성화 시 IP 주소로 직접 접속 불가 — 도메인만 가능</p>
+                </div>
+                <button
+                  onClick={() => setServerBlockIp(v => !v)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${serverBlockIp ? 'bg-red-500' : 'bg-gray-200'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${serverBlockIp ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">SMTP 서버</label>
+                  <input type="text" value={smtpHost} onChange={e => setSmtpHost(e.target.value)}
+                    placeholder="smtp.gmail.com"
+                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">포트</label>
+                  <input type="text" value={smtpPort} onChange={e => setSmtpPort(e.target.value)}
+                    placeholder="587"
+                    className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">SMTP 사용자</label>
+                <input type="text" value={smtpUser} onChange={e => setSmtpUser(e.target.value)}
+                  placeholder="user@gmail.com"
+                  className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">비밀번호 (앱 비밀번호)</label>
+                <div className="relative">
+                  <input
+                    type={smtpShowPass ? 'text' : 'password'}
+                    value={smtpPass}
+                    onChange={e => setSmtpPass(e.target.value)}
+                    placeholder="빈칸 = 변경 안 함"
+                    className="w-full border border-gray-300 rounded-xl px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                  />
+                  <button type="button" onClick={() => setSmtpShowPass(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                    {smtpShowPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">발신자 이메일</label>
+                <input type="email" value={smtpFrom} onChange={e => setSmtpFrom(e.target.value)}
+                  placeholder="noreply@example.com"
+                  className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">백업 수신 이메일</label>
+                <input type="email" value={smtpBackupEmail} onChange={e => setSmtpBackupEmail(e.target.value)}
+                  placeholder="admin@example.com"
+                  className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent" />
+              </div>
+            </div>
+          )}
+
+          <button
+            onClick={handleSaveServerConfig}
+            disabled={serverConfigSaving}
+            className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+          >
+            {serverConfigSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
+            적용
+          </button>
+          <p className="text-xs text-gray-400 mt-2">저장 후 서버가 약 10초 내 재시작됩니다.</p>
+        </div>
+      )}
+
       {/* 자동 백업 스케줄 — SUPER_ADMIN only */}
       {user?.role === UserRole.SUPER_ADMIN && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-6">

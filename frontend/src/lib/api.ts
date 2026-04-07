@@ -1,11 +1,17 @@
 import axios from 'axios';
 
 // 브라우저에서 현재 접속 중인 호스트를 기준으로 API URL을 자동 결정
-// localhost → localhost:3001, 192.168.x.x → 192.168.x.x:3001, 도메인 → 도메인:3001
+// port 80/443 (Nginx) → 상대 경로 /api 사용
+// port 3000 (직접 접속) → hostname:3001/api 사용
 function getApiUrl(): string {
   if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    return `http://${host}:3001/api`;
+    const port = window.location.port;
+    if (!port || port === '80' || port === '443') {
+      // Nginx 경유 접속 — 같은 호스트의 /api로 프록시됨
+      return `${window.location.protocol}//${window.location.host}/api`;
+    }
+    // 직접 접속 (port 3000) — 백엔드 포트 3001로 직접
+    return `${window.location.protocol}//${window.location.hostname}:3001/api`;
   }
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 }

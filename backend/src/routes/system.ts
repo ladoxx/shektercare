@@ -4,6 +4,7 @@ import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import fs from 'fs';
 
 const router = Router();
 
@@ -162,6 +163,102 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_r
       updateState.step = 'complete';
     }
   });
+});
+
+// GET /api/system/server-config
+router.get('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_req: AuthRequest, res: Response): void => {
+  const frontendUrl = process.env.FRONTEND_URL || '';
+  let domain = '';
+  let useHttps = false;
+  try {
+    const u = new URL(frontendUrl);
+    domain = /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) ? '' : u.hostname;
+    useHttps = u.protocol === 'https:';
+  } catch { /* ignore */ }
+
+  res.json({
+    domain,
+    useHttps,
+    ipAccessBlocked: !process.env.EXTRA_CORS_ORIGIN,
+    currentFrontendUrl: frontendUrl,
+    smtp: {
+      host: process.env.SMTP_HOST || '',
+      port: process.env.SMTP_PORT || '587',
+      user: process.env.SMTP_USER || '',
+      from: process.env.SMTP_FROM || '',
+      backupEmail: process.env.BACKUP_EMAIL || '',
+      // SMTP_PASS is never returned — security
+    },
+  });
+});
+
+// POST /api/system/server-config
+router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (req: AuthRequest, res: Response): void => {
+  try {
+    const { domain, useHttps, blockIpAccess, smtp } = req.body;
+    const projectDir = getProjectDir();
+    const envPath = path.join(projectDir, '.env');
+
+    if (!fs.existsSync(envPath)) {
+      res.status(404).json({ error: '.env 파일을 찾을 수 없습니다.' });
+      return;
+    }
+
+    let content = fs.readFileSync(envPath, 'utf-8');
+
+    const setOrReplace = (key: string, val: string) => {
+      const regex = new RegExp(`^${key}=.*`, 'm');
+      if (regex.test(content)) {
+        content = content.replace(regex, `${key}=${val}`);
+      } else {
+        content = content.trimEnd() + `\n${key}=${val}\n`;
+      }
+    };
+
+    // ── Domain update ────────────────────────────────────────────
+    if (domain) {
+      const oldFrontendUrl = (content.match(/^FRONTEND_URL=(.*)$/m)?.[1] || '').trim();
+      const protocol = useHttps ? 'https' : 'http';
+      const newFrontendUrl = `${protocol}://${domain}`;
+
+      setOrReplace('FRONTEND_URL', newFrontendUrl);
+      setOrReplace('API_URL', `${newFrontendUrl}/api`);
+      setOrReplace('UPLOADS_URL', `${newFrontendUrl}/uploads`);
+
+      if (!blockIpAccess && oldFrontendUrl && oldFrontendUrl !== newFrontendUrl) {
+        setOrReplace('EXTRA_CORS_ORIGIN', oldFrontendUrl);
+      } else if (blockIpAccess) {
+        content = content.replace(/^EXTRA_CORS_ORIGIN=.*\n?/m, '');
+      }
+    }
+
+    // ── SMTP update ──────────────────────────────────────────────
+    if (smtp) {
+      if (smtp.host      !== undefined) setOrReplace('SMTP_HOST', smtp.host);
+      if (smtp.port      !== undefined) setOrReplace('SMTP_PORT', smtp.port);
+      if (smtp.user      !== undefined) setOrReplace('SMTP_USER', smtp.user);
+      if (smtp.pass                   ) setOrReplace('SMTP_PASS', smtp.pass); // only if non-empty
+      if (smtp.from      !== undefined) setOrReplace('SMTP_FROM', smtp.from);
+      if (smtp.backupEmail !== undefined) setOrReplace('BACKUP_EMAIL', smtp.backupEmail);
+    }
+
+    fs.writeFileSync(envPath, content, 'utf-8');
+
+    // Respond before restart so client gets the response
+    res.json({ success: true, message: '설정이 저장되었습니다. 서버가 재시작됩니다.' });
+
+    // Restart backend + frontend (not rebuild — env vars re-read on start)
+    setTimeout(() => {
+      spawn('docker', ['compose', 'restart', 'backend', 'frontend'], {
+        cwd: projectDir,
+        detached: true,
+        stdio: 'ignore',
+      }).unref();
+    }, 300);
+  } catch (error: any) {
+    console.error('Server config update error:', error);
+    res.status(500).json({ error: '설정 저장에 실패했습니다.' });
+  }
 });
 
 export default router;

@@ -111,10 +111,11 @@ setup_ufw() {
     ufw default deny incoming
     ufw default allow outgoing
     ufw allow 22/tcp    # SSH
-    ufw allow 3000/tcp  # 웹 서비스
-    ufw allow 3001/tcp  # 백엔드 API
+    ufw allow 80/tcp    # HTTP (Nginx)
+    ufw allow 3000/tcp  # 웹 서비스 (직접 접속)
+    ufw allow 3001/tcp  # 백엔드 API (직접 접속)
     ufw --force enable
-    ok "UFW 방화벽 활성화: 22, 3000, 3001 개방 — 나머지 포트 차단"
+    ok "UFW 방화벽 활성화: 22, 80, 3000, 3001 개방 — 나머지 포트 차단"
   else
     warn "UFW를 찾을 수 없습니다. 직접 설치하려면: apt install ufw"
   fi
@@ -234,7 +235,7 @@ if [ "$CHOICE" = "1" ]; then
   echo ""
   echo -e "${BOLD}━━━ 이메일 (SMTP) 설정 — 선택 사항 ━━━━━━━━${NC}"
   echo -e "${YELLOW}ℹ  백업 이메일 전송(수동·자동 모두) 및 비밀번호 재설정에 사용됩니다.${NC}"
-  echo -e "${YELLOW}   건너뛰려면 Enter를 누르세요.${NC}"
+  echo -e "${YELLOW}   건너뛰려면 Enter를 누르세요. 나중에 시스템 관리 페이지에서 변경 가능합니다.${NC}"
   echo ""
   read -p "SMTP 서버 주소 (예: smtp.gmail.com): " SMTP_HOST
   if [ -n "$SMTP_HOST" ]; then

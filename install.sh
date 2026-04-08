@@ -1033,69 +1033,96 @@ elif [ "$CHOICE" = "7" ]; then
   read -p "선택 (a/b, 취소: Enter): " IP_CHOICE
   [ -z "$IP_CHOICE" ] && { echo "취소되었습니다."; exit 0; }
 
-  case "$IP_CHOICE" in
-    a)
-      warn "IP로 직접 접속이 불가능해집니다."
-      warn "도메인이 설정되어 있어야 계속 접근 가능합니다."
-      read -p "계속하시겠습니까? (y/N): " CONFIRM
-      [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
-      # Nginx: IP 요청 차단 규칙 추가 (포트 3000/3001은 이미 127.0.0.1 바인딩으로 차단됨)
-      cat > nginx.conf << 'NGINXEOF'
-events {
-  worker_connections 1024;
-}
+  # SSL 적용 여부 확인 (.env FRONTEND_URL이 https이고 인증서 존재)
+  _IP7_SSL_DOMAIN=""
+  if [ -f .env ]; then
+    _IP7_URL=$(grep '^FRONTEND_URL=' .env | cut -d= -f2-)
+    if echo "$_IP7_URL" | grep -q '^https://'; then
+      _IP7_SSL_DOMAIN=$(echo "$_IP7_URL" | sed 's|https://||;s|/.*||')
+      if [ ! -f "/etc/letsencrypt/live/$_IP7_SSL_DOMAIN/fullchain.pem" ]; then
+        _IP7_SSL_DOMAIN=""
+      fi
+    fi
+  fi
 
-http {
-  include       /etc/nginx/mime.types;
-  default_type  application/octet-stream;
-
-  upstream frontend { server frontend:3000; }
-  upstream backend  { server backend:3001; }
-
-  server {
-    listen 80;
-    server_name _;
-
+  # SSL 여부에 따라 nginx.conf 작성 함수
+  _write_nginx_ip_block() {
+    local _block="$1"   # "yes" = IP 차단, "no" = 허용
+    if [ -n "$_IP7_SSL_DOMAIN" ]; then
+      # SSL 버전 (443 포함)
+      local _ip_rule=""
+      [ "$_block" = "yes" ] && _ip_rule='
     # Block direct IP access (silent close)
     if ($host ~* "^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$") {
       return 444;
     }
+'
+      cat > nginx.conf << SSLNGINXEOF
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  server {
+    listen 80;
+    server_name ${_IP7_SSL_DOMAIN} www.${_IP7_SSL_DOMAIN};
+    return 301 https://\$host\$request_uri;
+  }
+
+  server {
+    listen 443 ssl;
+    server_name ${_IP7_SSL_DOMAIN} www.${_IP7_SSL_DOMAIN};
+${_ip_rule}
+    ssl_certificate     /etc/letsencrypt/live/${_IP7_SSL_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${_IP7_SSL_DOMAIN}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     location /api/ {
       proxy_pass         http://backend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Real-IP $remote_addr;
-      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
       client_max_body_size 10m;
     }
 
     location /uploads/ {
       proxy_pass         http://backend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
     location / {
       proxy_pass         http://frontend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Real-IP $remote_addr;
-      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_http_version 1.1;
-      proxy_set_header   Upgrade $http_upgrade;
+      proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';
-      proxy_cache_bypass $http_upgrade;
+      proxy_cache_bypass \$http_upgrade;
     }
   }
 }
-NGINXEOF
-      docker compose restart nginx 2>/dev/null || true
-      ok "IP 접근 차단 완료 (UFW + Nginx)"
-      ;;
-    b)
-      info "IP 접근을 허용합니다 (긴급 복구)..."
-      # Nginx: IP 차단 규칙 제거 (포트 80으로 IP 접속 가능해짐)
-      cat > nginx.conf << 'NGINXEOF'
+SSLNGINXEOF
+    else
+      # HTTP 전용 버전
+      local _ip_rule=""
+      [ "$_block" = "yes" ] && _ip_rule='
+    # Block direct IP access (silent close)
+    if ($host ~* "^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$") {
+      return 444;
+    }
+'
+      cat > nginx.conf << HTTPNGINXEOF
 events {
   worker_connections 1024;
 }
@@ -1110,37 +1137,55 @@ http {
   server {
     listen 80;
     server_name _;
-
+${_ip_rule}
     location /api/ {
       proxy_pass         http://backend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Real-IP $remote_addr;
-      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
       client_max_body_size 10m;
     }
 
     location /uploads/ {
       proxy_pass         http://backend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
     location / {
       proxy_pass         http://frontend;
-      proxy_set_header   Host $host;
-      proxy_set_header   X-Real-IP $remote_addr;
-      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_http_version 1.1;
-      proxy_set_header   Upgrade $http_upgrade;
+      proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';
-      proxy_cache_bypass $http_upgrade;
+      proxy_cache_bypass \$http_upgrade;
     }
   }
 }
-NGINXEOF
+HTTPNGINXEOF
+    fi
+  }
+
+  case "$IP_CHOICE" in
+    a)
+      warn "IP로 직접 접속이 불가능해집니다."
+      warn "도메인이 설정되어 있어야 계속 접근 가능합니다."
+      [ -n "$_IP7_SSL_DOMAIN" ] && ok "SSL 도메인 유지됨: $_IP7_SSL_DOMAIN"
+      read -p "계속하시겠습니까? (y/N): " CONFIRM
+      [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
+      _write_nginx_ip_block "yes"
       docker compose restart nginx 2>/dev/null || true
-      ok "IP 접근 허용 완료 (UFW + Nginx)"
+      ok "IP 접근 차단 완료 (Nginx 444)"
+      ;;
+    b)
+      info "IP 접근을 허용합니다 (긴급 복구)..."
+      [ -n "$_IP7_SSL_DOMAIN" ] && ok "SSL 도메인 유지됨: $_IP7_SSL_DOMAIN"
+      _write_nginx_ip_block "no"
+      docker compose restart nginx 2>/dev/null || true
+      ok "IP 접근 허용 완료"
       ;;
     *)
       warn "잘못된 선택입니다. a 또는 b를 입력하세요."

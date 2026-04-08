@@ -356,6 +356,74 @@ elif [ "$CHOICE" = "2" ]; then
     warn ".git 폴더가 없습니다. 코드 업데이트를 건너뜁니다."
   fi
 
+  # ── git pull 후 SSL 설정 복원 ────────────────────────
+  # git reset --hard가 nginx.conf를 HTTP-only로 되돌리므로
+  # .env에 https가 설정되어 있으면 SSL nginx.conf 재생성
+  ENV_FRONTEND_URL=$(grep '^FRONTEND_URL=' .env 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
+  if echo "$ENV_FRONTEND_URL" | grep -q '^https://'; then
+    SSL_DOMAIN=$(echo "$ENV_FRONTEND_URL" | sed 's|https://||' | sed 's|/.*||')
+    if [ -f "/etc/letsencrypt/live/$SSL_DOMAIN/fullchain.pem" ]; then
+      info "SSL nginx.conf 복원 중 (도메인: $SSL_DOMAIN)..."
+      cat > nginx.conf << SSLNGINXEOF
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  server {
+    listen 80;
+    server_name ${SSL_DOMAIN};
+    return 301 https://\$host\$request_uri;
+  }
+
+  server {
+    listen 443 ssl;
+    server_name ${SSL_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${SSL_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SSL_DOMAIN}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    location /api/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 10m;
+    }
+
+    location /uploads/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+      proxy_pass         http://frontend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header   Upgrade \$http_upgrade;
+      proxy_set_header   Connection 'upgrade';
+      proxy_cache_bypass \$http_upgrade;
+    }
+  }
+}
+SSLNGINXEOF
+      ok "SSL nginx.conf 복원 완료"
+    fi
+  fi
+
   # .env에서 IP를 읽어 모바일 앱 설정 자동 동기화
   STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
   if [ -n "$STORED_IP" ]; then

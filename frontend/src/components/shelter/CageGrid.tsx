@@ -105,8 +105,9 @@ export default function CageGrid({ sectionId, onCageClick }: CageGridProps) {
 }
 
 function CageTile({ cage, onClick }: { cage: Cage; onClick: () => void }) {
+  const dogs = cage.dogs ?? (cage.dog ? [cage.dog] : []);
   const isOccupied = cage.status === 'OCCUPIED';
-  const dog = cage.dog;
+  const capacity = cage.capacity ?? 1;
 
   const borderColors: Record<string, string> = {
     EMPTY: 'border-gray-200 hover:border-gray-400',
@@ -134,9 +135,27 @@ function CageTile({ cage, onClick }: { cage: Cage; onClick: () => void }) {
         bgColors[cage.status] || 'bg-white',
       )}
     >
-      <div className="text-xs font-bold text-gray-500 mb-1">#{cage.number}</div>
-      {isOccupied && dog ? (
-        <DogCard dog={dog as any} compact />
+      {/* Cage number + capacity badge */}
+      <div className="flex items-center justify-between w-full mb-1">
+        <span className="text-xs font-bold text-gray-500">#{cage.number}</span>
+        {capacity > 1 && (
+          <span className={cn(
+            'text-[9px] font-bold px-1 rounded',
+            dogs.length >= capacity ? 'bg-red-100 text-red-500' : 'bg-green-100 text-green-600'
+          )}>
+            {dogs.length}/{capacity}
+          </span>
+        )}
+      </div>
+
+      {isOccupied && dogs.length > 0 ? (
+        <div className={cn('flex w-full gap-1', dogs.length > 1 ? 'justify-center' : 'items-center')}>
+          {dogs.map(dog => (
+            <div key={dog.id} className={dogs.length > 1 ? 'flex-1 min-w-0' : 'w-full'}>
+              <DogCard dog={dog as any} compact twoPerCage={dogs.length > 1} />
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="flex items-center justify-center flex-1">
           {cage.status === 'EMPTY' && (

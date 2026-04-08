@@ -9,6 +9,7 @@ interface DogCardProps {
   dog: Dog;
   onClick?: () => void;
   compact?: boolean;
+  twoPerCage?: boolean;
 }
 
 function getUploadsBase(): string {
@@ -18,24 +19,29 @@ function getUploadsBase(): string {
   return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
 }
 
-export default function DogCard({ dog, onClick, compact = false }: DogCardProps) {
+export default function DogCard({ dog, onClick, compact = false, twoPerCage = false }: DogCardProps) {
   const photoUrl = dog.photo
     ? (dog.photo.startsWith('http') ? dog.photo : `${getUploadsBase()}${dog.photo}`)
     : null;
 
   if (compact) {
+    const avatarSize = twoPerCage ? 'w-7 h-7' : 'w-9 h-9';
+    const iconSize = twoPerCage ? 'w-3 h-3' : 'w-4 h-4';
     return (
-      <div className="flex flex-col items-center gap-1 text-center">
-        <div className="w-9 h-9 rounded-full bg-gray-200 overflow-hidden flex-shrink-0">
+      <div className="flex flex-col items-center gap-0.5 text-center">
+        <div className={cn('rounded-full bg-gray-200 overflow-hidden flex-shrink-0', avatarSize)}>
           {photoUrl ? (
             <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-green-100">
-              <PawPrint className="w-4 h-4 text-green-600" />
+              <PawPrint className={cn('text-green-600', iconSize)} />
             </div>
           )}
         </div>
-        <p className="text-xs font-semibold text-gray-900 w-full break-words line-clamp-2 leading-tight text-center">
+        <p className={cn(
+          'font-semibold text-gray-900 w-full break-words line-clamp-1 leading-tight text-center',
+          twoPerCage ? 'text-[9px]' : 'text-xs'
+        )}>
           {dog.name}
         </p>
       </div>

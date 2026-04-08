@@ -25,18 +25,25 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
   const [isSearching, setIsSearching] = useState(false);
   const [notes, setNotes] = useState(cage?.notes || '');
   const [status, setStatus] = useState(cage?.status || 'EMPTY');
+  const [capacity, setCapacity] = useState<number>(cage?.capacity ?? 1);
   const [isSaving, setIsSaving] = useState(false);
+  const [removingDogId, setRemovingDogId] = useState<string | null>(null);
+
+  const dogs = cage?.dogs ?? (cage?.dog ? [cage.dog] : []);
+  const cageCapacity = cage?.capacity ?? 1;
+  const canAssignMore = dogs.length < cageCapacity;
 
   useEffect(() => {
     if (cage) {
       setNotes(cage.notes || '');
       setStatus(cage.status);
+      setCapacity(cage.capacity ?? 1);
     }
   }, [cage]);
 
-  // 빈 케이지 모달 열릴 때 케이지 없는 강아지 자동 로드
+  // 빈 케이지 혹은 정원 여유 있을 때 미배정 강아지 로드
   useEffect(() => {
-    if (isOpen && cage?.status === 'EMPTY') {
+    if (isOpen && (cage?.status === 'EMPTY' || canAssignMore)) {
       loadUnassigned();
     } else {
       setAllUnassigned([]);
@@ -76,16 +83,19 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
     }
   };
 
-  const handleRemove = async () => {
+  const handleRemove = async (dogId: string, dogName: string) => {
     if (!cage) return;
-    if (!confirm('케이지에서 강아지를 제거하시겠습니까?')) return;
+    if (!confirm(`${dogName}을(를) 케이지에서 제거하시겠습니까?`)) return;
+    setRemovingDogId(dogId);
     try {
-      await cagesApi.removeDog(cage.id);
+      await cagesApi.removeDog(cage.id, dogId);
       toast.success('강아지가 케이지에서 제거되었습니다.');
       onUpdate?.();
       onClose();
     } catch {
       toast.error('제거에 실패했습니다.');
+    } finally {
+      setRemovingDogId(null);
     }
   };
 
@@ -93,12 +103,12 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
     if (!cage) return;
     setIsSaving(true);
     try {
-      await cagesApi.update(cage.id, { notes, status });
+      await cagesApi.update(cage.id, { notes, status, capacity });
       toast.success('케이지 정보가 저장되었습니다.');
       onUpdate?.();
       onClose();
-    } catch {
-      toast.error('저장에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '저장에 실패했습니다.');
     } finally {
       setIsSaving(false);
     }
@@ -106,7 +116,7 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
 
   if (!cage) return null;
 
-  const isOccupied = cage.status === 'OCCUPIED' && cage.dog;
+  const isOccupied = cage.status === 'OCCUPIED' && dogs.length > 0;
 
   return (
     <Modal
@@ -137,18 +147,41 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
               {getCageStatusText(cage.status)}
             </span>
           </div>
-          <Select
-            label="케이지 상태"
-            value={status}
-            onChange={e => setStatus(e.target.value as any)}
-            options={[
-              { value: 'EMPTY', label: '비어있음' },
-              { value: 'OCCUPIED', label: '사용 중' },
-              { value: 'HOSPITAL', label: '병원' },
-              { value: 'CLEANING', label: '청소 중' },
-              { value: 'MAINTENANCE', label: '수리 중' },
-            ]}
-          />
+          <div className="space-y-3">
+            <Select
+              label="케이지 상태"
+              value={status}
+              onChange={e => setStatus(e.target.value as any)}
+              options={[
+                { value: 'EMPTY', label: '비어있음' },
+                { value: 'OCCUPIED', label: '사용 중' },
+                { value: 'HOSPITAL', label: '병원' },
+                { value: 'CLEANING', label: '청소 중' },
+                { value: 'MAINTENANCE', label: '수리 중' },
+              ]}
+            />
+            {/* Capacity toggle */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">케이지 정원</label>
+              <div className="flex gap-2">
+                {[1, 2].map(val => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setCapacity(val)}
+                    className={cn(
+                      'flex-1 py-1.5 rounded-lg text-sm font-medium border transition-colors',
+                      capacity === val
+                        ? 'bg-korean-600 text-white border-korean-600'
+                        : 'bg-white text-gray-600 border-gray-300 hover:border-korean-400'
+                    )}
+                  >
+                    {val}마리
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Cage Notes */}
@@ -163,32 +196,41 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
           />
         </div>
 
-        {/* Dog section */}
-        {isOccupied ? (
+        {/* Dogs in cage */}
+        {isOccupied && (
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-gray-900">입주 강아지</h3>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleRemove}
-              >
-                <UserMinus className="w-3.5 h-3.5" />
-                강아지 빼기
-              </Button>
+              <h3 className="font-semibold text-gray-900">
+                입주 강아지
+                <span className="ml-2 text-xs text-gray-400 font-normal">{dogs.length}/{cageCapacity}마리</span>
+              </h3>
             </div>
-            <div
-              className="border border-gray-200 rounded-xl p-3 cursor-pointer hover:bg-gray-50"
-              onClick={() => {
-                if (cage.dog?.id) {
-                  onDogClick?.(cage.dog.id);
-                }
-              }}
-            >
-              <DogCard dog={cage.dog!} />
+            <div className="space-y-2">
+              {dogs.map(dog => (
+                <div key={dog.id} className="flex items-center gap-2 border border-gray-200 rounded-xl p-2">
+                  <div
+                    className="flex-1 cursor-pointer hover:bg-gray-50 rounded-lg"
+                    onClick={() => onDogClick?.(dog.id)}
+                  >
+                    <DogCard dog={dog} />
+                  </div>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    loading={removingDogId === dog.id}
+                    onClick={() => handleRemove(dog.id, dog.name)}
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
+                    빼기
+                  </Button>
+                </div>
+              ))}
             </div>
           </div>
-        ) : cage.status === 'EMPTY' ? (
+        )}
+
+        {/* Assign dog section — show when there is room */}
+        {(cage.status === 'EMPTY' || (cage.status === 'OCCUPIED' && canAssignMore)) && (
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-semibold text-gray-900">강아지 배정</h3>
@@ -233,7 +275,14 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
               </p>
             )}
           </div>
-        ) : null}
+        )}
+
+        {/* Full cage message */}
+        {cage.status === 'OCCUPIED' && !canAssignMore && (
+          <p className="text-center text-sm text-gray-400 bg-gray-50 rounded-lg py-3">
+            케이지가 가득 찼습니다 ({dogs.length}/{cageCapacity}마리). 정원을 늘리려면 위에서 변경하세요.
+          </p>
+        )}
       </div>
     </Modal>
   );

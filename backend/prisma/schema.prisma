@@ -108,12 +108,13 @@ model Cage {
   sectionId   String
   number      Int
   status      String   @default("EMPTY")
+  capacity    Int      @default(1)
   notes       String?
   lastUpdated DateTime @default(now())
   createdAt   DateTime @default(now())
 
   section ShelterSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  dog     Dog?
+  dogs    Dog[]
 }
 
 model Dog {
@@ -133,7 +134,7 @@ model Dog {
   arrivalDate        DateTime  @default(now())
   shelterId          String
   sectionId          String?
-  cageId             String?   @unique
+  cageId             String?
   status             String    @default("IN_SHELTER")
   isHospital         Boolean   @default(false)
   hospitalDate       DateTime?

@@ -85,8 +85,8 @@ export const cagesApi = {
   delete: (id: string) => api.delete(`/cages/${id}`).then(r => r.data),
   assignDog: (cageId: string, dogId: string) =>
     api.post(`/cages/${cageId}/assign`, { dogId }).then(r => r.data),
-  removeDog: (cageId: string) =>
-    api.post(`/cages/${cageId}/remove`).then(r => r.data),
+  removeDog: (cageId: string, dogId?: string) =>
+    api.post(`/cages/${cageId}/remove`, dogId ? { dogId } : {}).then(r => r.data),
 };
 
 // Dogs

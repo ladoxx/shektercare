@@ -7,6 +7,17 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+const DOG_SELECT = {
+  id: true,
+  name: true,
+  photo: true,
+  breed: true,
+  status: true,
+  age: true,
+  gender: true,
+  color: true,
+};
+
 // GET /api/cages?sectionId=xxx
 router.get('/', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -17,18 +28,7 @@ router.get('/', authenticateToken, checkPermission('cage_view'), async (req: Aut
       orderBy: { number: 'asc' },
       include: {
         section: { select: { id: true, name: true, shelterId: true } },
-        dog: {
-          select: {
-            id: true,
-            name: true,
-            photo: true,
-            breed: true,
-            status: true,
-            age: true,
-            gender: true,
-            color: true,
-          },
-        },
+        dogs: { select: DOG_SELECT },
       },
     });
 
@@ -42,7 +42,7 @@ router.get('/', authenticateToken, checkPermission('cage_view'), async (req: Aut
 // POST /api/cages
 router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { sectionId, number, status, notes } = req.body;
+    const { sectionId, number, status, notes, capacity } = req.body;
 
     if (!sectionId || !number) {
       res.status(400).json({ error: '구역 ID와 케이지 번호는 필수입니다.' });
@@ -56,10 +56,11 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
         number: parseInt(number),
         status: status || 'EMPTY',
         notes,
+        capacity: capacity && [1, 2].includes(Number(capacity)) ? Number(capacity) : 1,
       },
       include: {
         section: { select: { id: true, name: true } },
-        dog: true,
+        dogs: true,
       },
     });
 
@@ -83,7 +84,7 @@ router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: 
             shelter: { select: { id: true, name: true } },
           },
         },
-        dog: {
+        dogs: {
           include: {
             statusLogs: {
               orderBy: { createdAt: 'desc' },
@@ -110,18 +111,33 @@ router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: 
 router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { status, notes } = req.body;
+    const { status, notes, capacity } = req.body;
+
+    // Kapasite düşürülmek isteniyorsa mevcut köpek sayısını kontrol et
+    if (capacity !== undefined) {
+      const newCapacity = Number(capacity);
+      if (![1, 2].includes(newCapacity)) {
+        res.status(400).json({ error: '케이지 정원은 1 또는 2만 가능합니다.' });
+        return;
+      }
+      const dogCount = await prisma.dog.count({ where: { cageId: id } });
+      if (dogCount > newCapacity) {
+        res.status(400).json({ error: `케이지에 강아지가 ${dogCount}마리 있어 정원을 ${newCapacity}로 줄일 수 없습니다.` });
+        return;
+      }
+    }
+
+    const updateData: any = { lastUpdated: new Date() };
+    if (status !== undefined) updateData.status = status;
+    if (notes !== undefined) updateData.notes = notes;
+    if (capacity !== undefined) updateData.capacity = Number(capacity);
 
     const cage = await prisma.cage.update({
       where: { id },
-      data: {
-        status,
-        notes,
-        lastUpdated: new Date(),
-      },
+      data: updateData,
       include: {
         section: { select: { id: true, name: true } },
-        dog: true,
+        dogs: true,
       },
     });
 
@@ -137,8 +153,8 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
   try {
     const { id } = req.params;
 
-    const cage = await prisma.cage.findUnique({ where: { id }, include: { dog: true } });
-    if (cage?.dog) {
+    const dogCount = await prisma.dog.count({ where: { cageId: id } });
+    if (dogCount > 0) {
       res.status(400).json({ error: '케이지에 강아지가 있습니다. 먼저 강아지를 이동시키세요.' });
       return;
     }
@@ -162,13 +178,16 @@ router.post('/:id/assign', authenticateToken, requireRole(UserRole.SUPER_ADMIN, 
       return;
     }
 
-    const cage = await prisma.cage.findUnique({ where: { id }, include: { dog: true } });
+    const cage = await prisma.cage.findUnique({
+      where: { id },
+      include: { dogs: true },
+    });
     if (!cage) {
       res.status(404).json({ error: '케이지를 찾을 수 없습니다.' });
       return;
     }
-    if (cage.dog) {
-      res.status(400).json({ error: '이미 강아지가 있는 케이지입니다.' });
+    if (cage.dogs.length >= cage.capacity) {
+      res.status(400).json({ error: `케이지 정원이 가득 찼습니다 (최대 ${cage.capacity}마리).` });
       return;
     }
 
@@ -203,7 +222,7 @@ router.post('/:id/assign', authenticateToken, requireRole(UserRole.SUPER_ADMIN, 
       where: { id },
       include: {
         section: { select: { id: true, name: true } },
-        dog: true,
+        dogs: { select: DOG_SELECT },
       },
     });
 
@@ -218,33 +237,43 @@ router.post('/:id/assign', authenticateToken, requireRole(UserRole.SUPER_ADMIN, 
 router.post('/:id/remove', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    const { dogId } = req.body;
 
-    const cage = await prisma.cage.findUnique({ where: { id }, include: { dog: true } });
+    const cage = await prisma.cage.findUnique({ where: { id }, include: { dogs: true } });
     if (!cage) {
       res.status(404).json({ error: '케이지를 찾을 수 없습니다.' });
       return;
     }
-    if (!cage.dog) {
+    if (cage.dogs.length === 0) {
       res.status(400).json({ error: '케이지에 강아지가 없습니다.' });
       return;
     }
 
-    await prisma.$transaction([
-      prisma.dog.update({
-        where: { id: cage.dog.id },
-        data: { cageId: null },
-      }),
-      prisma.cage.update({
-        where: { id },
-        data: { status: 'EMPTY', lastUpdated: new Date() },
-      }),
-    ]);
+    // dogId belirtilmişse o köpeği, yoksa tek köpeği çıkar
+    const targetDogId = dogId || cage.dogs[0].id;
+    const targetDog = cage.dogs.find(d => d.id === targetDogId);
+    if (!targetDog) {
+      res.status(400).json({ error: '해당 강아지가 이 케이지에 없습니다.' });
+      return;
+    }
+
+    await prisma.dog.update({
+      where: { id: targetDogId },
+      data: { cageId: null },
+    });
+
+    // Kafeste kalan köpek sayısına göre status güncelle
+    const remaining = await prisma.dog.count({ where: { cageId: id } });
+    await prisma.cage.update({
+      where: { id },
+      data: { status: remaining > 0 ? 'OCCUPIED' : 'EMPTY', lastUpdated: new Date() },
+    });
 
     const updatedCage = await prisma.cage.findUnique({
       where: { id },
       include: {
         section: { select: { id: true, name: true } },
-        dog: true,
+        dogs: { select: DOG_SELECT },
       },
     });
 

@@ -73,9 +73,12 @@ export interface Cage {
   section?: ShelterSection;
   number: number;
   status: CageStatus;
+  capacity: number;
   notes?: string | null;
   lastUpdated: string;
   createdAt: string;
+  dogs?: Dog[];
+  /** @deprecated use dogs array */
   dog?: Dog | null;
 }
 

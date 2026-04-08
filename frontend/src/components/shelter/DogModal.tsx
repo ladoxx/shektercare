@@ -180,7 +180,11 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       if (initialSectionId) {
         const cages = await cagesApi.getBySection(initialSectionId);
         // Show empty cages + current cage
-        setCageChangeCages(cages.filter((c: any) => c.status === 'EMPTY' || c.id === dog.cageId));
+        setCageChangeCages(cages.filter((c: any) =>
+          c.id === dog.cageId ||
+          c.status === 'EMPTY' ||
+          (c.status === 'OCCUPIED' && (c.dogs ?? (c.dog ? [c.dog] : [])).length < (c.capacity ?? 1))
+        ));
       } else {
         setCageChangeCages([]);
       }
@@ -196,7 +200,11 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     if (!sectionId) { setCageChangeCages([]); return; }
     try {
       const cages = await cagesApi.getBySection(sectionId);
-      setCageChangeCages(cages.filter((c: any) => c.status === 'EMPTY' || c.id === dog?.cageId));
+      setCageChangeCages(cages.filter((c: any) =>
+        c.id === dog?.cageId ||
+        c.status === 'EMPTY' ||
+        (c.status === 'OCCUPIED' && (c.dogs ?? (c.dog ? [c.dog] : [])).length < (c.capacity ?? 1))
+      ));
     } catch {
       toast.error('케이지 목록을 불러오는데 실패했습니다.');
     }
@@ -243,7 +251,10 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     if (!sectionId) { setUnadoptCages([]); return; }
     try {
       const cages = await cagesApi.getBySection(sectionId);
-      setUnadoptCages(cages.filter((c: any) => c.status === 'EMPTY'));
+      setUnadoptCages(cages.filter((c: any) =>
+        c.status === 'EMPTY' ||
+        (c.status === 'OCCUPIED' && (c.dogs ?? (c.dog ? [c.dog] : [])).length < (c.capacity ?? 1))
+      ));
     } catch {
       toast.error('케이지 목록을 불러오는데 실패했습니다.');
     }
@@ -348,7 +359,10 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     if (!sectionId) { setTransferCages([]); return; }
     try {
       const cages = await cagesApi.getBySection(sectionId);
-      setTransferCages(cages.filter((c: any) => c.status === 'EMPTY'));
+      setTransferCages(cages.filter((c: any) =>
+        c.status === 'EMPTY' ||
+        (c.status === 'OCCUPIED' && (c.dogs ?? (c.dog ? [c.dog] : [])).length < (c.capacity ?? 1))
+      ));
     } catch {
       toast.error('케이지 목록을 불러오는데 실패했습니다.');
     }

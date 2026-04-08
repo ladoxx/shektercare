@@ -174,6 +174,195 @@ do_backup() {
   ok "백업 완료 — $db_file"
 }
 
+# ── 시스템 진단 & 패키지 현황 ──────────────────────────
+do_status() {
+  echo ""
+  echo -e "${CYAN}${BOLD}╔══════════════════════════════════════════════════╗${NC}"
+  echo -e "${CYAN}${BOLD}║       시스템 진단 & 패키지 현황                  ║${NC}"
+  echo -e "${CYAN}${BOLD}╚══════════════════════════════════════════════════╝${NC}"
+  echo -e "  ${BLUE}$(date '+%Y-%m-%d %H:%M:%S')${NC}"
+  echo ""
+
+  # ── ① 시스템 정보 ─────────────────────────────────────
+  echo -e "${BOLD}[ 시스템 정보 ]${NC}"
+  echo "  호스트명  : $(hostname 2>/dev/null || echo '?')"
+  echo "  업타임    : $(uptime -p 2>/dev/null || uptime 2>/dev/null || echo '?')"
+  DISK_INFO=$(df -h / 2>/dev/null | awk 'NR==2{print $3"/"$2" ("$5" 사용)"}' || echo '?')
+  MEM_INFO=$(free -h 2>/dev/null | awk '/^Mem/{print $3"/"$2}' || echo '?')
+  echo "  디스크 /  : $DISK_INFO"
+  echo "  메모리    : $MEM_INFO"
+  echo ""
+
+  # ── ② 컨테이너 상태 ───────────────────────────────────
+  echo -e "${BOLD}[ 컨테이너 상태 ]${NC}"
+  for svc in sheltercare-backend sheltercare-frontend sheltercare-nginx; do
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "^${svc}$"; then
+      STATUS=$(docker ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep "^${svc}" | awk '{$1=""; print $0}' | xargs)
+      ok "$svc  ($STATUS)"
+    else
+      echo -e "  ${RED}✗${NC} $svc — 중지됨"
+    fi
+  done
+  echo ""
+
+  # ── ③ 서비스 헬스 ─────────────────────────────────────
+  echo -e "${BOLD}[ 서비스 헬스 ]${NC}"
+  if curl -sf --max-time 4 http://localhost:3001/health >/dev/null 2>&1; then
+    ok "백엔드 API 정상  (http://localhost:3001/health)"
+  else
+    echo -e "  ${RED}✗${NC} 백엔드 응답 없음  (http://localhost:3001/health)"
+  fi
+  HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 4 http://localhost/ 2>/dev/null || echo "000")
+  if [ "$HTTP_CODE" != "000" ]; then
+    ok "Nginx 응답 정상  (HTTP $HTTP_CODE)"
+  else
+    echo -e "  ${RED}✗${NC} Nginx 응답 없음  (http://localhost/)"
+  fi
+  echo ""
+
+  # ── ④ SMTP 설정 ───────────────────────────────────────
+  echo -e "${BOLD}[ 이메일(SMTP) 설정 ]${NC}"
+  if [ -f .env ]; then
+    _SMTP_HOST=$(grep '^SMTP_HOST=' .env | cut -d= -f2-)
+    _SMTP_USER=$(grep '^SMTP_USER=' .env | cut -d= -f2-)
+    _SMTP_PASS=$(grep '^SMTP_PASS=' .env | cut -d= -f2-)
+    if [ -n "$_SMTP_HOST" ] && [ -n "$_SMTP_USER" ] && [ -n "$_SMTP_PASS" ]; then
+      ok "SMTP 설정됨  (서버: $_SMTP_HOST / 계정: $_SMTP_USER)"
+    else
+      warn "SMTP 미설정 — 이메일 알림·백업 발송 비활성"
+      [ -z "$_SMTP_HOST" ] && echo "       SMTP_HOST 없음"
+      [ -z "$_SMTP_USER" ] && echo "       SMTP_USER 없음"
+      [ -z "$_SMTP_PASS" ] && echo "       SMTP_PASS 없음"
+    fi
+  else
+    warn ".env 파일 없음"
+  fi
+  echo ""
+
+  # ── ⑤ SSL 인증서 ──────────────────────────────────────
+  echo -e "${BOLD}[ SSL 인증서 ]${NC}"
+  _FRONTEND_URL=""
+  [ -f .env ] && _FRONTEND_URL=$(grep '^FRONTEND_URL=' .env | cut -d= -f2-)
+  if echo "$_FRONTEND_URL" | grep -q '^https://'; then
+    _DOMAIN=$(echo "$_FRONTEND_URL" | sed 's|https://||;s|/.*||')
+    _CERT="/etc/letsencrypt/live/$_DOMAIN/cert.pem"
+    if [ -f "$_CERT" ]; then
+      _EXPIRY_STR=$(openssl x509 -enddate -noout -in "$_CERT" 2>/dev/null | cut -d= -f2)
+      _EXPIRY_TS=$(date -d "$_EXPIRY_STR" +%s 2>/dev/null || date -j -f "%b %d %T %Y %Z" "$_EXPIRY_STR" +%s 2>/dev/null || echo "0")
+      _NOW_TS=$(date +%s)
+      _DAYS_LEFT=$(( (_EXPIRY_TS - _NOW_TS) / 86400 ))
+      if [ "$_DAYS_LEFT" -gt 30 ]; then
+        ok "SSL 인증서 유효  ($_DAYS_LEFT일 남음)"
+        echo "       도메인   : $_DOMAIN"
+        echo "       만료일   : $_EXPIRY_STR"
+      elif [ "$_DAYS_LEFT" -gt 0 ]; then
+        warn "SSL 인증서 곧 만료  ($_DAYS_LEFT일 남음) — 갱신 필요"
+        echo "       만료일   : $_EXPIRY_STR"
+      else
+        echo -e "  ${RED}✗${NC} SSL 인증서 만료됨  (만료: $_EXPIRY_STR)"
+      fi
+      # 자동 갱신 cron 확인
+      if crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew'; then
+        ok "SSL 자동 갱신 cron 등록됨  (매일 03:17)"
+      else
+        warn "SSL 자동 갱신 cron 없음 — 8번 메뉴에서 재설정 권장"
+      fi
+    else
+      warn "SSL 인증서 파일 없음  ($_CERT)"
+      info "8번 메뉴에서 SSL 설치를 진행하세요."
+    fi
+  else
+    warn "HTTPS 미설정  (현재: ${_FRONTEND_URL:-설정 없음})"
+    info "8번 메뉴에서 SSL 설치를 진행하세요."
+  fi
+  echo ""
+
+  # ── ⑥ 방화벽 ─────────────────────────────────────────
+  echo -e "${BOLD}[ 방화벽(UFW) ]${NC}"
+  if command -v ufw >/dev/null 2>&1; then
+    _UFW_STATUS=$(ufw status 2>/dev/null | head -1)
+    if echo "$_UFW_STATUS" | grep -q "active"; then
+      ok "UFW 활성화됨"
+      # 필수 포트 확인
+      for _port in 22 80 443; do
+        if ufw status 2>/dev/null | grep -qE "^${_port}[/ ]"; then
+          ok "  포트 ${_port} 허용됨"
+        else
+          warn "  포트 ${_port} 규칙 없음 (SSH/HTTP/HTTPS 접속 영향 가능)"
+        fi
+      done
+      # 불필요한 포트 경고
+      if ufw status 2>/dev/null | grep -qE '^3000[/ ]|^3001[/ ]'; then
+        warn "포트 3000/3001이 외부에 열려있습니다  (127.0.0.1 바인딩으로 불필요 — 닫기 권장)"
+      fi
+    else
+      warn "UFW 비활성 — 방화벽 설정 권장 (1번 또는 수동 설정)"
+    fi
+  else
+    warn "UFW 없음  (apt install ufw 설치 권장)"
+  fi
+  echo ""
+
+  # ── ⑦ 패키지 현황 ────────────────────────────────────
+  echo -e "${BOLD}[ npm 패키지 현황 ]${NC}"
+  info "npm 레지스트리에서 최신 버전 조회 중... (인터넷 필요)"
+  echo ""
+
+  _HAS_UPDATES=0
+
+  check_pkg() {
+    local _label="$1" _pkg="$2" _pkg_json="$3"
+    [ -f "$_pkg_json" ] || return
+    local _declared
+    _declared=$(grep "\"$_pkg\"" "$_pkg_json" 2>/dev/null | head -1 \
+      | sed 's/.*: *"//;s/[^0-9.].*//')
+    [ -z "$_declared" ] && return
+    local _latest
+    _latest=$(curl -sf --max-time 6 "https://registry.npmjs.org/${_pkg}/latest" 2>/dev/null \
+      | grep -o '"version":"[^"]*"' | head -1 | cut -d'"' -f4)
+    if [ -z "$_latest" ]; then
+      echo -e "  ${YELLOW}?${NC}  $_label / $_pkg  현재: ^$_declared  최신: (조회 실패)"
+      return
+    fi
+    # 메이저 버전 비교
+    _cur_major=$(echo "$_declared" | cut -d. -f1)
+    _lat_major=$(echo "$_latest" | cut -d. -f1)
+    if [ "$_declared" = "$_latest" ]; then
+      echo -e "  ${GREEN}✓${NC}  $_label / $_pkg  현재: $_declared  최신: $_latest"
+    elif [ "$_cur_major" != "$_lat_major" ]; then
+      echo -e "  ${RED}↑↑${NC} $_label / $_pkg  현재: ^$_declared  최신: $_latest  ${RED}(메이저 업그레이드 — 수동 검토 필요)${NC}"
+      _HAS_UPDATES=1
+    else
+      echo -e "  ${YELLOW}↑${NC}  $_label / $_pkg  현재: ^$_declared  최신: $_latest  (마이너/패치 업데이트 가능)"
+      _HAS_UPDATES=1
+    fi
+  }
+
+  check_pkg "frontend" "next"           "frontend/package.json"
+  check_pkg "frontend" "react"          "frontend/package.json"
+  check_pkg "frontend" "tailwindcss"    "frontend/package.json"
+  check_pkg "backend"  "express"        "backend/package.json"
+  check_pkg "backend"  "@prisma/client" "backend/package.json"
+  check_pkg "backend"  "helmet"         "backend/package.json"
+  check_pkg "backend"  "jsonwebtoken"   "backend/package.json"
+
+  echo ""
+  if [ "$_HAS_UPDATES" = "1" ]; then
+    warn "업데이트 가능한 패키지가 있습니다."
+    echo ""
+    echo -e "  ${BLUE}▸${NC} ${BOLD}마이너/패치 업데이트${NC} (package.json ^ 범위 내, 안전):"
+    echo "       2번 메뉴 → '시스템 업데이트' 실행"
+    echo "       → Docker 빌드 시 npm install이 자동으로 최신 호환 버전 설치"
+    echo ""
+    echo -e "  ${BLUE}▸${NC} ${BOLD}메이저 업그레이드${NC} (Next.js 15→16 등, 호환성 변경 가능):"
+    echo "       backend/package.json 또는 frontend/package.json 수동 수정 후"
+    echo "       2번 메뉴 → '시스템 업데이트' 실행"
+  else
+    ok "모든 패키지가 최신 버전입니다."
+  fi
+  echo ""
+}
+
 # ════════════════════════════════════════════════════════
 # 메뉴
 # ════════════════════════════════════════════════════════
@@ -187,8 +376,9 @@ echo "  5) 모바일 앱 빌드  (Android APK 생성)"
 echo "  6) 로그 보기       (백엔드 / 프론트엔드 로그)"
 echo "  7) IP 접근 관리    (포트 3000/3001 열기 · 닫기)"
 echo "  8) SSL 인증서 설치  (Let's Encrypt HTTPS 설정)"
+echo "  9) 시스템 진단 & 패키지 현황  (보안·상태·라이브러리 버전)"
 echo ""
-read -p "선택 (1-8): " CHOICE
+read -p "선택 (1-9): " CHOICE
 echo ""
 
 # ════════════════════════════════════════════════════════
@@ -1064,7 +1254,12 @@ RENEWEOF
   warn "도메인 DNS가 이 서버 IP를 가리키고 있어야 합니다."
   warn "HTTP로 접속 시 자동으로 HTTPS로 리다이렉트됩니다."
 
+elif [ "$CHOICE" = "9" ]; then
+
+  [ -f .env ] || warn ".env 파일이 없습니다. 일부 정보가 표시되지 않을 수 있습니다."
+  do_status
+
 else
-  warn "잘못된 선택입니다. 1~8 중에서 입력하세요."
+  warn "잘못된 선택입니다. 1~9 중에서 입력하세요."
   exit 1
 fi

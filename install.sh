@@ -893,16 +893,6 @@ elif [ "$CHOICE" = "8" ]; then
   # ── UFW 443 열기 ──────────────────────────────────────
   ufw allow 443/tcp >/dev/null 2>&1 || true
 
-  # ── docker-compose.yml에 443 포트 + 인증서 볼륨 추가 ─
-  if ! grep -q '"443:443"' docker-compose.yml 2>/dev/null; then
-    info "docker-compose.yml에 443 포트 추가 중..."
-    sed -i 's|      - "80:80"|      - "80:80"\n      - "443:443"|' docker-compose.yml
-  fi
-  if ! grep -q 'letsencrypt' docker-compose.yml 2>/dev/null; then
-    info "docker-compose.yml에 인증서 볼륨 추가 중..."
-    sed -i '/- \.\/nginx\.conf:\/etc\/nginx\/nginx\.conf:ro/a\      - /etc/letsencrypt:/etc/letsencrypt:ro' docker-compose.yml
-  fi
-
   # ── nginx.conf HTTPS 설정으로 교체 ───────────────────
   info "nginx.conf를 HTTPS 설정으로 업데이트 중..."
   cat > nginx.conf << NGINXEOF

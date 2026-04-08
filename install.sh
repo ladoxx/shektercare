@@ -182,8 +182,9 @@ echo "  4) 백업에서 복원   (저장된 백업으로 DB 되돌리기)"
 echo "  5) 모바일 앱 빌드  (Android APK 생성)"
 echo "  6) 로그 보기       (백엔드 / 프론트엔드 로그)"
 echo "  7) IP 접근 관리    (포트 3000/3001 열기 · 닫기)"
+echo "  8) SSL 인증서 설치  (Let's Encrypt HTTPS 설정)"
 echo ""
-read -p "선택 (1-7): " CHOICE
+read -p "선택 (1-8): " CHOICE
 echo ""
 
 # ════════════════════════════════════════════════════════
@@ -800,7 +801,198 @@ NGINXEOF
       ;;
   esac
 
+elif [ "$CHOICE" = "8" ]; then
+
+  echo -e "${BOLD}━━━ SSL 인증서 설치 (Let's Encrypt) ━━━━━━━━━━━${NC}"
+  echo ""
+
+  # ── 도메인 확인 ───────────────────────────────────────
+  CURRENT_DOMAIN=""
+  if [ -f .env ]; then
+    FRONTEND_URL_VAL=$(grep '^FRONTEND_URL=' .env | cut -d= -f2- | tr -d '[:space:]')
+    if [ -n "$FRONTEND_URL_VAL" ]; then
+      CURRENT_DOMAIN=$(echo "$FRONTEND_URL_VAL" | sed 's|https\?://||' | sed 's|/.*||')
+      # IP ise 도메인 아님
+      if echo "$CURRENT_DOMAIN" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'; then
+        CURRENT_DOMAIN=""
+      fi
+    fi
+  fi
+
+  if [ -n "$CURRENT_DOMAIN" ]; then
+    info "현재 설정된 도메인: $CURRENT_DOMAIN"
+    read -p "이 도메인으로 SSL 설정하시겠습니까? (Y/n): " USE_CURRENT
+    if [[ "$USE_CURRENT" =~ ^[Nn]$ ]]; then
+      CURRENT_DOMAIN=""
+    fi
+  fi
+
+  if [ -z "$CURRENT_DOMAIN" ]; then
+    read -p "도메인을 입력하세요 (예: carekorea.cloud): " CURRENT_DOMAIN
+    [ -z "$CURRENT_DOMAIN" ] && err "도메인이 필요합니다."
+  fi
+
+  # IP 형식이면 에러
+  if echo "$CURRENT_DOMAIN" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'; then
+    err "IP 주소가 아닌 도메인을 입력하세요."
+  fi
+
+  DOMAIN="$CURRENT_DOMAIN"
+
+  # ── 이미 인증서가 있는지 확인 ─────────────────────────
+  if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+    warn "이미 인증서가 있습니다: /etc/letsencrypt/live/$DOMAIN/"
+    read -p "갱신하시겠습니까? (y/N): " RENEW_CERT
+    if [[ "$RENEW_CERT" =~ ^[Yy]$ ]]; then
+      info "인증서 갱신 중..."
+      docker compose stop nginx 2>/dev/null || true
+      certbot renew --standalone --cert-name "$DOMAIN" || warn "갱신 실패. 아래 로그를 확인하세요."
+      docker compose start nginx 2>/dev/null || true
+    fi
+    SKIP_CERT=true
+  else
+    SKIP_CERT=false
+  fi
+
+  # ── certbot 설치 ──────────────────────────────────────
+  if ! command -v certbot >/dev/null 2>&1; then
+    info "certbot 설치 중..."
+    apt-get update -qq && apt-get install -y certbot || err "certbot 설치 실패. 수동 설치: apt install certbot"
+    ok "certbot 설치 완료"
+  fi
+
+  # ── 이메일 입력 ───────────────────────────────────────
+  CERT_EMAIL=""
+  if [ -f .env ]; then
+    CERT_EMAIL=$(grep '^BACKUP_EMAIL=' .env | cut -d= -f2- | tr -d '[:space:]')
+  fi
+  if [ -z "$CERT_EMAIL" ]; then
+    read -p "인증서 만료 알림 이메일: " CERT_EMAIL
+    [ -z "$CERT_EMAIL" ] && err "이메일이 필요합니다."
+  else
+    info "알림 이메일: $CERT_EMAIL"
+  fi
+
+  # ── 포트 80 잠시 확보 후 인증서 발급 ─────────────────
+  if [ "$SKIP_CERT" = false ]; then
+    warn "인증서 발급을 위해 Nginx를 잠시 중단합니다 (약 10초)..."
+    docker compose stop nginx 2>/dev/null || true
+    ufw allow 80/tcp >/dev/null 2>&1 || true
+
+    certbot certonly \
+      --standalone \
+      --non-interactive \
+      --agree-tos \
+      --email "$CERT_EMAIL" \
+      -d "$DOMAIN" \
+      || { docker compose start nginx 2>/dev/null || true; err "인증서 발급 실패. 도메인이 이 서버 IP를 가리키는지 확인하세요."; }
+
+    ok "인증서 발급 완료: /etc/letsencrypt/live/$DOMAIN/"
+  fi
+
+  # ── UFW 443 열기 ──────────────────────────────────────
+  ufw allow 443/tcp >/dev/null 2>&1 || true
+
+  # ── docker-compose.yml에 443 포트 + 인증서 볼륨 추가 ─
+  if ! grep -q '"443:443"' docker-compose.yml 2>/dev/null; then
+    info "docker-compose.yml에 443 포트 추가 중..."
+    sed -i 's|      - "80:80"|      - "80:80"\n      - "443:443"|' docker-compose.yml
+  fi
+  if ! grep -q 'letsencrypt' docker-compose.yml 2>/dev/null; then
+    info "docker-compose.yml에 인증서 볼륨 추가 중..."
+    sed -i '/- \.\/nginx\.conf:\/etc\/nginx\/nginx\.conf:ro/a\      - /etc/letsencrypt:/etc/letsencrypt:ro' docker-compose.yml
+  fi
+
+  # ── nginx.conf HTTPS 설정으로 교체 ───────────────────
+  info "nginx.conf를 HTTPS 설정으로 업데이트 중..."
+  cat > nginx.conf << NGINXEOF
+events {
+  worker_connections 1024;
+}
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  # HTTP → HTTPS 리다이렉트
+  server {
+    listen 80;
+    server_name ${DOMAIN};
+    return 301 https://\$host\$request_uri;
+  }
+
+  # HTTPS
+  server {
+    listen 443 ssl;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+
+    location /api/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 10m;
+    }
+
+    location /uploads/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+      proxy_pass         http://frontend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header   Upgrade \$http_upgrade;
+      proxy_set_header   Connection 'upgrade';
+      proxy_cache_bypass \$http_upgrade;
+    }
+  }
+}
+NGINXEOF
+
+  # ── .env FRONTEND_URL → https:// ─────────────────────
+  info ".env FRONTEND_URL을 https로 업데이트 중..."
+  if grep -q '^FRONTEND_URL=' .env 2>/dev/null; then
+    sed -i "s|^FRONTEND_URL=.*|FRONTEND_URL=https://${DOMAIN}|" .env
+    sed -i "s|^API_URL=.*|API_URL=https://${DOMAIN}/api|" .env
+    sed -i "s|^UPLOADS_URL=.*|UPLOADS_URL=https://${DOMAIN}/uploads|" .env
+  fi
+
+  # ── 자동 갱신 cron 등록 ───────────────────────────────
+  CRON_JOB="0 3 * * * docker compose -f $(pwd)/docker-compose.yml stop nginx && certbot renew --quiet && docker compose -f $(pwd)/docker-compose.yml start nginx"
+  if ! crontab -l 2>/dev/null | grep -q "certbot renew"; then
+    (crontab -l 2>/dev/null; echo "$CRON_JOB") | crontab -
+    ok "자동 갱신 cron 등록 완료 (매일 03:00)"
+  else
+    info "certbot 자동 갱신 cron이 이미 등록되어 있습니다."
+  fi
+
+  # ── 컨테이너 재시작 ───────────────────────────────────
+  info "컨테이너 재시작 중..."
+  docker compose up -d --remove-orphans
+
+  echo ""
+  ok "SSL 설치 완료!"
+  echo ""
+  echo -e "  ${GREEN}${BOLD}https://${DOMAIN}${NC} 으로 접속하세요"
+  echo ""
+  warn "도메인 DNS가 이 서버 IP를 가리키고 있어야 합니다."
+  warn "HTTP로 접속 시 자동으로 HTTPS로 리다이렉트됩니다."
+
 else
-  warn "잘못된 선택입니다. 1~7 중에서 입력하세요."
+  warn "잘못된 선택입니다. 1~8 중에서 입력하세요."
   exit 1
 fi

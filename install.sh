@@ -933,6 +933,7 @@ http {
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     location /api/ {
       proxy_pass         http://backend;
@@ -971,14 +972,23 @@ NGINXEOF
     sed -i "s|^UPLOADS_URL=.*|UPLOADS_URL=https://${DOMAIN}/uploads|" .env
   fi
 
-  # ── 자동 갱신 cron 등록 ───────────────────────────────
-  CRON_JOB="0 3 * * * docker compose -f $(pwd)/docker-compose.yml stop nginx && certbot renew --quiet && docker compose -f $(pwd)/docker-compose.yml start nginx"
-  if ! crontab -l 2>/dev/null | grep -q "certbot renew"; then
-    (crontab -l 2>/dev/null; echo "$CRON_JOB") | crontab -
-    ok "자동 갱신 cron 등록 완료 (매일 03:00)"
-  else
-    info "certbot 자동 갱신 cron이 이미 등록되어 있습니다."
-  fi
+  # ── 자동 갱신 스크립트 생성 및 cron 등록 ────────────────
+  RENEW_SCRIPT="/usr/local/bin/sheltercare-ssl-renew.sh"
+  PROJECT_DIR="$(pwd)"
+  cat > "$RENEW_SCRIPT" << RENEWEOF
+#!/bin/bash
+# ShelterCare SSL 자동 갱신 (certbot standalone)
+cd "$PROJECT_DIR"
+docker compose stop nginx 2>/dev/null || true
+certbot renew --standalone --quiet
+docker compose start nginx 2>/dev/null || true
+RENEWEOF
+  chmod +x "$RENEW_SCRIPT"
+
+  # 기존 cron 제거 후 새로 등록 (매일 03:17 — Let's Encrypt 권장 임의 시간)
+  (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
+   echo "17 3 * * * $RENEW_SCRIPT >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
+  ok "자동 갱신 cron 등록 완료 (매일 03:17 → $RENEW_SCRIPT)"
 
   # ── 컨테이너 재시작 ───────────────────────────────────
   info "컨테이너 재시작 중..."

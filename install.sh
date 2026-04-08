@@ -261,11 +261,25 @@ do_status() {
       else
         echo -e "  ${RED}✗${NC} SSL 인증서 만료됨  (만료: $_EXPIRY_STR)"
       fi
-      # 자동 갱신 cron 확인
+      # 자동 갱신 cron 확인 — 없으면 바로 등록
       if crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew'; then
         ok "SSL 자동 갱신 cron 등록됨  (매일 03:17)"
       else
-        warn "SSL 자동 갱신 cron 없음 — 8번 메뉴에서 재설정 권장"
+        warn "SSL 자동 갱신 cron 없음 — 지금 자동으로 등록합니다..."
+        _RENEW_SCRIPT="/usr/local/bin/sheltercare-ssl-renew.sh"
+        _PROJECT_DIR="$(pwd)"
+        cat > "$_RENEW_SCRIPT" << _RENEWEOF
+#!/bin/bash
+# ShelterCare SSL 자동 갱신 (certbot standalone)
+cd "$_PROJECT_DIR"
+docker compose stop nginx 2>/dev/null || true
+certbot renew --standalone --quiet
+docker compose start nginx 2>/dev/null || true
+_RENEWEOF
+        chmod +x "$_RENEW_SCRIPT"
+        (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
+         echo "17 3 * * * $_RENEW_SCRIPT >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
+        ok "SSL 자동 갱신 cron 등록 완료  (매일 03:17 → $_RENEW_SCRIPT)"
       fi
     else
       warn "SSL 인증서 파일 없음  ($_CERT)"

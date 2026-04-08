@@ -56,8 +56,13 @@ const allowedOrigins = new Set([
 
 app.use(cors({
   origin: (origin, callback) => {
-    // origin이 없으면 서버 간 요청 (curl, Postman 등) — 허용
-    if (!origin || allowedOrigins.has(origin)) {
+    // Production: require an Origin header (blocks cross-origin browser requests from unknown origins)
+    // Non-production / no-origin: allow server-to-server calls (curl, install.sh, etc.)
+    if (!origin) {
+      callback(null, process.env.NODE_ENV !== 'production');
+      return;
+    }
+    if (allowedOrigins.has(origin)) {
       callback(null, true);
     } else {
       callback(null, false);

@@ -196,6 +196,16 @@ router.get('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN
 router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (req: AuthRequest, res: Response): void => {
   try {
     const { domain, useHttps, blockIpAccess, smtp } = req.body;
+
+    // Validate domain — must be a proper hostname (no path/protocol/newlines)
+    if (domain !== undefined && domain !== '') {
+      const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+      if (!hostnameRegex.test(domain)) {
+        res.status(400).json({ error: '유효하지 않은 도메인 형식입니다.' });
+        return;
+      }
+    }
+
     const projectDir = getProjectDir();
     const envPath = path.join(projectDir, '.env');
 
@@ -207,11 +217,15 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
     let content = fs.readFileSync(envPath, 'utf-8');
 
     const setOrReplace = (key: string, val: string) => {
-      const regex = new RegExp(`^${key}=.*`, 'm');
+      // Strip newlines to prevent .env injection
+      const safeVal = val.replace(/[\r\n]/g, '');
+      // Escape key for safe use in RegExp (env keys are [A-Z_0-9] but be safe)
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`^${escapedKey}=.*`, 'm');
       if (regex.test(content)) {
-        content = content.replace(regex, `${key}=${val}`);
+        content = content.replace(regex, `${key}=${safeVal}`);
       } else {
-        content = content.trimEnd() + `\n${key}=${val}\n`;
+        content = content.trimEnd() + `\n${key}=${safeVal}\n`;
       }
     };
 

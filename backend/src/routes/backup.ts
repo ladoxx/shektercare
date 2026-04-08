@@ -4,6 +4,7 @@ import { AuthRequest, UserRole } from '../types/index.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import crypto from 'crypto';
 import multer from 'multer';
 import { PrismaClient } from '@prisma/client';
 import { sendMail } from '../utils/mailer.js';
@@ -145,11 +146,15 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
   }
 });
 
-// POST /api/backup/create-from-shell — install.sh에서 호출 (X-Notify-Token: JWT_SECRET)
-// 컨테이너 내부에서 백업 생성 → 이메일 첨부 파일 보장
+// POST /api/backup/create-from-shell — install.sh에서 호출
+// Token = HMAC-SHA256(JWT_SECRET, "backup-notify") so the actual JWT_SECRET is never transmitted
 router.post('/create-from-shell', async (req: Request, res: Response): Promise<void> => {
   const token = req.headers['x-notify-token'];
-  if (!token || token !== process.env.JWT_SECRET) {
+  const expectedToken = crypto
+    .createHmac('sha256', process.env.JWT_SECRET || '')
+    .update('backup-notify')
+    .digest('hex');
+  if (!token || token !== expectedToken) {
     res.status(403).json({ error: '인증 실패' });
     return;
   }

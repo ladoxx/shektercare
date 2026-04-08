@@ -104,18 +104,19 @@ update_mobile_config() {
 }
 
 # ── UFW 방화벽 설정 ─────────────────────────────────────
+# Ports 3000/3001 are bound to 127.0.0.1 only — no external access needed
 setup_ufw() {
   if command -v ufw >/dev/null 2>&1; then
     info "UFW 방화벽 설정 중..."
     ufw --force reset
     ufw default deny incoming
     ufw default allow outgoing
-    ufw allow 22/tcp    # SSH
-    ufw allow 80/tcp    # HTTP (Nginx)
-    ufw allow 3000/tcp  # 웹 서비스 (직접 접속)
-    ufw allow 3001/tcp  # 백엔드 API (직접 접속)
+    ufw allow 22/tcp    # SSH — 항상 허용
+    ufw allow 80/tcp    # HTTP (Nginx → HTTPS 리다이렉트)
+    ufw allow 443/tcp   # HTTPS (Nginx)
     ufw --force enable
-    ok "UFW 방화벽 활성화: 22, 80, 3000, 3001 개방 — 나머지 포트 차단"
+    ok "UFW 방화벽 활성화: 22(SSH), 80(HTTP), 443(HTTPS) 개방 — 나머지 포트 차단"
+    warn "3000/3001 포트는 127.0.0.1 전용이므로 UFW 예외 불필요"
   else
     warn "UFW를 찾을 수 없습니다. 직접 설치하려면: apt install ufw"
   fi
@@ -130,12 +131,15 @@ do_backup() {
   local jwt_secret
   jwt_secret=$(grep "^JWT_SECRET=" .env | cut -d'=' -f2-)
   [ -n "$jwt_secret" ] || err "JWT_SECRET을 읽을 수 없습니다."
+  # HMAC-SHA256(JWT_SECRET, "backup-notify") — actual secret is never transmitted
+  local notify_token
+  notify_token=$(printf '%s' 'backup-notify' | openssl dgst -sha256 -hmac "$jwt_secret" | awk '{print $NF}')
 
   # 컨테이너 내부에서 백업 생성 (이메일 첨부 보장)
   info "데이터베이스 백업 중..."
   local response
   response=$(curl -s -X POST "http://localhost:3001/api/backup/create-from-shell" \
-    -H "X-Notify-Token: $jwt_secret" \
+    -H "X-Notify-Token: $notify_token" \
     -H "Content-Type: application/json")
 
   local filename

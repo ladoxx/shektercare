@@ -26,31 +26,90 @@ echo -e "${CYAN}${BOLD}║       ShelterCare 관리 스크립트          ║${N
 echo -e "${CYAN}${BOLD}╚══════════════════════════════════════════╝${NC}"
 echo ""
 
-# ── SSL 자동 갱신 cron 자동 등록 (매 실행 시 확인) ───────
-# certbot이 설치되어 있고 인증서가 존재하는데 cron이 없으면 조용히 등록
-_auto_register_ssl_cron() {
-  command -v certbot >/dev/null 2>&1 || return
-  crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew' && return
-  # 인증서 디렉토리 확인
-  local _cert_dir
-  _cert_dir=$(ls -d /etc/letsencrypt/live/*/cert.pem 2>/dev/null | head -1)
-  [ -n "$_cert_dir" ] || return
-  # 갱신 스크립트 생성
-  local _renew="/usr/local/bin/sheltercare-ssl-renew.sh"
-  local _proj="$(pwd)"
-  cat > "$_renew" << _REOF
+# ── 시작 시 자동 점검 (set -e 영향 없도록 서브셸에서 실행) ───
+(
+  # ① SSL 자동 갱신 cron 자동 등록
+  # certbot이 설치되어 있고 인증서가 존재하는데 cron이 없으면 조용히 등록
+  if command -v certbot >/dev/null 2>&1; then
+    if ! crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew'; then
+      _cert_dir=$(ls -d /etc/letsencrypt/live/*/cert.pem 2>/dev/null | head -1 || true)
+      if [ -n "$_cert_dir" ]; then
+        _renew="/usr/local/bin/sheltercare-ssl-renew.sh"
+        _proj="$(pwd)"
+        cat > "$_renew" << _REOF
 #!/bin/bash
 cd "$_proj"
 docker compose stop nginx 2>/dev/null || true
 certbot renew --standalone --quiet
 docker compose start nginx 2>/dev/null || true
 _REOF
-  chmod +x "$_renew"
-  (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
-   echo "17 3 * * * $_renew >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
-  ok "SSL 자동 갱신 cron 자동 등록 완료 (매일 03:17)"
+        chmod +x "$_renew"
+        (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
+         echo "17 3 * * * $_renew >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
+        echo -e "${GREEN}✓${NC} SSL 자동 갱신 cron 자동 등록 완료 (매일 03:17)"
+      fi
+    fi
+  fi
+
+  # ② nginx.conf가 SSL 설정인데 인증서 파일이 없으면 HTTP-only로 자동 복원
+  if [ -f nginx.conf ] && grep -q 'ssl_certificate' nginx.conf 2>/dev/null; then
+    _cert_path=$(grep 'ssl_certificate ' nginx.conf 2>/dev/null | head -1 | awk '{print $2}' | tr -d ';')
+    if [ -n "$_cert_path" ] && [ ! -f "$_cert_path" ]; then
+      echo -e "${YELLOW}⚠${NC} nginx.conf에 SSL 설정이 있지만 인증서 파일이 없습니다."
+      echo -e "${YELLOW}  → nginx.conf를 HTTP 전용으로 자동 복원합니다...${NC}"
+      cat > nginx.conf << 'HTTPNGINXEOF'
+events {
+  worker_connections 1024;
 }
-_auto_register_ssl_cron
+
+http {
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+
+  upstream frontend { server frontend:3000; }
+  upstream backend  { server backend:3001; }
+
+  server {
+    listen 80;
+    server_name _;
+
+    location /api/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      client_max_body_size 10m;
+    }
+
+    location /uploads/ {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+      proxy_pass         http://frontend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header   Upgrade $http_upgrade;
+      proxy_set_header   Connection 'upgrade';
+      proxy_cache_bypass $http_upgrade;
+    }
+  }
+}
+HTTPNGINXEOF
+      echo -e "${GREEN}✓${NC} nginx.conf HTTP 전용으로 복원 완료"
+      # nginx 재시작
+      if docker ps --format '{{.Names}}' 2>/dev/null | grep -q 'sheltercare-nginx'; then
+        docker compose restart nginx 2>/dev/null || true
+        echo -e "${GREEN}✓${NC} nginx 재시작 완료"
+      fi
+    fi
+  fi
+) || true
 
 # ── Docker 자동 설치 ─────────────────────────────────────
 install_docker() {

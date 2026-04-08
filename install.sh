@@ -719,9 +719,9 @@ http {
     listen 80;
     server_name _;
 
-    # Block direct IP access
+    # Block direct IP access (silent close)
     if ($host ~* "^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$") {
-      return 403;
+      return 444;
     }
 
     location /api/ {

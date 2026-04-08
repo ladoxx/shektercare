@@ -672,37 +672,26 @@ elif [ "$CHOICE" = "7" ]; then
   echo -e "${BOLD}━━━ IP 접근 관리 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo ""
 
-  if ! command -v ufw >/dev/null 2>&1; then
-    err "UFW가 설치되어 있지 않습니다. 설치: apt install ufw"
-  fi
-
-  # 현재 상태 확인
-  PORT3000=$(ufw status | grep -c "3000/tcp.*ALLOW" 2>/dev/null || echo "0")
-  PORT3001=$(ufw status | grep -c "3001/tcp.*ALLOW" 2>/dev/null || echo "0")
-
-  if [ "$PORT3000" -gt 0 ] || [ "$PORT3001" -gt 0 ]; then
-    echo -e "  현재 상태: ${GREEN}${BOLD}IP 접근 허용됨${NC} (포트 3000/3001 열림)"
+  # 현재 상태 확인 (nginx.conf에 444 블록 규칙 있는지 확인)
+  if grep -q "return 444" nginx.conf 2>/dev/null; then
+    echo -e "  현재 상태: ${RED}${BOLD}IP 접근 차단됨${NC} (포트 80 Nginx 차단)"
   else
-    echo -e "  현재 상태: ${RED}${BOLD}IP 접근 차단됨${NC} (포트 3000/3001 닫힘)"
+    echo -e "  현재 상태: ${GREEN}${BOLD}IP 접근 허용됨${NC} (포트 80 도메인+IP 모두 허용)"
   fi
   echo ""
-  echo "  a) IP 접근 차단  — 포트 3000/3001 닫기 (도메인만 사용)"
-  echo "  b) IP 접근 허용  — 포트 3000/3001 열기 (IP 직접 접속 가능)"
+  echo "  a) IP 접근 차단  — 도메인으로만 접속 가능 (Nginx 444)"
+  echo "  b) IP 접근 허용  — IP:80 으로도 접속 가능 (긴급 복구용)"
   echo ""
   read -p "선택 (a/b, 취소: Enter): " IP_CHOICE
   [ -z "$IP_CHOICE" ] && { echo "취소되었습니다."; exit 0; }
 
   case "$IP_CHOICE" in
     a)
-      warn "IP로 직접 접속이 불가능해집니다 (포트 80 포함)."
+      warn "IP로 직접 접속이 불가능해집니다."
       warn "도메인이 설정되어 있어야 계속 접근 가능합니다."
       read -p "계속하시겠습니까? (y/N): " CONFIRM
       [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
-      # UFW: 포트 3000/3001 닫기
-      ufw delete allow 3000/tcp 2>/dev/null || true
-      ufw delete allow 3001/tcp 2>/dev/null || true
-      ufw --force enable
-      # Nginx: IP 요청 차단 규칙 추가
+      # Nginx: IP 요청 차단 규칙 추가 (포트 3000/3001은 이미 127.0.0.1 바인딩으로 차단됨)
       cat > nginx.conf << 'NGINXEOF'
 events {
   worker_connections 1024;
@@ -756,12 +745,8 @@ NGINXEOF
       ok "IP 접근 차단 완료 (UFW + Nginx)"
       ;;
     b)
-      info "IP 접근을 허용합니다..."
-      # UFW: 포트 3000/3001 열기
-      ufw allow 3000/tcp
-      ufw allow 3001/tcp
-      ufw --force enable
-      # Nginx: IP 차단 규칙 제거
+      info "IP 접근을 허용합니다 (긴급 복구)..."
+      # Nginx: IP 차단 규칙 제거 (포트 80으로 IP 접속 가능해짐)
       cat > nginx.conf << 'NGINXEOF'
 events {
   worker_connections 1024;

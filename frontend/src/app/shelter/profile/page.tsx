@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
 import { contentApi } from '@/lib/api';
-import { Eye, EyeOff, KeyRound, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, User, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const DEFAULT_ROLE_LABELS: Record<string, string> = {
@@ -16,7 +16,7 @@ const DEFAULT_ROLE_LABELS: Record<string, string> = {
 };
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -25,6 +25,12 @@ export default function ProfilePage() {
   const [showNew, setShowNew] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [roleLabels, setRoleLabels] = useState<Record<string, string>>(DEFAULT_ROLE_LABELS);
+
+  // 계정 정보 편집
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   useEffect(() => {
     contentApi.getAll().then((data: any) => {
@@ -43,6 +49,35 @@ export default function ProfilePage() {
       return `${window.location.protocol}//${window.location.hostname}:3001/api`;
     }
     return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+  };
+
+  const handleProfileSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editName.trim() || !editEmail.trim()) {
+      toast.error('이름과 이메일을 입력하세요.');
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+      const res = await fetch(`${getApiUrl()}/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ name: editName.trim(), email: editEmail.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '오류가 발생했습니다.');
+      updateUser({ name: data.name, email: data.email });
+      toast.success('계정 정보가 업데이트되었습니다.');
+      setIsEditingProfile(false);
+    } catch (err: any) {
+      toast.error(err.message || '오류가 발생했습니다.');
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -85,16 +120,69 @@ export default function ProfilePage() {
 
       {/* 계정 정보 */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-        <div className="flex items-center gap-4 mb-4">
-          <div className="w-14 h-14 bg-korean-100 rounded-full flex items-center justify-center">
-            <User className="w-7 h-7 text-korean-600" />
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 bg-korean-100 rounded-full flex items-center justify-center">
+              <User className="w-7 h-7 text-korean-600" />
+            </div>
+            <div>
+              <p className="font-semibold text-gray-900 text-lg">{user?.name}</p>
+              <p className="text-gray-500 text-sm">{user?.email}</p>
+              {user?.phone && <p className="text-gray-400 text-xs mt-0.5">{user.phone}</p>}
+            </div>
           </div>
-          <div>
-            <p className="font-semibold text-gray-900 text-lg">{user?.name}</p>
-            <p className="text-gray-500 text-sm">{user?.email}</p>
-            {user?.phone && <p className="text-gray-400 text-xs mt-0.5">{user.phone}</p>}
-          </div>
+          {!isEditingProfile && (
+            <button
+              onClick={() => { setEditName(user?.name || ''); setEditEmail(user?.email || ''); setIsEditingProfile(true); }}
+              className="flex items-center gap-1.5 text-sm text-korean-600 hover:text-korean-700 font-medium px-3 py-1.5 rounded-lg hover:bg-korean-50 transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              편집
+            </button>
+          )}
         </div>
+
+        {isEditingProfile && (
+          <form onSubmit={handleProfileSave} className="mb-4 space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">이름</label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={e => setEditName(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">이메일</label>
+              <input
+                type="email"
+                required
+                value={editEmail}
+                onChange={e => setEditEmail(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={isSavingProfile}
+                className="flex-1 bg-korean-600 hover:bg-korean-700 text-white text-sm font-semibold py-2.5 rounded-xl transition-colors disabled:opacity-50"
+              >
+                {isSavingProfile ? '저장 중...' : '저장'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsEditingProfile(false)}
+                className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold py-2.5 rounded-xl transition-colors"
+              >
+                취소
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div className="bg-gray-50 rounded-xl px-4 py-3">
             <p className="text-gray-400 text-xs mb-1">역할</p>

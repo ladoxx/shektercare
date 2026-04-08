@@ -15,6 +15,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   refreshPermissions: () => Promise<void>;
+  updateUser: (updated: Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -79,8 +80,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setPermissions(EMPTY_PERMISSIONS);
   };
 
+  const updateUser = (updated: Partial<User>) => {
+    setUser(prev => prev ? { ...prev, ...updated } : prev);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, permissions, isLoading, isAuthenticated: !!user && !!token, login, logout, refreshPermissions: loadPermissions }}>
+    <AuthContext.Provider value={{ user, token, permissions, isLoading, isAuthenticated: !!user && !!token, login, logout, refreshPermissions: loadPermissions, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

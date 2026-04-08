@@ -177,6 +177,40 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
   }
 });
 
+// PUT /api/auth/profile — 본인 이름/이메일 변경 (모든 인증된 사용자)
+router.put('/profile', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { name, email } = req.body;
+    if (!name || !email) {
+      res.status(400).json({ error: '이름과 이메일은 필수입니다.' });
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
+      return;
+    }
+
+    // 이메일 중복 확인 (본인 제외)
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing && existing.id !== req.user!.id) {
+      res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
+      return;
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { name: name.trim(), email: email.trim().toLowerCase() },
+      select: { id: true, name: true, email: true, phone: true, role: true, shelterId: true, shelter: { select: { id: true, name: true } } },
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error('Update profile error:', error);
+    res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+  }
+});
+
 // PUT /api/auth/change-password (requires authentication)
 router.put('/change-password', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {

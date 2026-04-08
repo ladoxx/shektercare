@@ -26,6 +26,32 @@ echo -e "${CYAN}${BOLD}║       ShelterCare 관리 스크립트          ║${N
 echo -e "${CYAN}${BOLD}╚══════════════════════════════════════════╝${NC}"
 echo ""
 
+# ── SSL 자동 갱신 cron 자동 등록 (매 실행 시 확인) ───────
+# certbot이 설치되어 있고 인증서가 존재하는데 cron이 없으면 조용히 등록
+_auto_register_ssl_cron() {
+  command -v certbot >/dev/null 2>&1 || return
+  crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew' && return
+  # 인증서 디렉토리 확인
+  local _cert_dir
+  _cert_dir=$(ls -d /etc/letsencrypt/live/*/cert.pem 2>/dev/null | head -1)
+  [ -n "$_cert_dir" ] || return
+  # 갱신 스크립트 생성
+  local _renew="/usr/local/bin/sheltercare-ssl-renew.sh"
+  local _proj="$(pwd)"
+  cat > "$_renew" << _REOF
+#!/bin/bash
+cd "$_proj"
+docker compose stop nginx 2>/dev/null || true
+certbot renew --standalone --quiet
+docker compose start nginx 2>/dev/null || true
+_REOF
+  chmod +x "$_renew"
+  (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
+   echo "17 3 * * * $_renew >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
+  ok "SSL 자동 갱신 cron 자동 등록 완료 (매일 03:17)"
+}
+_auto_register_ssl_cron
+
 # ── Docker 자동 설치 ─────────────────────────────────────
 install_docker() {
   warn "Docker가 설치되어 있지 않습니다."
@@ -261,25 +287,11 @@ do_status() {
       else
         echo -e "  ${RED}✗${NC} SSL 인증서 만료됨  (만료: $_EXPIRY_STR)"
       fi
-      # 자동 갱신 cron 확인 — 없으면 바로 등록
+      # 자동 갱신 cron 확인
       if crontab -l 2>/dev/null | grep -q 'sheltercare-ssl-renew'; then
         ok "SSL 자동 갱신 cron 등록됨  (매일 03:17)"
       else
-        warn "SSL 자동 갱신 cron 없음 — 지금 자동으로 등록합니다..."
-        _RENEW_SCRIPT="/usr/local/bin/sheltercare-ssl-renew.sh"
-        _PROJECT_DIR="$(pwd)"
-        cat > "$_RENEW_SCRIPT" << _RENEWEOF
-#!/bin/bash
-# ShelterCare SSL 자동 갱신 (certbot standalone)
-cd "$_PROJECT_DIR"
-docker compose stop nginx 2>/dev/null || true
-certbot renew --standalone --quiet
-docker compose start nginx 2>/dev/null || true
-_RENEWEOF
-        chmod +x "$_RENEW_SCRIPT"
-        (crontab -l 2>/dev/null | grep -v "sheltercare-ssl-renew\|certbot renew"; \
-         echo "17 3 * * * $_RENEW_SCRIPT >> /var/log/sheltercare-ssl-renew.log 2>&1") | crontab -
-        ok "SSL 자동 갱신 cron 등록 완료  (매일 03:17 → $_RENEW_SCRIPT)"
+        warn "SSL 자동 갱신 cron 없음"
       fi
     else
       warn "SSL 인증서 파일 없음  ($_CERT)"

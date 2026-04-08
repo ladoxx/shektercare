@@ -9,7 +9,7 @@ import { cagesApi, dogsApi } from '@/lib/api';
 import { cn, getCageStatusText } from '@/lib/utils';
 import DogCard from './DogCard';
 import toast from 'react-hot-toast';
-import { Search, UserMinus, RefreshCw } from 'lucide-react';
+import { Search, UserMinus, RefreshCw, Trash2 } from 'lucide-react';
 
 interface CageModalProps {
   cage: Cage | null;
@@ -27,6 +27,7 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
   const [status, setStatus] = useState(cage?.status || 'EMPTY');
   const [capacity, setCapacity] = useState<number>(cage?.capacity ?? 1);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [removingDogId, setRemovingDogId] = useState<string | null>(null);
 
   const dogs = cage?.dogs ?? (cage?.dog ? [cage.dog] : []);
@@ -99,6 +100,26 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
     }
   };
 
+  const handleDelete = async () => {
+    if (!cage) return;
+    if (dogs.length > 0) {
+      toast.error('케이지에 강아지가 있습니다. 먼저 강아지를 이동시키세요.');
+      return;
+    }
+    if (!confirm(`케이지 #${cage.number}을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.`)) return;
+    setIsDeleting(true);
+    try {
+      await cagesApi.delete(cage.id);
+      toast.success(`케이지 #${cage.number}이(가) 삭제되었습니다.`);
+      onUpdate?.();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '삭제에 실패했습니다.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const handleSaveCage = async () => {
     if (!cage) return;
     setIsSaving(true);
@@ -125,9 +146,22 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
       title={`케이지 #${cage.number}`}
       size="md"
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>닫기</Button>
-          <Button loading={isSaving} onClick={handleSaveCage}>저장</Button>
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="danger"
+            size="sm"
+            loading={isDeleting}
+            onClick={handleDelete}
+            disabled={dogs.length > 0}
+            title={dogs.length > 0 ? '강아지가 있는 케이지는 삭제할 수 없습니다' : '케이지 삭제'}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            삭제
+          </Button>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose}>닫기</Button>
+            <Button loading={isSaving} onClick={handleSaveCage}>저장</Button>
+          </div>
         </div>
       }
     >

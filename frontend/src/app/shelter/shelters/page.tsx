@@ -10,7 +10,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
-import { Building2, Plus, Search, Edit3, Trash2, ChevronRight, MapPin } from 'lucide-react';
+import { Building2, Plus, Search, Edit3, Trash2, MapPin } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function SheltersPage() {
@@ -133,7 +133,11 @@ export default function SheltersPage() {
       {/* Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map(shelter => (
-          <div key={shelter.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow">
+          <Link
+            key={shelter.id}
+            href={`/shelter/shelters/${shelter.id}`}
+            className="block bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md hover:border-korean-200 transition-all cursor-pointer"
+          >
             <div className="p-5">
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-3">
@@ -152,10 +156,16 @@ export default function SheltersPage() {
                 </div>
                 {isAdmin && (
                   <div className="flex gap-1">
-                    <button onClick={() => openEdit(shelter)} className="p-1.5 text-gray-400 hover:text-korean-600 hover:bg-korean-50 rounded-lg">
+                    <button
+                      onClick={e => { e.preventDefault(); openEdit(shelter); }}
+                      className="p-1.5 text-gray-400 hover:text-korean-600 hover:bg-korean-50 rounded-lg"
+                    >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => handleDelete(shelter.id)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
+                    <button
+                      onClick={e => { e.preventDefault(); handleDelete(shelter.id); }}
+                      className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"
+                    >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -178,13 +188,7 @@ export default function SheltersPage() {
                 <p className="text-xs text-gray-400 mt-3">담당자: {shelter.manager.name}</p>
               )}
             </div>
-            <Link
-              href={`/shelter/shelters/${shelter.id}`}
-              className="block px-5 py-3 bg-gray-50 border-t border-gray-100 text-sm text-korean-600 font-medium flex items-center gap-1 hover:bg-korean-50 transition-colors"
-            >
-              자세히 보기 <ChevronRight className="w-4 h-4" />
-            </Link>
-          </div>
+          </Link>
         ))}
       </div>
 

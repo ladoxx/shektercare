@@ -17,10 +17,7 @@ import { exportShelterRoster } from '@/lib/excel';
 import { useSearchParams } from 'next/navigation';
 
 function getUploadsBase(): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:3001`;
-  }
-  return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
+  return '';
 }
 const STATUS_OPTIONS = [
   { value: '', label: '전체 상태' },

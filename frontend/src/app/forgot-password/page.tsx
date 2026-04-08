@@ -10,12 +10,7 @@ export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [sent, setSent] = useState(false);
 
-  const getApiUrl = () => {
-    if (typeof window !== 'undefined') {
-      return `${window.location.protocol}//${window.location.hostname}:3001/api`;
-    }
-    return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-  };
+  const getApiUrl = () => '/api';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -210,9 +210,7 @@ export default function AdoptionPage() {
     }).length,
   };
 
-  const apiUrl = typeof window !== 'undefined'
-    ? `http://${window.location.hostname}:3001`
-    : 'http://localhost:3001';
+  const apiUrl = '';
 
   const DogRow = ({ dog, children }: { dog: any; children: React.ReactNode }) => (
     <tr className="hover:bg-pink-50/30 transition-colors">
@@ -636,17 +634,17 @@ export default function AdoptionPage() {
                         <span className="flex-1 text-sm text-gray-800 font-medium truncate">{doc.name}</span>
                         <span className="text-xs text-gray-400">{new Date(doc.uploadedAt).toLocaleDateString('ko-KR')}</span>
                         <div className="flex gap-1">
-                          <a href={`http://${typeof window !== 'undefined' ? window.location.hostname : 'localhost'}:3001${doc.url}`}
+                          <a href={doc.url}
                             target="_blank" rel="noreferrer"
                             className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg" title="보기">
                             <Eye className="w-4 h-4" />
                           </a>
-                          <a href={`http://${typeof window !== 'undefined' ? window.location.hostname : 'localhost'}:3001${doc.url}`}
+                          <a href={doc.url}
                             download={doc.name}
                             className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg" title="다운로드">
                             <Download className="w-4 h-4" />
                           </a>
-                          <button onClick={() => window.open(`http://${window.location.hostname}:3001${doc.url}`, '_blank')}
+                          <button onClick={() => window.open(doc.url, '_blank')}
                             className="p-1.5 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-lg" title="인쇄">
                             <Printer className="w-4 h-4" />
                           </button>

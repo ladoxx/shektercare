@@ -1,9 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
+import { contentApi } from '@/lib/api';
 import { Eye, EyeOff, KeyRound, User } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const DEFAULT_ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN: '시스템 관리자',
+  SHELTER_ADMIN: '보호소 관리자',
+  SHELTER_MANAGER: '보호소 매니저',
+  ADOPTION_TEAM: '입양팀',
+  READ_ONLY: '읽기 전용',
+  STAFF: '케어 직원',
+};
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -14,6 +24,19 @@ export default function ProfilePage() {
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [roleLabels, setRoleLabels] = useState<Record<string, string>>(DEFAULT_ROLE_LABELS);
+
+  useEffect(() => {
+    contentApi.getAll().then((data: any) => {
+      const raw = (data.content || []).find((c: any) => c.section === 'app_settings');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw.content || '{}');
+          if (parsed.roleLabels) setRoleLabels({ ...DEFAULT_ROLE_LABELS, ...parsed.roleLabels });
+        } catch {}
+      }
+    }).catch(() => {});
+  }, []);
 
   const getApiUrl = () => {
     if (typeof window !== 'undefined') {
@@ -75,7 +98,7 @@ export default function ProfilePage() {
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div className="bg-gray-50 rounded-xl px-4 py-3">
             <p className="text-gray-400 text-xs mb-1">역할</p>
-            <p className="font-medium text-gray-700">{user?.role}</p>
+            <p className="font-medium text-gray-700">{user?.role ? (roleLabels[user.role] || user.role) : ''}</p>
           </div>
           {user?.shelter && (
             <div className="bg-gray-50 rounded-xl px-4 py-3">

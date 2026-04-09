@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken } from '../middleware/auth.js';
 import fs from 'fs';
+import sharp from 'sharp';
 
 const router = Router();
 
@@ -46,17 +47,29 @@ const upload = multer({
 });
 
 // POST /api/upload/image
-router.post('/image', authenticateToken, upload.single('image'), (req: Request, res: Response): void => {
+router.post('/image', authenticateToken, upload.single('image'), async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.file) {
       res.status(400).json({ error: '파일이 업로드되지 않았습니다.' });
       return;
     }
 
-    const url = `/uploads/${req.file.filename}`;
+    const originalPath = req.file.path;
+    const baseName = path.basename(req.file.filename, path.extname(req.file.filename));
+    const webpFilename = `${baseName}.webp`;
+    const webpPath = path.join(uploadsDir, webpFilename);
+
+    await sharp(originalPath)
+      .resize({ width: 1200, withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toFile(webpPath);
+
+    fs.unlinkSync(originalPath);
+
+    const url = `/uploads/${webpFilename}`;
     res.json({
       url,
-      filename: req.file.filename,
+      filename: webpFilename,
       originalName: req.file.originalname,
       size: req.file.size,
     });

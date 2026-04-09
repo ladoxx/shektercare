@@ -24,12 +24,8 @@ interface DogModalProps {
   onUpdate?: () => void;
 }
 
-// 현재 접속 호스트 기준으로 동적 결정 (모바일/외부 접근 시에도 정상 작동)
 function getUploadsBase(): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:3001`;
-  }
-  return (process.env.NEXT_PUBLIC_UPLOADS_URL || 'http://localhost:3001/uploads').replace('/uploads', '');
+  return '';
 }
 
 const statusColorMap: Record<string, 'green' | 'orange' | 'yellow' | 'blue' | 'purple' | 'red' | 'gray'> = {

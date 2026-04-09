@@ -108,6 +108,7 @@ app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 const uploadsPath = path.join(__dirname, '..', 'uploads');
 app.use('/uploads', (_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   next();
 }, express.static(uploadsPath));
 

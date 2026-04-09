@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShelterCare — 사용자 가이드</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #1a1a2e;
+    background: #fff;
+  }
+
+  @page { size: A4; margin: 18mm 15mm 18mm 15mm; }
+  @media print {
+    .no-print { display: none; }
+    .page-break { page-break-before: always; }
+    body { font-size: 11px; }
+  }
+
+  /* ── 표지 ── */
+  .cover {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #1b5e20 0%, #2e7d32 50%, #0d7377 100%);
+    color: white;
+    text-align: center;
+    padding: 60px 40px;
+    page-break-after: always;
+  }
+  .cover-logo {
+    width: 90px; height: 90px;
+    background: rgba(255,255,255,0.15);
+    border-radius: 24px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 46px;
+    margin-bottom: 32px;
+    border: 2px solid rgba(255,255,255,0.25);
+  }
+  .cover h1 { font-size: 34px; font-weight: 900; margin-bottom: 10px; }
+  .cover .subtitle { font-size: 16px; opacity: 0.75; font-weight: 300; margin-bottom: 48px; }
+  .cover-badge {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.25);
+    padding: 8px 20px;
+    border-radius: 999px;
+    font-size: 12px;
+    letter-spacing: 1px;
+    margin-bottom: 16px;
+  }
+  .cover-info { margin-top: 60px; display: flex; gap: 40px; opacity: 0.6; font-size: 11px; }
+
+  /* ── 목차 ── */
+  .toc { padding: 50px 40px; page-break-after: always; }
+  .toc h2 {
+    font-size: 24px; font-weight: 700; color: #1b5e20;
+    margin-bottom: 30px; padding-bottom: 12px;
+    border-bottom: 3px solid #2e7d32;
+  }
+  .toc-item {
+    display: flex; align-items: baseline;
+    padding: 8px 0; border-bottom: 1px dotted #ddd; gap: 10px;
+  }
+  .toc-num { font-weight: 700; color: #2e7d32; min-width: 24px; font-size: 13px; }
+  .toc-title { flex: 1; font-size: 13px; }
+  .toc-sub { padding: 4px 0 4px 34px; font-size: 12px; color: #666; border-bottom: 1px dotted #eee; }
+  .toc-sub::before { content: "— "; color: #aaa; }
+
+  /* ── 본문 ── */
+  .content { padding: 50px 40px; }
+
+  h2.section-title {
+    font-size: 22px; font-weight: 800; color: #1b5e20;
+    margin: 40px 0 20px; padding: 14px 20px;
+    background: linear-gradient(135deg, #f1f8e9, #e8f5e9);
+    border-left: 5px solid #2e7d32;
+    border-radius: 0 10px 10px 0;
+  }
+  h3.sub-title {
+    font-size: 15px; font-weight: 700; color: #1b5e20;
+    margin: 28px 0 12px; padding-bottom: 6px;
+    border-bottom: 2px solid #e0e0e0;
+  }
+  h4.step-title { font-size: 13px; font-weight: 600; color: #333; margin: 16px 0 8px; }
+  p { margin-bottom: 10px; color: #333; }
+
+  /* ── 박스 ── */
+  .info-box {
+    background: #e8f5e9; border: 1px solid #a5d6a7;
+    border-left: 4px solid #2e7d32; border-radius: 8px;
+    padding: 14px 16px; margin: 14px 0;
+  }
+  .warn-box {
+    background: #fff8e1; border: 1px solid #ffe082;
+    border-left: 4px solid #f9a825; border-radius: 8px;
+    padding: 14px 16px; margin: 14px 0;
+  }
+  .tip-box {
+    background: #e3f2fd; border: 1px solid #90caf9;
+    border-left: 4px solid #1976d2; border-radius: 8px;
+    padding: 14px 16px; margin: 14px 0;
+  }
+  .danger-box {
+    background: #fce4ec; border: 1px solid #f48fb1;
+    border-left: 4px solid #c62828; border-radius: 8px;
+    padding: 14px 16px; margin: 14px 0;
+  }
+
+  /* ── 표 ── */
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12px; }
+  th { background: #2e7d32; color: white; padding: 10px 12px; text-align: left; font-weight: 600; }
+  td { padding: 9px 12px; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+  tr:nth-child(even) td { background: #f9fbe7; }
+
+  /* ── 단계 ── */
+  .steps { margin: 14px 0; }
+  .step { display: flex; gap: 14px; margin-bottom: 18px; align-items: flex-start; }
+  .step-num {
+    width: 30px; height: 30px;
+    background: #2e7d32; color: white;
+    border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; font-weight: 700; font-size: 13px;
+    flex-shrink: 0; margin-top: 2px;
+  }
+  .step-content { flex: 1; }
+  .step-content strong { font-size: 13px; color: #1b5e20; display: block; margin-bottom: 4px; }
+  .step-content p { font-size: 12px; color: #555; margin: 4px 0; }
+
+  /* ── 역할 배지 ── */
+  .role {
+    display: inline-block; padding: 3px 10px;
+    border-radius: 999px; font-size: 11px; font-weight: 600; margin: 2px;
+  }
+  .role-super { background: #1a237e; color: white; }
+  .role-admin { background: #0d47a1; color: white; }
+  .role-manager { background: #006064; color: white; }
+  .role-adopt { background: #4a148c; color: white; }
+  .role-staff { background: #e65100; color: white; }
+  .role-read { background: #757575; color: white; }
+
+  /* ── 상태 배지 ── */
+  .status {
+    display: inline-block; padding: 3px 10px;
+    border-radius: 999px; font-size: 11px; font-weight: 600; margin: 2px;
+  }
+  .status-shelter { background: #e3f2fd; color: #1565c0; }
+  .status-hospital { background: #fff3e0; color: #e65100; }
+  .status-adopted { background: #e8f5e9; color: #2e7d32; }
+  .status-deceased { background: #fce4ec; color: #c62828; }
+  .status-foster { background: #f3e5f5; color: #6a1b9a; }
+  .status-returned { background: #e0f2f1; color: #00695c; }
+
+  /* ── 화면 모형 ── */
+  .screen-mock {
+    background: #f8f9fa; border: 2px solid #e0e0e0;
+    border-radius: 12px; padding: 20px;
+    margin: 14px 0; position: relative;
+  }
+  .screen-mock::before {
+    content: attr(data-title);
+    position: absolute; top: -12px; left: 16px;
+    background: #2e7d32; color: white;
+    padding: 2px 12px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+  }
+
+  ul, ol { padding-left: 22px; margin: 8px 0 12px; }
+  li { margin-bottom: 5px; color: #444; font-size: 13px; }
+  li strong { color: #1b5e20; }
+
+  .section-break { page-break-before: always; padding-top: 10px; }
+
+  .doc-footer {
+    margin-top: 60px; padding: 20px 0;
+    border-top: 2px solid #e0e0e0;
+    text-align: center; color: #999; font-size: 11px;
+  }
+
+  .print-btn {
+    position: fixed; top: 20px; right: 20px;
+    background: #2e7d32; color: white;
+    border: none; padding: 12px 24px;
+    border-radius: 8px; font-size: 14px;
+    cursor: pointer; font-family: inherit; font-weight: 600;
+    box-shadow: 0 4px 12px rgba(46,125,50,0.3); z-index: 1000;
+  }
+  .print-btn:hover { background: #1b5e20; }
+
+  .icon-row { display: flex; gap: 20px; flex-wrap: wrap; margin: 12px 0; }
+  .icon-card {
+    flex: 1; min-width: 120px;
+    background: #f8f9fa; border: 1px solid #e0e0e0;
+    border-radius: 10px; padding: 14px 12px;
+    text-align: center;
+  }
+  .icon-card .emoji { font-size: 28px; margin-bottom: 6px; }
+  .icon-card .label { font-size: 12px; font-weight: 700; color: #1b5e20; }
+  .icon-card .desc { font-size: 11px; color: #666; margin-top: 3px; }
+
+  .flow {
+    display: flex; align-items: center;
+    gap: 8px; flex-wrap: wrap; margin: 14px 0;
+  }
+  .flow-item {
+    background: #e8f5e9; border: 1px solid #a5d6a7;
+    border-radius: 8px; padding: 8px 14px;
+    font-size: 12px; font-weight: 600; color: #1b5e20;
+    text-align: center;
+  }
+  .flow-arrow { color: #2e7d32; font-size: 18px; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<button class="print-btn no-print" onclick="window.print()">🖨️ PDF로 저장</button>
+
+<!-- ══ 표지 ══════════════════════════════════════════════ -->
+<div class="cover">
+  <div class="cover-badge">User Guide</div>
+  <div class="cover-logo">🐕</div>
+  <h1>ShelterCare</h1>
+  <div class="subtitle">유기동물 보호소 통합 관리 시스템</div>
+  <div style="font-size:28px; font-weight:800; letter-spacing:-1px; margin-bottom:8px;">
+    사용자 가이드
+  </div>
+  <div style="font-size:14px; opacity:0.6;">강아지 관리 · 케이지 관리 · 입양 관리</div>
+  <div class="cover-info">
+    <span>📅 2026년 4월</span>
+    <span>📄 버전 1.0</span>
+    <span>👥 전체 직원용</span>
+  </div>
+</div>
+
+<!-- ══ 목차 ══════════════════════════════════════════════ -->
+<div class="toc">
+  <h2>📋 목차</h2>
+
+  <div class="toc-item"><span class="toc-num">1</span><span class="toc-title">시스템 로그인 및 화면 구성</span></div>
+  <div class="toc-sub">로그인 / 메뉴 구성 / 역할별 권한</div>
+
+  <div class="toc-item"><span class="toc-num">2</span><span class="toc-title">강아지 등록 (신규 입소)</span></div>
+  <div class="toc-sub">기본 정보 입력 / 사진 등록 / 케이지 배정</div>
+
+  <div class="toc-item"><span class="toc-num">3</span><span class="toc-title">케이지 관리</span></div>
+  <div class="toc-sub">케이지 보기 / 강아지 배정 / 정원 설정 / 케이지 추가·삭제</div>
+
+  <div class="toc-item"><span class="toc-num">4</span><span class="toc-title">강아지 상태 변경</span></div>
+  <div class="toc-sub">병원 이송 / 케이지 이동 / 입양 처리 / 위탁 / 사망 처리</div>
+
+  <div class="toc-item"><span class="toc-num">5</span><span class="toc-title">강아지 정보 수정 및 삭제</span></div>
+
+  <div class="toc-item"><span class="toc-num">6</span><span class="toc-title">구역(섹션) 관리</span></div>
+  <div class="toc-sub">구역 추가 / 케이지 추가 / 구역별 현황</div>
+
+  <div class="toc-item"><span class="toc-num">7</span><span class="toc-title">입양 및 위탁 관리</span></div>
+  <div class="toc-sub">입양 신청 처리 / 위탁 관리 / 문서 업로드</div>
+
+  <div class="toc-item"><span class="toc-num">8</span><span class="toc-title">사용자 계정 관리</span></div>
+  <div class="toc-sub">계정 추가 / 역할 설정 / 비밀번호 변경</div>
+
+  <div class="toc-item"><span class="toc-num">9</span><span class="toc-title">보고서 및 통계</span></div>
+
+  <div class="toc-item"><span class="toc-num">10</span><span class="toc-title">내 프로필 설정</span></div>
+</div>
+
+<!-- ══ 본문 ══════════════════════════════════════════════ -->
+<div class="content">
+
+  <!-- 1. 로그인 -->
+  <h2 class="section-title">1. 시스템 로그인 및 화면 구성</h2>
+
+  <h3 class="sub-title">로그인</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>브라우저에서 시스템 주소 접속</strong>
+        <p>예: <code>https://carekorea.cloud</code> 또는 관리자가 알려준 주소</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>이메일과 비밀번호 입력 후 로그인</strong>
+        <p>비밀번호를 잊은 경우 "비밀번호 찾기"를 클릭하면 이메일로 재설정 링크가 발송됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">역할별 권한</h3>
+  <table>
+    <tr><th>역할</th><th>권한 범위</th></tr>
+    <tr>
+      <td><span class="role role-super">시스템 관리자</span></td>
+      <td>전체 보호소 관리, 사용자 생성/삭제, 시스템 설정, 모든 기능</td>
+    </tr>
+    <tr>
+      <td><span class="role role-admin">보호소 관리자</span></td>
+      <td>담당 보호소 전체 관리, 매니저/직원 생성, 강아지·케이지 모든 작업</td>
+    </tr>
+    <tr>
+      <td><span class="role role-manager">보호소 매니저</span></td>
+      <td>담당 보호소 관리, 케어 직원 계정 활성화/비활성화, 강아지 관리</td>
+    </tr>
+    <tr>
+      <td><span class="role role-adopt">입양팀</span></td>
+      <td>강아지 조회, 입양·위탁 처리, 상태 변경</td>
+    </tr>
+    <tr>
+      <td><span class="role role-staff">케어 직원</span></td>
+      <td>강아지 조회, 케이지 현황, 상태 변경 (권한 설정에 따라)</td>
+    </tr>
+    <tr>
+      <td><span class="role role-read">읽기 전용</span></td>
+      <td>조회만 가능, 수정 불가</td>
+    </tr>
+  </table>
+
+  <!-- 2. 강아지 등록 -->
+  <div class="section-break">
+  <h2 class="section-title">2. 강아지 등록 (신규 입소)</h2>
+
+  <p>새로운 강아지가 입소했을 때 시스템에 등록합니다.</p>
+
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>좌측 메뉴 → 강아지 관리 이동</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>우측 상단 "+ 강아지 추가" 버튼 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>기본 정보 입력</strong>
+        <table style="margin-top:8px;">
+          <tr><th>항목</th><th>설명</th><th>필수</th></tr>
+          <tr><td>이름</td><td>강아지 이름 (임시 이름 가능)</td><td>✅</td></tr>
+          <tr><td>품종</td><td>견종 선택 또는 직접 입력</td><td>-</td></tr>
+          <tr><td>나이</td><td>추정 나이</td><td>-</td></tr>
+          <tr><td>성별</td><td>수컷 / 암컷 / 미상</td><td>-</td></tr>
+          <tr><td>색상</td><td>털 색상</td><td>-</td></tr>
+          <tr><td>체중</td><td>kg 단위</td><td>-</td></tr>
+          <tr><td>입소일</td><td>입소한 날짜</td><td>-</td></tr>
+          <tr><td>입소 경로</td><td>유기, 구조, 이관 등</td><td>-</td></tr>
+          <tr><td>특이사항</td><td>건강 상태, 성격 등</td><td>-</td></tr>
+          <tr><td>사진</td><td>JPG/PNG/WEBP, 최대 5MB</td><td>-</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-content">
+        <strong>보호소 및 구역 선택</strong>
+        <p>강아지가 있는 보호소와 구역(섹션)을 선택합니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-content">
+        <strong>"저장" 클릭</strong>
+        <p>저장 후 케이지 배정 화면이 나타납니다. 나중에 배정해도 됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tip-box">
+    <span>💡</span> <strong>사진 팁:</strong> 등록 직후 사진을 등록해두면 나중에 강아지 식별이 훨씬 쉬워집니다. 여러 장 등록 시 첫 번째 사진이 대표 사진으로 표시됩니다.
+  </div>
+  </div>
+
+  <!-- 3. 케이지 관리 -->
+  <div class="section-break">
+  <h2 class="section-title">3. 케이지 관리</h2>
+
+  <h3 class="sub-title">케이지 현황 보기</h3>
+  <p>좌측 메뉴 → <strong>보호소 관리</strong> → 보호소 선택 → 구역(섹션) 선택</p>
+  <p>케이지가 색상별로 표시됩니다:</p>
+  <table>
+    <tr><th>색상</th><th>상태</th><th>의미</th></tr>
+    <tr><td>⬜ 흰색/회색</td><td>비어있음</td><td>강아지가 없는 케이지</td></tr>
+    <tr><td>🟢 초록색</td><td>사용 중</td><td>강아지 입주 중</td></tr>
+    <tr><td>🟠 주황색</td><td>병원</td><td>강아지가 병원 이송 중</td></tr>
+    <tr><td>🔵 파란색</td><td>청소 중</td><td>청소/소독 중</td></tr>
+    <tr><td>🔴 빨간색</td><td>수리 중</td><td>케이지 수리 중</td></tr>
+  </table>
+
+  <h3 class="sub-title">강아지 케이지 배정</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>빈 케이지(흰색) 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>케이지 모달 → "강아지 배정" 섹션에서 강아지 검색</strong>
+        <p>이름 또는 품종으로 검색 가능합니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>강아지 옆 "배정" 버튼 클릭</strong>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">케이지 정원 설정 (1마리 / 2마리)</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>케이지 클릭 → 케이지 모달 열기</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>"케이지 정원" 섹션에서 1마리 또는 2마리 선택</strong>
+        <p>2마리로 설정하면 해당 케이지에 2마리까지 배정 가능합니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>"저장" 클릭</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="warn-box">
+    <span>⚠️</span> 이미 2마리가 있는 케이지의 정원을 1마리로 줄이려면 먼저 강아지 1마리를 다른 케이지로 이동시켜야 합니다.
+  </div>
+
+  <h3 class="sub-title">케이지 추가</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>구역 화면 → "케이지 추가" 버튼 클릭</strong>
+        <p>케이지 번호를 입력하면 해당 구역에 새 케이지가 추가됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">케이지 삭제</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>삭제할 케이지 클릭 → 케이지 모달 열기</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>하단 빨간 "삭제" 버튼 클릭</strong>
+        <p>강아지가 있는 케이지는 삭제할 수 없습니다. 먼저 강아지를 이동시킨 후 삭제하세요.</p>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- 4. 강아지 상태 변경 -->
+  <div class="section-break">
+  <h2 class="section-title">4. 강아지 상태 변경</h2>
+
+  <p>강아지의 현재 상태를 나타내는 태그입니다:</p>
+  <div style="margin:12px 0 20px;">
+    <span class="status status-shelter">보호소 보호 중</span>
+    <span class="status status-hospital">병원 치료 중</span>
+    <span class="status status-adopted">입양 완료</span>
+    <span class="status status-foster">위탁 중</span>
+    <span class="status status-returned">반환됨</span>
+    <span class="status status-deceased">사망</span>
+  </div>
+
+  <h3 class="sub-title">병원 이송</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 카드 클릭 → 강아지 상세 모달 열기</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>"상태 변경" → "병원 치료 중" 선택</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>메모 입력 (병명, 치료 내용 등) → 저장</strong>
+        <p>케이지 상태가 자동으로 "병원"으로 변경됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="flow-item">🏠 보호소 보호 중</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-item">🏥 병원 치료 중</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-item">🏠 보호소 복귀</div>
+  </div>
+
+  <h3 class="sub-title">케이지 간 이동</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 상세 모달 → "구역/케이지 변경" 버튼 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>이동할 구역과 케이지 선택</strong>
+        <p>비어있거나 정원 여유가 있는 케이지만 목록에 표시됩니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>"이동" 버튼 클릭</strong>
+        <p>이전 케이지는 자동으로 "비어있음" 상태로 변경됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">입양 처리</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 상세 모달 → "상태 변경" → "입양 완료" 선택</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>입양자 정보 입력</strong>
+        <p>이름, 연락처, 주소 등 입양자 정보를 기록합니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>저장</strong>
+        <p>케이지가 자동으로 비워지고 강아지 상태가 "입양 완료"로 변경됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="flow-item">🏠 보호소 보호 중</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-item">✅ 입양 완료</div>
+  </div>
+
+  <h3 class="sub-title">위탁 처리</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 상세 모달 → "상태 변경" → "위탁 중" 선택</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>위탁자 정보 및 위탁 기간 입력</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>저장</strong>
+        <p>위탁 기간 종료 후 "반환됨"으로 상태를 변경하면 케이지에 재배정할 수 있습니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">사망 처리</h3>
+  <div class="danger-box">
+    <span>🚨</span> 사망 처리는 되돌릴 수 없습니다. 반드시 확인 후 진행하세요.
+  </div>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 상세 모달 → "상태 변경" → "사망" 선택</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>사망 일자 및 사유 입력 → 저장</strong>
+        <p>케이지가 자동으로 비워집니다. 기록은 시스템에 보존됩니다.</p>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- 5. 정보 수정 -->
+  <div class="section-break">
+  <h2 class="section-title">5. 강아지 정보 수정 및 삭제</h2>
+
+  <h3 class="sub-title">정보 수정</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>강아지 카드 클릭 → 모달 상단 "수정" 버튼 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>정보 수정 후 "저장" 클릭</strong>
+        <p>이름, 품종, 나이, 체중, 특이사항, 사진 등 모든 정보 수정 가능합니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">사진 변경</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>수정 모드 → 사진 섹션에서 새 사진 업로드</strong>
+        <p>JPG, PNG, WEBP 형식, 최대 5MB</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">강아지 삭제</h3>
+  <div class="danger-box">
+    <span>🚨</span> 강아지 삭제는 관리자 권한이 필요하며 복구가 불가능합니다. 실수로 삭제하지 않도록 주의하세요.
+  </div>
+  <p>강아지 상세 모달 → 하단 "삭제" 버튼 → 확인 팝업에서 "삭제" 클릭</p>
+  </div>
+
+  <!-- 6. 구역 관리 -->
+  <div class="section-break">
+  <h2 class="section-title">6. 구역(섹션) 관리</h2>
+
+  <h3 class="sub-title">구역 추가</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>보호소 관리 → 보호소 상세 페이지</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>"구역 추가" 버튼 클릭 → 이름 입력</strong>
+        <p>예: A구역, B구역, 수술 후 회복실, 격리실 등</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>구역 추가 후 케이지 추가</strong>
+        <p>구역 내 "케이지 추가" 버튼으로 케이지를 추가합니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tip-box">
+    <span>💡</span> 구역은 물리적인 공간 구분에 맞게 설정하세요. 예: A동(소형견), B동(중형견), 격리실 등
+  </div>
+
+  <h3 class="sub-title">구역별 현황 필터</h3>
+  <p>케이지 그리드 상단 필터 버튼으로 상태별 케이지만 볼 수 있습니다:</p>
+  <ul>
+    <li><strong>전체</strong> — 모든 케이지 표시</li>
+    <li><strong>사용 중</strong> — 강아지가 있는 케이지</li>
+    <li><strong>비어있음</strong> — 빈 케이지</li>
+    <li><strong>병원</strong> — 병원 이송된 케이지</li>
+    <li><strong>청소 / 수리</strong> — 해당 상태 케이지</li>
+  </ul>
+  </div>
+
+  <!-- 7. 입양/위탁 관리 -->
+  <div class="section-break">
+  <h2 class="section-title">7. 입양 및 위탁 관리</h2>
+
+  <h3 class="sub-title">입양 관리 페이지</h3>
+  <p>좌측 메뉴 → <strong>입양 관리</strong> 에서 전체 입양/위탁 현황을 확인합니다.</p>
+
+  <table>
+    <tr><th>탭</th><th>내용</th></tr>
+    <tr><td>입양 현황</td><td>입양 완료된 강아지 목록, 입양자 정보</td></tr>
+    <tr><td>위탁 현황</td><td>위탁 중인 강아지, 위탁자 정보, 위탁 기간</td></tr>
+    <tr><td>신청 목록</td><td>입양 신청서 접수 목록</td></tr>
+  </table>
+
+  <h3 class="sub-title">위탁 문서 관리</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>위탁 현황 → 위탁 건 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>"문서 추가" 버튼으로 계약서, 동의서 등 업로드</strong>
+        <p>업로드된 문서는 보기/다운로드/인쇄 가능합니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">위탁 반환 처리</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>위탁 건 상세 → "반환 처리" 버튼 클릭</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>반환 일자 입력 → 저장</strong>
+        <p>강아지 상태가 자동으로 "반환됨"으로 변경됩니다. 이후 케이지에 재배정할 수 있습니다.</p>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- 8. 사용자 관리 -->
+  <div class="section-break">
+  <h2 class="section-title">8. 사용자 계정 관리</h2>
+
+  <div class="info-box">
+    <span>ℹ️</span> 사용자 관리는 <strong>시스템 관리자</strong>, <strong>보호소 관리자</strong>, <strong>보호소 매니저</strong> 권한이 있어야 합니다.
+  </div>
+
+  <h3 class="sub-title">새 사용자 추가</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>좌측 메뉴 → 사용자 관리 → "+ 사용자 추가"</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>정보 입력</strong>
+        <p>이름, 이메일, 임시 비밀번호, 역할, 담당 보호소 선택</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>저장 후 사용자에게 이메일과 임시 비밀번호 전달</strong>
+        <p>최초 로그인 후 비밀번호 변경을 권장합니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">계정 비활성화/활성화</h3>
+  <p>사용자 목록 → 해당 사용자 → "활성화/비활성화" 토글 클릭</p>
+  <p>비활성화된 계정은 로그인이 차단됩니다. 퇴사자 처리 시 사용하세요.</p>
+
+  <h3 class="sub-title">역할 표시명 설정</h3>
+  <p>시스템 페이지 → "역할 표시명 편집"에서 각 역할의 표시 이름을 변경할 수 있습니다.</p>
+  <p>예: <code>SHELTER_STAFF</code> → "케어 담당자"로 표시</p>
+  </div>
+
+  <!-- 9. 보고서 -->
+  <div class="section-break">
+  <h2 class="section-title">9. 보고서 및 통계</h2>
+
+  <h3 class="sub-title">대시보드</h3>
+  <p>로그인 후 메인 화면에서 현황 요약을 확인합니다:</p>
+  <div class="icon-row">
+    <div class="icon-card">
+      <div class="emoji">🐕</div>
+      <div class="label">전체 강아지</div>
+      <div class="desc">보호 중인 총 마릿수</div>
+    </div>
+    <div class="icon-card">
+      <div class="emoji">🏠</div>
+      <div class="label">케이지 현황</div>
+      <div class="desc">사용 중 / 비어있음</div>
+    </div>
+    <div class="icon-card">
+      <div class="emoji">✅</div>
+      <div class="label">이번 달 입양</div>
+      <div class="desc">월별 입양 건수</div>
+    </div>
+    <div class="icon-card">
+      <div class="emoji">🏥</div>
+      <div class="label">병원 치료 중</div>
+      <div class="desc">현재 병원 이송 수</div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">보고서 생성</h3>
+  <p>좌측 메뉴 → <strong>보고서</strong> 에서 기간별 통계를 확인하고 엑셀로 내보낼 수 있습니다.</p>
+  <ul>
+    <li>입소/입양/위탁 월별 통계</li>
+    <li>품종별 현황</li>
+    <li>케이지 이용률</li>
+    <li>보호 기간 분포</li>
+  </ul>
+  </div>
+
+  <!-- 10. 내 프로필 -->
+  <div class="section-break">
+  <h2 class="section-title">10. 내 프로필 설정</h2>
+
+  <h3 class="sub-title">프로필 정보 변경</h3>
+  <p>우측 상단 프로필 아이콘 → <strong>내 프로필</strong></p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>계정 정보 섹션 → "편집" 버튼 클릭</strong>
+        <p>이름과 이메일을 변경할 수 있습니다.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>수정 후 "저장" 클릭</strong>
+        <p>상단 헤더의 이름이 즉시 업데이트됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">비밀번호 변경</h3>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <strong>내 프로필 → "비밀번호 변경" 섹션</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <strong>현재 비밀번호, 새 비밀번호 (최소 8자), 확인 입력</strong>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <strong>"비밀번호 변경" 버튼 클릭</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="tip-box">
+    <span>💡</span> 비밀번호는 최소 8자 이상, 영문+숫자 조합을 권장합니다. 주기적으로 (3개월마다) 변경하세요.
+  </div>
+
+  <div class="doc-footer">
+    <p>ShelterCare 사용자 가이드 v1.0 &nbsp;|&nbsp; 2026년 4월</p>
+    <p style="margin-top:4px;">문의: 시스템 관리자에게 연락하세요.</p>
+  </div>
+
+</div>
+</body>
+</html>

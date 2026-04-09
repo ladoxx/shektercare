@@ -89,7 +89,7 @@ async function download(wb: ExcelJS.Workbook, filename: string) {
 async function fetchImg(photo: string): Promise<{ buffer: ArrayBuffer; ext: Ext } | null> {
   if (!photo) return null;
   try {
-    const url = photo.startsWith('http') ? photo : photo;
+    const url = photo.startsWith('http') ? photo : `${window.location.origin}${photo}`;
     const resp = await fetch(url);
     if (!resp.ok) return null;
     const ct = resp.headers.get('content-type') || '';
@@ -378,8 +378,9 @@ export async function exportShelterRoster(dogs: any[], shelterName: string) {
 // 3. 개별 견사 카드 — PDF (브라우저 인쇄, A4 전체)
 // ═══════════════════════════════════════════════════════
 export function exportDogCardPdf(dog: any) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const photoUrl = dog.photo
-    ? (dog.photo.startsWith('http') ? dog.photo : dog.photo)
+    ? (dog.photo.startsWith('http') ? dog.photo : `${origin}${dog.photo}`)
     : null;
 
   const cageNum = dog.cage?.number

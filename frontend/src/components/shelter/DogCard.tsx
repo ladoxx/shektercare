@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { PawPrint } from 'lucide-react';
 import { Dog } from '@/types';
 import { cn, getDogStatusText, getDogStatusColor, getGenderText } from '@/lib/utils';
@@ -14,6 +15,31 @@ interface DogCardProps {
 
 function getUploadsBase(): string {
   return '';
+}
+
+function PhotoLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 cursor-zoom-out"
+      onClick={onClose}
+    >
+      <img
+        src={src}
+        alt={alt}
+        className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      />
+    </div>,
+    document.body
+  );
 }
 
 export default function DogCard({ dog, onClick, compact = false, twoPerCage = false }: DogCardProps) {
@@ -55,16 +81,7 @@ export default function DogCard({ dog, onClick, compact = false, twoPerCage = fa
           </p>
         </div>
         {lightboxOpen && photoUrl && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 cursor-zoom-out"
-            onClick={() => setLightboxOpen(false)}
-          >
-            <img
-              src={photoUrl}
-              alt={dog.name}
-              className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl"
-            />
-          </div>
+          <PhotoLightbox src={photoUrl} alt={dog.name} onClose={() => setLightboxOpen(false)} />
         )}
       </>
     );
@@ -104,16 +121,7 @@ export default function DogCard({ dog, onClick, compact = false, twoPerCage = fa
         </div>
       </button>
       {lightboxOpen && photoUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 cursor-zoom-out"
-          onClick={() => setLightboxOpen(false)}
-        >
-          <img
-            src={photoUrl}
-            alt={dog.name}
-            className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl"
-          />
-        </div>
+        <PhotoLightbox src={photoUrl} alt={dog.name} onClose={() => setLightboxOpen(false)} />
       )}
     </>
   );

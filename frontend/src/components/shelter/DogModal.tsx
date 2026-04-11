@@ -415,11 +415,11 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
           </div>
         ) : dog ? (
           <div className="space-y-4">
-            {/* Header */}
-            <div className="flex items-start gap-3 pr-8 sm:pr-0">
-              <div className="relative">
+            {/* Header — 사진+이름 행 */}
+            <div className="flex items-start gap-3 pr-10">
+              <div className="relative flex-shrink-0">
                 <div
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0 ${photoUrl && !isEditing ? 'cursor-zoom-in' : ''}`}
+                  className={`w-16 h-16 rounded-2xl overflow-hidden bg-gray-100 ${photoUrl && !isEditing ? 'cursor-zoom-in' : ''}`}
                   onClick={() => { if (photoUrl && !isEditing) setLightboxOpen(true); }}
                 >
                   {photoUrl ? (
@@ -456,83 +456,83 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   >✕</button>
                 </div>
               )}
+
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1 flex-wrap">
-                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900">{dog.name}</h2>
-                  <Badge
-                    color={statusColorMap[dog.status] || 'gray'}
-                    dot
-                  >
+                <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                  <h2 className="text-xl font-bold text-gray-900 leading-tight">{dog.name}</h2>
+                  <Badge color={statusColorMap[dog.status] || 'gray'} dot>
                     {getDogStatusText(dog.status)}
                   </Badge>
                 </div>
-                <p className="text-gray-500 text-xs sm:text-sm truncate">
+                <p className="text-gray-500 text-xs leading-snug">
                   {dog.breed || '품종 미상'} · {dog.age ? `${dog.age}살` : '나이 미상'} · {getGenderText(dog.gender)}
-                  {dog.registrationNumber && ` · #${dog.registrationNumber}`}
+                  {dog.registrationNumber && <><br /><span className="text-gray-400">#{dog.registrationNumber}</span></>}
                 </p>
-                <p className="text-gray-400 text-xs mt-1 truncate">
+                <p className="text-gray-400 text-xs mt-0.5">
                   {dog.shelter?.name}{dog.section && ` · ${dog.section.name}`}
                   {dog.cage && ` · ${dog.cage.number}번 케이지`}
                 </p>
               </div>
-              <div className="flex gap-1.5 sm:gap-2 flex-wrap justify-end">
-                {!isEditing && (
-                  <Button variant="outline" size="sm" onClick={async () => {
-                    const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
-                    const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
-                    setQrDataUrl(url);
-                    setShowQrModal(true);
-                  }}>
-                    QR
+            </div>
+
+            {/* 버튼 행 — 항상 별도 줄 */}
+            <div className="flex gap-2 flex-wrap">
+              {!isEditing && (
+                <Button variant="outline" size="sm" onClick={async () => {
+                  const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
+                  const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
+                  setQrDataUrl(url);
+                  setShowQrModal(true);
+                }}>
+                  QR
+                </Button>
+              )}
+              {!isEditing && (
+                <div className="relative">
+                  <Button variant="outline" size="sm" onClick={() => setShowExportMenu(v => !v)}>
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    카드 저장
                   </Button>
-                )}
-                {!isEditing && (
-                  <div className="relative">
-                    <Button variant="outline" size="sm" onClick={() => setShowExportMenu(v => !v)}>
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      카드 저장
-                    </Button>
-                    {showExportMenu && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setShowExportMenu(false)} />
-                        <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[140px]">
-                          <button
-                            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
-                            onClick={() => { setShowExportMenu(false); exportDogCard(dog).catch(() => toast.error('저장 실패')); }}
-                          >
-                            <FileSpreadsheet className="w-4 h-4 text-green-600" />
-                            Excel (.xlsx)
-                          </button>
-                          <button
-                            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
-                            onClick={() => { setShowExportMenu(false); exportDogCardPdf(dog); }}
-                          >
-                            <FileSpreadsheet className="w-4 h-4 text-red-500" />
-                            PDF 카드
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-                {canEdit && !isEditing && (
-                  <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-                    <Edit3 className="w-3.5 h-3.5" />
-                    수정
+                  {showExportMenu && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setShowExportMenu(false)} />
+                      <div className="absolute left-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[140px]">
+                        <button
+                          className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
+                          onClick={() => { setShowExportMenu(false); exportDogCard(dog).catch(() => toast.error('저장 실패')); }}
+                        >
+                          <FileSpreadsheet className="w-4 h-4 text-green-600" />
+                          Excel (.xlsx)
+                        </button>
+                        <button
+                          className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
+                          onClick={() => { setShowExportMenu(false); exportDogCardPdf(dog); }}
+                        >
+                          <FileSpreadsheet className="w-4 h-4 text-red-500" />
+                          PDF 카드
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {canEdit && !isEditing && (
+                <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
+                  <Edit3 className="w-3.5 h-3.5" />
+                  수정
+                </Button>
+              )}
+              {isEditing && (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => { setIsEditing(false); setFormData(dog); }}>
+                    취소
                   </Button>
-                )}
-                {isEditing && (
-                  <>
-                    <Button variant="ghost" size="sm" onClick={() => { setIsEditing(false); setFormData(dog); }}>
-                      취소
-                    </Button>
-                    <Button size="sm" loading={isSaving} onClick={handleSave}>
-                      <Save className="w-3.5 h-3.5" />
-                      저장
-                    </Button>
-                  </>
-                )}
-              </div>
+                  <Button size="sm" loading={isSaving} onClick={handleSave}>
+                    <Save className="w-3.5 h-3.5" />
+                    저장
+                  </Button>
+                </>
+              )}
             </div>
 
             {/* Deceased banner */}

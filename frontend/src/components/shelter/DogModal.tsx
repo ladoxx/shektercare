@@ -83,6 +83,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [showCageChangeModal, setShowCageChangeModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [dogShareUrl, setDogShareUrl] = useState<string>('');
+  const [linkCopied, setLinkCopied] = useState(false);
   const [cageChangeSections, setCageChangeSections] = useState<any[]>([]);
   const [cageChangeCages, setCageChangeCages] = useState<any[]>([]);
   const [cageChangeSectionId, setCageChangeSectionId] = useState('');
@@ -482,6 +484,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
                   const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
                   setQrDataUrl(url);
+                  setDogShareUrl(webUrl);
+                  setLinkCopied(false);
                   setShowQrModal(true);
                 }}>
                   QR
@@ -1144,22 +1148,50 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
 
       {/* QR 코드 모달 */}
       {showQrModal && dog && (
-        <Modal isOpen={showQrModal} onClose={() => setShowQrModal(false)} title={`${dog.name} — QR 코드`} size="sm">
-          <div className="flex flex-col items-center gap-4 py-4">
+        <Modal isOpen={showQrModal} onClose={() => setShowQrModal(false)} title={`${dog.name} — QR / 링크 공유`} size="sm">
+          <div className="flex flex-col items-center gap-4 py-2">
             {qrDataUrl && (
-              <img src={qrDataUrl} alt="QR Code" className="w-56 h-56 rounded-xl border border-gray-200" />
+              <img src={qrDataUrl} alt="QR Code" className="w-52 h-52 rounded-xl border border-gray-200" />
             )}
-            <p className="text-sm text-gray-500 text-center">
-              QR 코드를 스캔하면 강아지 정보로 이동합니다
+            <p className="text-xs text-gray-400 text-center">
+              QR 스캔 또는 아래 링크로 강아지 정보 공유
             </p>
-            <p className="text-xs text-gray-400 font-mono">ID: {dog.id}</p>
+
+            {/* 링크 복사 영역 */}
+            <div className="w-full flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
+              <span className="flex-1 text-xs text-gray-500 truncate font-mono">{dogShareUrl}</span>
+              <button
+                onClick={async () => {
+                  await navigator.clipboard.writeText(dogShareUrl);
+                  setLinkCopied(true);
+                  setTimeout(() => setLinkCopied(false), 2000);
+                }}
+                className="flex-shrink-0 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-korean-600 text-white hover:bg-korean-700 transition-colors"
+              >
+                {linkCopied ? '✓ 복사됨' : '복사'}
+              </button>
+            </div>
+
+            {/* 네이티브 공유 (모바일) */}
+            {typeof navigator !== 'undefined' && 'share' in navigator && (
+              <button
+                onClick={() => navigator.share({ title: `${dog.name} 강아지 정보`, url: dogShareUrl })}
+                className="w-full py-2.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                </svg>
+                공유하기
+              </button>
+            )}
+
             <div className="flex gap-2 w-full">
               <a
                 href={qrDataUrl || ''}
                 download={`${dog.name}-qr.png`}
                 className="flex-1 text-center py-2 rounded-lg bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors"
               >
-                PNG 저장
+                QR PNG 저장
               </a>
               <button
                 onClick={() => setShowQrModal(false)}

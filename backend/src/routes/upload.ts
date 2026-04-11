@@ -80,4 +80,38 @@ router.post('/image', authenticateToken, upload.single('image'), async (req: Req
   }
 });
 
+// POST /api/upload/rotate
+// body: { filename: string, degrees: 90 | 180 | 270 }
+router.post('/rotate', authenticateToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { filename, degrees } = req.body;
+    if (!filename || ![90, 180, 270].includes(Number(degrees))) {
+      res.status(400).json({ error: '잘못된 요청입니다.' });
+      return;
+    }
+
+    // path traversal 방지: 파일명에 경로 구분자 금지
+    const safeName = path.basename(filename as string);
+    const filePath = path.join(uploadsDir, safeName);
+
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+
+    const tmpPath = filePath + '.tmp.webp';
+    await sharp(filePath)
+      .rotate(Number(degrees))
+      .webp({ quality: 85 })
+      .toFile(tmpPath);
+
+    fs.renameSync(tmpPath, filePath);
+
+    res.json({ url: `/uploads/${safeName}` });
+  } catch (error) {
+    console.error('Rotate error:', error);
+    res.status(500).json({ error: '회전 처리 중 오류가 발생했습니다.' });
+  }
+});
+
 export default router;

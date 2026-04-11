@@ -216,6 +216,8 @@ export const uploadApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(r => r.data);
   },
+  rotateImage: (filename: string, degrees: 90 | 180 | 270) =>
+    api.post('/upload/rotate', { filename, degrees }).then(r => r.data),
 };
 
 // Volunteers

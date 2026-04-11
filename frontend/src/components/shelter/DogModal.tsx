@@ -83,6 +83,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [showCageChangeModal, setShowCageChangeModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [isRotating, setIsRotating] = useState(false);
+  const [photoCacheBust, setPhotoCacheBust] = useState(0);
   const [dogShareUrl, setDogShareUrl] = useState<string>('');
   const [linkCopied, setLinkCopied] = useState(false);
   const [cageChangeSections, setCageChangeSections] = useState<any[]>([]);
@@ -403,7 +405,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
 
   const rawPhoto = isEditing ? formData.photo : dog?.photo;
   const photoUrl = rawPhoto
-    ? (rawPhoto.startsWith('http') ? rawPhoto : `${getUploadsBase()}${rawPhoto}`)
+    ? (rawPhoto.startsWith('http') ? rawPhoto : `${getUploadsBase()}${rawPhoto}`) + (photoCacheBust ? `?v=${photoCacheBust}` : '')
     : null;
 
   if (!isOpen) return null;
@@ -432,6 +434,30 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     </div>
                   )}
                 </div>
+                {/* 회전 버튼 — 사진이 있고 편집 중이 아닐 때 */}
+                {photoUrl && !isEditing && perms.dog_photo && (
+                  <button
+                    title="90° 회전"
+                    disabled={isRotating}
+                    onClick={async () => {
+                      const filename = dog.photo?.split('/').pop();
+                      if (!filename) return;
+                      setIsRotating(true);
+                      try {
+                        await uploadApi.rotateImage(filename, 90);
+                        setPhotoCacheBust(Date.now());
+                        await loadDog();
+                      } catch {
+                        toast.error('회전 실패');
+                      } finally {
+                        setIsRotating(false);
+                      }
+                    }}
+                    className="absolute -bottom-1 -left-1 bg-white border border-gray-200 shadow text-gray-600 hover:text-korean-600 hover:border-korean-300 rounded-full p-1 transition-colors disabled:opacity-50"
+                  >
+                    <RotateCcw className={`w-3 h-3 ${isRotating ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
                 {isEditing && (
                   <label className="absolute -bottom-1 -right-1 bg-korean-600 text-white rounded-full p-1 cursor-pointer hover:bg-korean-700">
                     <Camera className="w-3 h-3" />

@@ -32,7 +32,16 @@ router.get('/', authenticateToken, checkPermission('dog_view'), async (req: Auth
       ];
     }
     if (fosterEligible === 'true') where.fosterEligible = true;
-    if (noRegistration === 'true') where.registrationNumber = null;
+    if (noRegistration === 'true') {
+      const noChipOr = [{ registrationNumber: null }, { registrationNumber: '' }];
+      if (where.OR) {
+        // search 조건과 AND로 결합
+        where.AND = [{ OR: where.OR }, { OR: noChipOr }];
+        delete where.OR;
+      } else {
+        where.OR = noChipOr;
+      }
+    }
 
     // SHELTER_MANAGER and STAFF can only see their shelter's dogs
     if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
@@ -76,11 +85,14 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       return;
     }
 
+    // 빈 문자열 → null 정규화
+    const normalizedRegNum = registrationNumber?.trim() || null;
+
     // 등록번호 중복 확인
-    if (registrationNumber) {
-      const dup = await prisma.dog.findFirst({ where: { registrationNumber } });
+    if (normalizedRegNum) {
+      const dup = await prisma.dog.findFirst({ where: { registrationNumber: normalizedRegNum } });
       if (dup) {
-        res.status(409).json({ error: `이미 등록된 번호입니다: "${registrationNumber}" (${dup.name})` });
+        res.status(409).json({ error: `이미 등록된 번호입니다: "${normalizedRegNum}" (${dup.name})` });
         return;
       }
     }
@@ -98,7 +110,7 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       id: uuidv4(),
       name,
       photo,
-      registrationNumber,
+      registrationNumber: normalizedRegNum,
       breed,
       gender: gender || 'MALE',
       age: age ? parseInt(age) : null,
@@ -252,11 +264,14 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       }
     }
 
+    // 빈 문자열 → null 정규화
+    const normalizedRegNum = registrationNumber?.trim() || null;
+
     // 등록번호 중복 확인 (자신 제외)
-    if (registrationNumber) {
-      const dup = await prisma.dog.findFirst({ where: { registrationNumber, NOT: { id } } });
+    if (normalizedRegNum) {
+      const dup = await prisma.dog.findFirst({ where: { registrationNumber: normalizedRegNum, NOT: { id } } });
       if (dup) {
-        res.status(409).json({ error: `이미 등록된 번호입니다: "${registrationNumber}" (${dup.name})` });
+        res.status(409).json({ error: `이미 등록된 번호입니다: "${normalizedRegNum}" (${dup.name})` });
         return;
       }
     }
@@ -269,7 +284,7 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       data: {
         name,
         photo,
-        registrationNumber,
+        registrationNumber: normalizedRegNum,
         breed,
         gender,
         age: age ? parseInt(age) : undefined,

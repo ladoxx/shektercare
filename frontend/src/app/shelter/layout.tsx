@@ -106,7 +106,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   };
 
   return (
-    <div className="h-screen bg-gray-50 flex overflow-hidden">
+    <div className="h-screen bg-gray-50 flex overflow-hidden" style={{ height: '100dvh' }}>
       {user && <OnboardingModal userId={user.id} />}
       {/* Sidebar Overlay */}
       {sidebarOpen && (
@@ -194,7 +194,7 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* TopBar */}
-        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 sticky top-0 z-10 flex-shrink-0">
           <button
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"

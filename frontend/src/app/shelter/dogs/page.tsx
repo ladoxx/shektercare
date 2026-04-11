@@ -58,6 +58,7 @@ export default function DogsPage() {
   const [selectedDogId, setSelectedDogId] = useState<string | null>(null);
   const [showDogModal, setShowDogModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [noChipFilter, setNoChipFilter] = useState(false);
 
   // QR kod ile gelen URL: /shelter/dogs?dog=xxx → modalı otomatik aç
   useEffect(() => {
@@ -77,6 +78,7 @@ export default function DogsPage() {
       if (search) params.search = search;
       if (statusFilter) params.status = statusFilter;
       if (shelterFilter) params.shelterId = shelterFilter;
+      if (noChipFilter) params.noRegistration = 'true';
       const data = await dogsApi.getAll(params);
       setDogs(data.dogs || []);
       setTotal(data.total || 0);
@@ -93,7 +95,7 @@ export default function DogsPage() {
 
   useEffect(() => {
     load();
-  }, [page, statusFilter, shelterFilter]);
+  }, [page, statusFilter, shelterFilter, noChipFilter]);
 
   useEffect(() => {
     const timer = setTimeout(() => { setPage(1); load(); }, 400);
@@ -176,6 +178,15 @@ export default function DogsPage() {
             {shelters.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         )}
+        <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer px-3 py-2.5 border border-gray-300 rounded-xl hover:bg-gray-50 select-none">
+          <input
+            type="checkbox"
+            checked={noChipFilter}
+            onChange={e => { setNoChipFilter(e.target.checked); setPage(1); }}
+            className="w-4 h-4 accent-korean-500"
+          />
+          칩 없음
+        </label>
       </div>
 
       {/* Deceased notice banner */}

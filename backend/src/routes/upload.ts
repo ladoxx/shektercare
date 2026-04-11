@@ -60,6 +60,7 @@ router.post('/image', authenticateToken, upload.single('image'), async (req: Req
     const webpPath = path.join(uploadsDir, webpFilename);
 
     await sharp(originalPath)
+      .rotate()
       .resize({ width: 1200, withoutEnlargement: true })
       .webp({ quality: 85 })
       .toFile(webpPath);

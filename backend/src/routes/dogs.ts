@@ -10,7 +10,7 @@ const prisma = new PrismaClient();
 // GET /api/dogs
 router.get('/', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible } = req.query;
+    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible, noRegistration } = req.query;
     const pageNum = Math.max(1, parseInt(page as string) || 1);
     const limitNum = Math.min(200, Math.max(1, parseInt(limit as string) || 50));
     const skip = (pageNum - 1) * limitNum;
@@ -32,6 +32,7 @@ router.get('/', authenticateToken, checkPermission('dog_view'), async (req: Auth
       ];
     }
     if (fosterEligible === 'true') where.fosterEligible = true;
+    if (noRegistration === 'true') where.registrationNumber = null;
 
     // SHELTER_MANAGER and STAFF can only see their shelter's dogs
     if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
@@ -73,6 +74,15 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
     if (!name || !shelterId) {
       res.status(400).json({ error: '이름과 보호소는 필수입니다.' });
       return;
+    }
+
+    // 등록번호 중복 확인
+    if (registrationNumber) {
+      const dup = await prisma.dog.findFirst({ where: { registrationNumber } });
+      if (dup) {
+        res.status(409).json({ error: `이미 등록된 번호입니다: "${registrationNumber}" (${dup.name})` });
+        return;
+      }
     }
 
     // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능
@@ -238,6 +248,15 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       const existing = await prisma.dog.findUnique({ where: { id }, select: { shelterId: true } });
       if (!existing || existing.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+        return;
+      }
+    }
+
+    // 등록번호 중복 확인 (자신 제외)
+    if (registrationNumber) {
+      const dup = await prisma.dog.findFirst({ where: { registrationNumber, NOT: { id } } });
+      if (dup) {
+        res.status(409).json({ error: `이미 등록된 번호입니다: "${registrationNumber}" (${dup.name})` });
         return;
       }
     }

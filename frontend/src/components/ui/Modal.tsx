@@ -14,11 +14,11 @@ interface ModalProps {
 }
 
 const sizeClasses = {
-  sm: 'max-w-sm',
-  md: 'max-w-md',
-  lg: 'max-w-lg',
-  xl: 'max-w-xl',
-  '2xl': 'max-w-2xl',
+  sm:  'sm:max-w-sm',
+  md:  'sm:max-w-md',
+  lg:  'sm:max-w-lg',
+  xl:  'sm:max-w-xl',
+  '2xl': 'sm:max-w-2xl',
 };
 
 export default function Modal({ isOpen, onClose, title, children, footer, size = 'md' }: ModalProps) {
@@ -39,14 +39,14 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
       <div
         className={cn(
-          'relative bg-white rounded-2xl shadow-2xl w-full flex flex-col max-h-[90vh]',
+          'relative bg-white rounded-2xl shadow-2xl w-full flex flex-col max-h-[95vh] sm:max-h-[90vh] my-2 sm:my-0',
           sizeClasses[size]
         )}
       >

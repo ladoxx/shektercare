@@ -99,15 +99,18 @@ router.post('/rotate', authenticateToken, async (req: Request, res: Response): P
       return;
     }
 
-    const tmpPath = filePath + '.tmp.webp';
+    // 새 파일명으로 저장 → 브라우저 캐시 우회
+    const newFilename = `${uuidv4()}.webp`;
+    const newFilePath = path.join(uploadsDir, newFilename);
+
     await sharp(filePath)
       .rotate(Number(degrees))
       .webp({ quality: 85 })
-      .toFile(tmpPath);
+      .toFile(newFilePath);
 
-    fs.renameSync(tmpPath, filePath);
+    fs.unlinkSync(filePath);
 
-    res.json({ url: `/uploads/${safeName}` });
+    res.json({ url: `/uploads/${newFilename}` });
   } catch (error) {
     console.error('Rotate error:', error);
     res.status(500).json({ error: '회전 처리 중 오류가 발생했습니다.' });

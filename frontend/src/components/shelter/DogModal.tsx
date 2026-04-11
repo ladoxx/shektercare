@@ -444,7 +444,9 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       if (!filename) return;
                       setIsRotating(true);
                       try {
-                        await uploadApi.rotateImage(filename, 90);
+                        const result = await uploadApi.rotateImage(filename, 90);
+                        // 새 URL을 DB에 저장
+                        await dogsApi.update(dog.id, { photo: result.url });
                         setPhotoCacheBust(Date.now());
                         await loadDog();
                       } catch {

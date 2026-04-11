@@ -50,8 +50,8 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
           sizeClasses[size]
         )}
       >
-        {title && (
-          <div className="flex items-center justify-between p-6 border-b border-gray-100">
+        {title ? (
+          <div className="flex items-center justify-between p-4 sm:p-6 border-b border-gray-100 flex-shrink-0">
             <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
             <button
               onClick={onClose}
@@ -60,10 +60,17 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
               <X className="h-5 w-5" />
             </button>
           </div>
+        ) : (
+          <button
+            onClick={onClose}
+            className="absolute top-3 right-3 z-10 bg-white/90 hover:bg-gray-100 text-gray-500 hover:text-gray-700 p-1.5 rounded-xl shadow-sm border border-gray-200 transition-colors"
+          >
+            <X className="h-5 w-5" />
+          </button>
         )}
-        <div className="flex-1 overflow-y-auto p-6">{children}</div>
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</div>
         {footer && (
-          <div className="p-6 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
+          <div className="p-4 sm:p-6 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex-shrink-0">
             {footer}
           </div>
         )}

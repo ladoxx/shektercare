@@ -416,10 +416,10 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
         ) : dog ? (
           <div className="space-y-4">
             {/* Header */}
-            <div className="flex items-start gap-4">
+            <div className="flex items-start gap-3 pr-8 sm:pr-0">
               <div className="relative">
                 <div
-                  className={`w-20 h-20 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0 ${photoUrl && !isEditing ? 'cursor-zoom-in' : ''}`}
+                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0 ${photoUrl && !isEditing ? 'cursor-zoom-in' : ''}`}
                   onClick={() => { if (photoUrl && !isEditing) setLightboxOpen(true); }}
                 >
                   {photoUrl ? (
@@ -456,9 +456,9 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   >✕</button>
                 </div>
               )}
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <h2 className="text-2xl font-bold text-gray-900">{dog.name}</h2>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900">{dog.name}</h2>
                   <Badge
                     color={statusColorMap[dog.status] || 'gray'}
                     dot
@@ -466,16 +466,16 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     {getDogStatusText(dog.status)}
                   </Badge>
                 </div>
-                <p className="text-gray-500 text-sm">
+                <p className="text-gray-500 text-xs sm:text-sm truncate">
                   {dog.breed || '품종 미상'} · {dog.age ? `${dog.age}살` : '나이 미상'} · {getGenderText(dog.gender)}
                   {dog.registrationNumber && ` · #${dog.registrationNumber}`}
                 </p>
-                <p className="text-gray-400 text-xs mt-1">
+                <p className="text-gray-400 text-xs mt-1 truncate">
                   {dog.shelter?.name}{dog.section && ` · ${dog.section.name}`}
                   {dog.cage && ` · ${dog.cage.number}번 케이지`}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5 sm:gap-2 flex-wrap justify-end">
                 {!isEditing && (
                   <Button variant="outline" size="sm" onClick={async () => {
                     const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
@@ -659,7 +659,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
 
             {/* Tab Contents */}
             {activeTab === 'basic' && (
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <Input
                   label="이름"
                   value={isEditing ? (formData.name || '') : (dog.name || '')}
@@ -733,7 +733,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
 
             {activeTab === 'health' && (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <Input
                     label="건강 상태"
                     value={isEditing ? (formData.healthStatus || '') : (dog.healthStatus || '')}

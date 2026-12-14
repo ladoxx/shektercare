@@ -541,20 +541,25 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
             </div>
 
-            {/* Clean Organized Action Bar */}
+            {/* Unified Sleek Single-Row Action Bar */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex gap-1.5 flex-wrap">
-                {!isEditing && (
-                  <Button variant="outline" size="sm" onClick={async () => {
-                    const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
-                    const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
-                    setQrDataUrl(url);
-                    setDogShareUrl(webUrl);
-                    setLinkCopied(false);
-                    setShowQrModal(true);
-                  }}>
-                    QR
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {!isEditing && canEdit && (
+                  <Button size="sm" onClick={() => setIsEditing(true)}>
+                    <Edit3 className="w-3.5 h-3.5" />
+                    수정
                   </Button>
+                )}
+                {isEditing && (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => { setIsEditing(false); setFormData(dog); }}>
+                      취소
+                    </Button>
+                    <Button size="sm" loading={isSaving} onClick={handleSave}>
+                      <Save className="w-3.5 h-3.5" />
+                      저장
+                    </Button>
+                  </>
                 )}
                 {!isEditing && (
                   <div className="relative">
@@ -585,66 +590,112 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     )}
                   </div>
                 )}
-                {canEdit && !isEditing && (
-                  <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-                    <Edit3 className="w-3.5 h-3.5" />
-                    수정
+                {!isEditing && (
+                  <Button variant="outline" size="sm" onClick={async () => {
+                    const webUrl = `${window.location.origin}/shelter/dogs?dog=${dog.id}`;
+                    const url = await QRCode.toDataURL(webUrl, { width: 256, margin: 2 });
+                    setQrDataUrl(url);
+                    setDogShareUrl(webUrl);
+                    setLinkCopied(false);
+                    setShowQrModal(true);
+                  }}>
+                    QR
                   </Button>
-                )}
-                {isEditing && (
-                  <>
-                    <Button variant="ghost" size="sm" onClick={() => { setIsEditing(false); setFormData(dog); }}>
-                      취소
-                    </Button>
-                    <Button size="sm" loading={isSaving} onClick={handleSave}>
-                      <Save className="w-3.5 h-3.5" />
-                      저장
-                    </Button>
-                  </>
                 )}
               </div>
 
-              {/* Critical / Secondary Actions Dropdown (Prevents accidental clicks on mobile) */}
-              {!isEditing && dog.status !== 'DECEASED' && (perms.cage_transfer || canDeceased || perms.dog_delete) && (
-                <div className="relative">
-                  <Button variant="ghost" size="sm" onClick={() => setShowMoreMenu(v => !v)}>
-                    <MoreHorizontal className="w-4 h-4" />
-                    관리
-                  </Button>
-                  {showMoreMenu && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                      <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[150px]">
-                        {perms.cage_transfer && (
-                          <button
-                            className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-blue-700 hover:bg-blue-50"
-                            onClick={() => { setShowMoreMenu(false); openTransferModal(); }}
-                          >
-                            <ArrowRightLeft className="w-4 h-4" /> 보호소 이동
-                          </button>
-                        )}
-                        {canDeceased && (
-                          <button
-                            className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
-                            onClick={() => { setShowMoreMenu(false); setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
-                          >
-                            <Skull className="w-4 h-4 text-gray-500" /> 사망 처리
-                          </button>
-                        )}
-                        {perms.dog_delete && (
-                          <button
-                            className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-red-600 hover:bg-red-50 border-t border-gray-100"
-                            onClick={() => { setShowMoreMenu(false); handleDelete(); }}
-                          >
-                            <Trash2 className="w-4 h-4" /> 강아지 삭제
-                          </button>
-                        )}
-                      </div>
-                    </>
+              {/* Right: Hospital Quick Action + Secondary Management Dropdown */}
+              {!isEditing && dog.status !== 'DECEASED' && (
+                <div className="flex items-center gap-1.5">
+                  {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
+                    <Button variant="outline" size="sm" className="text-orange-600 border-orange-200 hover:bg-orange-50" onClick={() => setShowHospitalModal(true)}>
+                      <Stethoscope className="w-3.5 h-3.5" />
+                      병원 이동
+                    </Button>
+                  )}
+                  {perms.hospital_discharge && dog.status === 'HOSPITAL' && (
+                    <Button variant="outline" size="sm" className="text-blue-600 border-blue-200 hover:bg-blue-50" onClick={handleReturn}>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      보호소 복귀
+                    </Button>
+                  )}
+                  {(perms.cage_transfer || canDeceased || perms.dog_delete || (perms.adoption_start && dog.status === 'ADOPTED')) && (
+                    <div className="relative">
+                      <Button variant="ghost" size="sm" onClick={() => setShowMoreMenu(v => !v)}>
+                        <MoreHorizontal className="w-4 h-4" />
+                        관리
+                      </Button>
+                      {showMoreMenu && (
+                        <>
+                          <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
+                          <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[155px]">
+                            {perms.cage_transfer && (
+                              <button
+                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-blue-700 hover:bg-blue-50"
+                                onClick={() => { setShowMoreMenu(false); openTransferModal(); }}
+                              >
+                                <ArrowRightLeft className="w-4 h-4" /> 보호소 이동
+                              </button>
+                            )}
+                            {perms.adoption_start && dog.status === 'ADOPTED' && (
+                              <button
+                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-orange-600 hover:bg-orange-50 border-t border-gray-100"
+                                onClick={() => { setShowMoreMenu(false); openUnadoptModal(); }}
+                              >
+                                <RotateCcw className="w-4 h-4" /> 입양 취소
+                              </button>
+                            )}
+                            {canDeceased && (
+                              <button
+                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
+                                onClick={() => { setShowMoreMenu(false); setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
+                              >
+                                <Skull className="w-4 h-4 text-gray-500" /> 사망 처리
+                              </button>
+                            )}
+                            {perms.dog_delete && (
+                              <button
+                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-red-600 hover:bg-red-50 border-t border-gray-100"
+                                onClick={() => { setShowMoreMenu(false); handleDelete(); }}
+                              >
+                                <Trash2 className="w-4 h-4" /> 강아지 삭제
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
             </div>
+
+            {/* Clean Foster-Eligible Toggle Switch (Only for IN_SHELTER dogs) */}
+            {!isEditing && perms.foster_eligible_toggle && dog.status === 'IN_SHELTER' && (
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-teal-50/60 border border-teal-100">
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-semibold text-teal-900">임시 보호 가능 대상</p>
+                  <p className="text-[11px] text-teal-700/80">활성화하면 입양 관리의 임시보호 가능 목록에 표시됩니다</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(dog.fosterEligible)}
+                  onClick={handleToggleFosterEligible}
+                  className={cn(
+                    'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-1',
+                    dog.fosterEligible ? 'bg-teal-600' : 'bg-gray-300'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 mt-0.5',
+                      dog.fosterEligible ? 'translate-x-5' : 'translate-x-0.5'
+                    )}
+                  />
+                </button>
+              </div>
+            )}
 
             {/* Deceased banner */}
             {dog.status === 'DECEASED' && (
@@ -659,69 +710,15 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
             )}
 
-            {/* Primary Daily Status Actions */}
-            {!isEditing && dog.status !== 'DECEASED' && (perms.hospital_admit || perms.hospital_discharge || perms.adoption_start || perms.foster_eligible_toggle) && (
-              <div className="flex gap-2 flex-wrap">
-                {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
-                  <Button variant="outline" size="sm" onClick={() => setShowHospitalModal(true)}>
-                    <Stethoscope className="w-3.5 h-3.5 text-orange-500" />
-                    병원으로 이동
-                  </Button>
-                )}
-                {perms.hospital_discharge && dog.status === 'HOSPITAL' && (
-                  <Button variant="outline" size="sm" onClick={handleReturn}>
-                    <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
-                    보호소로 복귀
-                  </Button>
-                )}
-                {perms.adoption_start && dog.status !== 'ADOPTED' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-purple-600 border-purple-200 hover:bg-purple-50"
-                    onClick={() => setShowAdoptModal(true)}
-                  >
-                    <Heart className="w-3.5 h-3.5" />
-                    입양 처리
-                  </Button>
-                )}
-                {perms.adoption_start && dog.status === 'ADOPTED' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-orange-600 border-orange-200 hover:bg-orange-50"
-                    onClick={openUnadoptModal}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    입양 취소
-                  </Button>
-                )}
-                {perms.foster_eligible_toggle && (dog.status as string) !== 'DECEASED' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={dog.fosterEligible
-                      ? 'text-teal-700 border-teal-400 bg-teal-50 hover:bg-teal-100'
-                      : 'text-teal-600 border-teal-200 hover:bg-teal-50'}
-                    onClick={handleToggleFosterEligible}
-                    title="임시 보호 가능 여부 토글"
-                  >
-                    <span className="text-sm leading-none">{dog.fosterEligible ? '✅' : '⬜'}</span>
-                    임시 보호 가능
-                  </Button>
-                )}
-              </div>
-            )}
-
             {/* Tabs */}
-            <div className="grid grid-cols-2 sm:flex gap-1 bg-gray-100 rounded-xl p-1">
+            <div className="grid grid-cols-4 gap-1 bg-gray-100 rounded-xl p-1">
               {(['basic', 'health', 'medical', 'history'] as const).map(tab => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
                   className={cn(
-                    'flex-1 py-1.5 px-2 text-xs sm:text-sm font-medium rounded-lg transition-all',
-                    activeTab === tab ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'
+                    'py-1.5 px-1.5 sm:px-2 text-[11px] sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap',
+                    activeTab === tab ? 'bg-white shadow-sm text-gray-900 font-semibold' : 'text-gray-500 hover:text-gray-700'
                   )}
                 >
                   {tab === 'basic'
@@ -729,7 +726,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     : tab === 'health'
                     ? '건강정보'
                     : tab === 'medical'
-                    ? `병원·검사 (${dog.hospitalRecords?.length || 0})`
+                    ? `병원·검사${dog.hospitalRecords?.length ? ` (${dog.hospitalRecords.length})` : ''}`
                     : '이동이력'}
                 </button>
               ))}

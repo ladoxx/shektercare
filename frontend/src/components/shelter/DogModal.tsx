@@ -637,7 +637,11 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       variant="outline"
                       size="sm"
                       className="text-gray-600 border-gray-300 hover:bg-gray-100"
-                      onClick={() => { setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
+                      onClick={() => {
+                        if (!confirm(`"${dog.name}" 개체를 사망 처리하시겠습니까?\n잘못 누르셨다면 취소를 눌러주세요.`)) return;
+                        setDeceasedDate(new Date().toISOString().split('T')[0]);
+                        setShowDeceasedModal(true);
+                      }}
                     >
                       <Skull className="w-3.5 h-3.5" />
                       사망 처리

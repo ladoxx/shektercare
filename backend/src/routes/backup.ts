@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import crypto from 'crypto';
 import multer from 'multer';
+import AdmZip from 'adm-zip';
 import { PrismaClient } from '@prisma/client';
 import { sendMail } from '../utils/mailer.js';
 
@@ -17,8 +18,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // DATABASE_URL 환경변수에서 실제 DB 경로를 읽어옴
-// Docker: file:/app/data/dev.db → /app/data/dev.db
-// 로컬:   file:./dev.db          → <backend>/dev.db
 const _dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
 const _dbRelPath = _dbUrl.replace(/^file:/, '');
 const DB_PATH = path.isAbsolute(_dbRelPath)
@@ -26,14 +25,18 @@ const DB_PATH = path.isAbsolute(_dbRelPath)
   : path.join(process.cwd(), _dbRelPath);
 
 // 백업 디렉토리는 DB 파일과 같은 폴더(Docker 볼륨 내부) 아래에 위치
-// Docker: /app/data/backups (db_data 볼륨에 포함 → 재시작해도 유지)
-// 로컬:   <backend>/backups
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 export const BACKUP_DIR_PATH = BACKUP_DIR;
-const MAX_BACKUPS = 12; // 최대 12개 보관 (주간 백업 약 3개월치)
+
+// 업로드 파일 디렉토리 (backend/uploads)
+const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+const MAX_BACKUPS = 12; // 최대 12개 보관
+
+const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
 
 console.log('[Backup] DB_PATH:', DB_PATH);
 console.log('[Backup] BACKUP_DIR:', BACKUP_DIR);
+console.log('[Backup] UPLOADS_DIR:', UPLOADS_DIR);
 
 const DEFAULT_BACKUP_BODY = `<p>백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`;
 
@@ -47,10 +50,13 @@ export async function sendBackupEmail(filename: string): Promise<void> {
     const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
     const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
     const subject = ((tData.subject as string) || '[ShelterCare] 백업 완료 — {{filename}}')
-      .replace(/\{\{filename\}\}/g, filename);
+      .replace(/\{\{filename\}\}/g, filename)
+      .replace(/[\r\n]+/g, ' ');
     const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
       .replace(/\{\{filename\}\}/g, filename);
-    const attachments = fileExists ? [{ filename, path: filePath }] : undefined;
+    // Avoid attaching huge ZIPs (>20MB) that SMTP relays reject
+    const fileSize = fileExists ? fs.statSync(filePath).size : 0;
+    const attachments = fileExists && fileSize <= 20 * 1024 * 1024 ? [{ filename, path: filePath }] : undefined;
     await sendMail({ to: backupEmail, subject, html, attachments });
     console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
   } catch (e) {
@@ -59,25 +65,116 @@ export async function sendBackupEmail(filename: string): Promise<void> {
 }
 
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
-// 업로드된 백업 파일을 임시 저장
+function isValidSqliteBuffer(buf: Buffer): boolean {
+  return buf.length >= 16 && buf.subarray(0, 16).equals(SQLITE_MAGIC);
+}
+
+function isValidSqliteFile(filePath: string): boolean {
+  try {
+    const header = Buffer.alloc(16);
+    const fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, header, 0, 16, 0);
+    fs.closeSync(fd);
+    return bytesRead === 16 && header.equals(SQLITE_MAGIC);
+  } catch {
+    return false;
+  }
+}
+
+function addDirToZip(zip: AdmZip, absDir: string, zipPrefix: string) {
+  if (!fs.existsSync(absDir)) return;
+  const entries = fs.readdirSync(absDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(absDir, entry.name);
+    const zipPath = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      addDirToZip(zip, fullPath, zipPath);
+    } else if (entry.isFile()) {
+      zip.addLocalFile(fullPath, zipPrefix);
+    }
+  }
+}
+
+function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
+  const zip = new AdmZip(zipPath);
+  const entries = zip.getEntries();
+
+  // 1. Find & validate database.db (or any top-level .db)
+  const dbEntry =
+    entries.find((e) => !e.isDirectory && e.entryName.replace(/\\/g, '/') === 'database.db') ||
+    entries.find((e) => !e.isDirectory && /^[^/\\]+\.db$/i.test(e.entryName));
+
+  if (!dbEntry) {
+    throw new Error('ZIP 파일 안에 유효한 데이터베이스(.db) 파일이 없습니다.');
+  }
+
+  const dbBuf = dbEntry.getData();
+  if (!isValidSqliteBuffer(dbBuf)) {
+    throw new Error('ZIP 안의 DB 파일이 유효한 SQLite 데이터베이스가 아닙니다.');
+  }
+
+  // 2. Auto-backup current DB before overwriting
+  const preRestoreName = `before_restore_${Date.now()}.db`;
+  if (fs.existsSync(DB_PATH)) {
+    fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, preRestoreName));
+  }
+
+  // 3. Write restored DB
+  fs.writeFileSync(DB_PATH, dbBuf);
+
+  // 4. Safely extract uploads/* entries (strict Zip-Slip protection)
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const realUploadsDir = fs.realpathSync(UPLOADS_DIR);
+  let restoredFiles = 0;
+
+  for (const entry of entries) {
+    if (entry.isDirectory) continue;
+    const normalized = entry.entryName.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalized.startsWith('uploads/')) continue;
+
+    const relPath = normalized.slice('uploads/'.length);
+    if (!relPath || relPath.includes('..') || path.isAbsolute(relPath)) continue;
+
+    const destPath = path.resolve(realUploadsDir, relPath);
+    if (!destPath.startsWith(realUploadsDir + path.sep)) continue;
+
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath, entry.getData());
+    restoredFiles++;
+  }
+
+  return { restoredFiles };
+}
+
+// 업로드된 백업 파일(.zip 또는 .db)을 임시 저장
 const uploadStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, BACKUP_DIR),
   filename: (_req, file, cb) => {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
-    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.db`;
+    const ext = file.originalname.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
+    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${ext}`;
     cb(null, name);
   },
 });
+
 const uploadBackup = multer({
   storage: uploadStorage,
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
+  limits: { fileSize: 500 * 1024 * 1024 }, // 500MB (DB + 사진 전체 백업 지원)
   fileFilter: (_req, file, cb) => {
-    if (file.originalname.endsWith('.db') || file.mimetype === 'application/octet-stream') {
+    const lower = file.originalname.toLowerCase();
+    if (
+      lower.endsWith('.zip') ||
+      lower.endsWith('.db') ||
+      file.mimetype === 'application/zip' ||
+      file.mimetype === 'application/x-zip-compressed' ||
+      file.mimetype === 'application/octet-stream'
+    ) {
       cb(null, true);
     } else {
-      cb(new Error('.db 파일만 업로드할 수 있습니다.'));
+      cb(new Error('.zip (전체 백업) 또는 .db 파일만 업로드할 수 있습니다.'));
     }
   },
 });
@@ -85,12 +182,13 @@ const uploadBackup = multer({
 function getBackupList() {
   if (!fs.existsSync(BACKUP_DIR)) return [];
   return fs.readdirSync(BACKUP_DIR)
-    .filter(f => f.endsWith('.db'))
-    .map(f => {
+    .filter((f) => f.endsWith('.zip') || f.endsWith('.db'))
+    .map((f) => {
       const filePath = path.join(BACKUP_DIR, f);
       const stat = fs.statSync(filePath);
       return {
         filename: f,
+        type: f.endsWith('.zip') ? 'full' : 'db',
         size: stat.size,
         createdAt: stat.mtime.toISOString(),
       };
@@ -98,23 +196,31 @@ function getBackupList() {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
+// 전체 백업 생성 (database.db + uploads/ 전체를 .zip으로 패키징)
 export function createBackup(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.db`;
+  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.zip`;
   const dest = path.join(BACKUP_DIR, filename);
 
-  fs.copyFileSync(DB_PATH, dest);
+  const zip = new AdmZip();
+  zip.addLocalFile(DB_PATH, '', 'database.db');
+  if (fs.existsSync(UPLOADS_DIR)) {
+    addDirToZip(zip, UPLOADS_DIR, 'uploads');
+  }
+  zip.writeZip(dest);
 
   // 오래된 백업 자동 삭제
   const all = getBackupList();
   if (all.length > MAX_BACKUPS) {
-    all.slice(MAX_BACKUPS).forEach(b => {
-      fs.unlinkSync(path.join(BACKUP_DIR, b.filename));
+    all.slice(MAX_BACKUPS).forEach((b) => {
+      try {
+        fs.unlinkSync(path.join(BACKUP_DIR, b.filename));
+      } catch {}
     });
   }
 
-  console.log(`[Backup] 백업 생성: ${filename}`);
+  console.log(`[Backup] 전체 백업 생성 (DB+사진): ${filename}`);
   return filename;
 }
 
@@ -137,9 +243,8 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
       return;
     }
     const filename = createBackup();
-    // 백업 이메일 발송 (비동기, 실패해도 응답에 영향 없음)
     sendBackupEmail(filename).catch(() => {});
-    res.json({ success: true, filename, message: '백업이 생성되었습니다.' });
+    res.json({ success: true, filename, message: '전체 백업(DB + 사진)이 생성되었습니다.' });
   } catch (error: any) {
     console.error('Backup error:', error);
     res.status(500).json({ error: '백업 생성에 실패했습니다.' });
@@ -148,7 +253,7 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
 
 function resolveSafeBackupPath(rawFilename: string): { filename: string; filePath: string } | null {
   const filename = path.basename(rawFilename || '');
-  if (!filename || filename !== rawFilename || !/^[a-zA-Z0-9._-]+\.db$/.test(filename)) {
+  if (!filename || filename !== rawFilename || !/^[a-zA-Z0-9._-]+\.(zip|db)$/i.test(filename)) {
     return null;
   }
   const filePath = path.join(BACKUP_DIR, filename);
@@ -160,7 +265,6 @@ function resolveSafeBackupPath(rawFilename: string): { filename: string; filePat
 }
 
 // POST /api/backup/create-from-shell — install.sh에서 호출
-// Token = HMAC-SHA256(JWT_SECRET, "backup-notify") so the actual JWT_SECRET is never transmitted
 router.post('/create-from-shell', async (req: Request, res: Response): Promise<void> => {
   const token = req.headers['x-notify-token'];
   const secret = process.env.BACKUP_NOTIFY_SECRET || process.env.JWT_SECRET;
@@ -215,29 +319,31 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
       return;
     }
     const { filename, filePath } = resolved;
-    // SQLite magic bytes 검증 (첫 16바이트: "SQLite format 3\000")
-    const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
-    const header = Buffer.alloc(16);
-    const fd = fs.openSync(filePath, 'r');
-    fs.readSync(fd, header, 0, 16, 0);
-    fs.closeSync(fd);
-    if (!header.equals(SQLITE_MAGIC)) {
+
+    if (filename.toLowerCase().endsWith('.zip')) {
+      const { restoredFiles } = restoreFromZipFile(filePath);
+      res.json({
+        success: true,
+        message: `${filename} 으로 전체 복원(DB + 사진 ${restoredFiles}개)이 완료되었습니다. 서버를 재시작하면 적용됩니다.`,
+      });
+      return;
+    }
+
+    if (!isValidSqliteFile(filePath)) {
       res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
       return;
     }
-    // 복원 전 현재 DB를 임시 백업
     const tempName = `before_restore_${Date.now()}.db`;
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
-    // 복원
     fs.copyFileSync(filePath, DB_PATH);
     res.json({ success: true, message: `${filename} 으로 복원되었습니다. 서버를 재시작하면 적용됩니다.` });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Restore error:', error);
-    res.status(500).json({ error: '복원에 실패했습니다.' });
+    res.status(500).json({ error: error?.message || '복원에 실패했습니다.' });
   }
 });
 
-// POST /api/backup/upload-restore — .db 파일 업로드 후 즉시 복원
+// POST /api/backup/upload-restore — .zip(전체 백업) 또는 .db 파일 업로드 후 즉시 복원
 router.post('/upload-restore',
   authenticateToken,
   requireRole(UserRole.SUPER_ADMIN),
@@ -250,28 +356,35 @@ router.post('/upload-restore',
       }
       const uploadedPath = path.join(BACKUP_DIR, req.file.filename);
 
-      // SQLite magic bytes 검증
-      const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
-      const header = Buffer.alloc(16);
-      const fd = fs.openSync(uploadedPath, 'r');
-      fs.readSync(fd, header, 0, 16, 0);
-      fs.closeSync(fd);
-      if (!header.equals(SQLITE_MAGIC)) {
-        fs.unlinkSync(uploadedPath); // 잘못된 파일 즉시 삭제
+      if (req.file.filename.toLowerCase().endsWith('.zip')) {
+        try {
+          const { restoredFiles } = restoreFromZipFile(uploadedPath);
+          res.json({
+            success: true,
+            message: `전체 백업 복원 완료! (DB + 사진/파일 ${restoredFiles}개) 서버를 재시작하면 적용됩니다.`,
+          });
+          return;
+        } catch (zipErr: any) {
+          try { fs.unlinkSync(uploadedPath); } catch {}
+          res.status(400).json({ error: zipErr?.message || '유효한 백업 ZIP 파일이 아닙니다.' });
+          return;
+        }
+      }
+
+      // .db 단일 복원
+      if (!isValidSqliteFile(uploadedPath)) {
+        fs.unlinkSync(uploadedPath);
         res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
         return;
       }
 
-      // 복원 전 현재 DB를 자동 백업
       const safeName = `before_upload_restore_${Date.now()}.db`;
       fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
-
-      // 업로드된 파일로 DB 교체
       fs.copyFileSync(uploadedPath, DB_PATH);
 
       res.json({
         success: true,
-        message: '복원이 완료되었습니다. 서버를 재시작하면 변경사항이 적용됩니다.',
+        message: 'DB 복원이 완료되었습니다. 서버를 재시작하면 변경사항이 적용됩니다.',
         savedBackup: safeName,
       });
     } catch (error) {

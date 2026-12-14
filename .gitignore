@@ -18,7 +18,9 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 
 # Backups (DB 백업 파일은 git에 올리지 않음)
+backups/
 backend/backups/
+*.zip
 
 # Build
 frontend/.next/
@@ -31,3 +33,4 @@ Thumbs.db
 # Generated files
 *.pdf
 frontend/tsconfig.tsbuildinfo
+excel_import/

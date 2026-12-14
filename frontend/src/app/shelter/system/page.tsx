@@ -403,8 +403,12 @@ export default function SystemPage() {
   };
 
   const handleUploadRestore = async (file: File) => {
-    if (!file.name.endsWith('.db')) { toast.error('.db 파일만 업로드할 수 있습니다.'); return; }
-    if (!confirm(`"${file.name}" 파일로 데이터를 복원하시겠습니까?\n현재 데이터는 자동으로 백업됩니다.`)) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.zip') && !lower.endsWith('.db')) {
+      toast.error('.zip (전체 백업) 또는 .db 파일만 업로드할 수 있습니다.');
+      return;
+    }
+    if (!confirm(`"${file.name}" 파일로 데이터를 복원하시겠습니까?\n${lower.endsWith('.zip') ? 'DB와 사진 파일이 함께 복원되며, ' : ''}현재 데이터는 자동으로 백업됩니다.`)) return;
     setUploadingRestore(true);
     try {
       const data = await backupApi.uploadRestore(file);
@@ -539,10 +543,10 @@ export default function SystemPage() {
           <div className="flex items-center gap-2">
             <Database className="w-5 h-5 text-gray-600 flex-shrink-0" />
             <div>
-              <h2 className="font-semibold text-gray-900">데이터베이스 백업</h2>
+              <h2 className="font-semibold text-gray-900">데이터베이스 · 사진 전체 백업</h2>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <ShieldCheck className="w-3 h-3 text-green-500" />
-                <p className="text-xs text-gray-400">강아지 · 보호소 · 사용자 · 권한 — 전체 데이터 포함</p>
+                <p className="text-xs text-gray-400">강아지 · 보호소 · 사용자 · 권한 · 업로드 사진 — 전체 데이터 포함 (.zip)</p>
               </div>
             </div>
           </div>
@@ -581,7 +585,16 @@ export default function SystemPage() {
               <div key={b.filename} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors">
                 <Database className="w-4 h-4 text-gray-400 flex-shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-800 truncate">{b.filename}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium text-gray-800 truncate">{b.filename}</p>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md whitespace-nowrap flex-shrink-0 ${
+                      b.filename.endsWith('.zip')
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'bg-gray-200/80 text-gray-600'
+                    }`}>
+                      {b.filename.endsWith('.zip') ? '전체 (DB+사진)' : 'DB 전용'}
+                    </span>
+                  </div>
                   <p className="text-xs text-gray-400">
                     {new Date(b.createdAt).toLocaleString('ko-KR')} · {formatSize(b.size)}
                   </p>
@@ -661,7 +674,7 @@ export default function SystemPage() {
               uploadDrag ? 'border-korean-400 bg-korean-50' : 'border-gray-200 hover:border-korean-300 hover:bg-gray-50'
             }`}
           >
-            <input type="file" accept=".db" className="hidden" onChange={e => {
+            <input type="file" accept=".zip,.db" className="hidden" onChange={e => {
               const file = e.target.files?.[0];
               if (file) handleUploadRestore(file);
               e.target.value = '';
@@ -677,7 +690,7 @@ export default function SystemPage() {
                   <Database className="w-6 h-6 text-gray-400" />
                 </div>
                 <p className="text-sm font-medium text-gray-700">클릭하거나 파일을 여기에 드래그</p>
-                <p className="text-xs text-gray-400">.db 파일만 가능 · 최대 100MB</p>
+                <p className="text-xs text-gray-400">.zip (DB+사진 전체 백업) 또는 .db 파일 · 최대 500MB</p>
               </>
             )}
           </label>

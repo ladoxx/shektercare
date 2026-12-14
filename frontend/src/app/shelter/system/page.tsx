@@ -415,7 +415,7 @@ export default function SystemPage() {
       toast.success(data.message);
       loadBackups();
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || '복원에 실패했습니다.');
+      toast.error(err?.response?.data?.error || err?.message || '복원에 실패했습니다.');
     } finally { setUploadingRestore(false); }
   };
 
@@ -660,7 +660,7 @@ export default function SystemPage() {
         {/* 파일 업로드 복원 */}
         <div className="mt-5 border-t border-gray-100 pt-5">
           <p className="text-sm font-semibold text-gray-700 mb-2">백업 파일로 복원</p>
-          <p className="text-xs text-gray-400 mb-3">PC에 저장된 .db 백업 파일을 업로드하면 데이터가 복원됩니다.</p>
+          <p className="text-xs text-gray-400 mb-3">PC에 저장된 .zip (DB+사진 전체 백업) 또는 .db 백업 파일을 업로드하면 데이터가 복원됩니다.</p>
           <label
             onDragOver={e => { e.preventDefault(); setUploadDrag(true); }}
             onDragLeave={() => setUploadDrag(false)}

@@ -263,12 +263,24 @@ export const backupApi = {
     downloadBlob(`${getApiUrl()}/backup/download/${encodeURIComponent(filename)}`, filename),
   restore: (filename: string) => api.post(`/backup/restore/${encodeURIComponent(filename)}`).then(r => r.data),
   delete: (filename: string) => api.delete(`/backup/${encodeURIComponent(filename)}`).then(r => r.data),
-  uploadRestore: (file: File) => {
+  uploadRestore: async (file: File) => {
     const form = new FormData();
     form.append('backup', file);
-    return api.post('/backup/upload-restore', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }).then(r => r.data);
+    const res = await fetch(`${getApiUrl()}/backup/upload-restore`, {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    });
+    if (res.status === 413) {
+      throw new Error('파일 크기가 서버(Nginx) 제한을 초과했습니다. 서버에서 "docker compose restart nginx"를 실행해 주세요.');
+    }
+    const text = await res.text();
+    let data: any = {};
+    try { data = JSON.parse(text); } catch {}
+    if (!res.ok) {
+      throw new Error(data.error || `복원 실패 (HTTP ${res.status})`);
+    }
+    return data;
   },
 };
 

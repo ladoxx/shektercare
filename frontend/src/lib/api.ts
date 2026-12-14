@@ -263,23 +263,59 @@ export const backupApi = {
     downloadBlob(`${getApiUrl()}/backup/download/${encodeURIComponent(filename)}`, filename),
   restore: (filename: string) => api.post(`/backup/restore/${encodeURIComponent(filename)}`).then(r => r.data),
   delete: (filename: string) => api.delete(`/backup/${encodeURIComponent(filename)}`).then(r => r.data),
-  uploadRestore: async (file: File) => {
-    const form = new FormData();
-    form.append('backup', file);
-    const res = await fetch(`${getApiUrl()}/backup/upload-restore`, {
+  uploadRestore: async (file: File, onProgress?: (pct: number) => void) => {
+    const CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks (passes under 10MB Nginx limit cleanly)
+    if (file.size <= CHUNK_SIZE) {
+      const form = new FormData();
+      form.append('backup', file);
+      const res = await fetch(`${getApiUrl()}/backup/upload-restore`, {
+        method: 'POST',
+        credentials: 'include',
+        body: form,
+      });
+      const text = await res.text();
+      let data: any = {};
+      try { data = JSON.parse(text); } catch {}
+      if (!res.ok) throw new Error(data.error || `복원 실패 (HTTP ${res.status})`);
+      onProgress?.(100);
+      return data;
+    }
+
+    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+    for (let i = 0; i < totalChunks; i++) {
+      const slice = file.slice(i * CHUNK_SIZE, Math.min(file.size, (i + 1) * CHUNK_SIZE));
+      const form = new FormData();
+      form.append('uploadId', uploadId);
+      form.append('chunkIndex', String(i));
+      form.append('chunk', slice, `chunk_${i}`);
+      const res = await fetch(`${getApiUrl()}/backup/upload-chunk`, {
+        method: 'POST',
+        credentials: 'include',
+        body: form,
+      });
+      if (!res.ok) {
+        let msg = `업로드 실패 (HTTP ${res.status})`;
+        try { const d = await res.json(); if (d?.error) msg = d.error; } catch {}
+        throw new Error(msg);
+      }
+      onProgress?.(Math.round(((i + 1) / totalChunks) * 90));
+    }
+
+    const completeRes = await fetch(`${getApiUrl()}/backup/upload-complete`, {
       method: 'POST',
       credentials: 'include',
-      body: form,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uploadId, filename: file.name, totalChunks }),
     });
-    if (res.status === 413) {
-      throw new Error('파일 크기가 서버(Nginx) 제한을 초과했습니다. 서버에서 "docker compose restart nginx"를 실행해 주세요.');
-    }
-    const text = await res.text();
+    const text = await completeRes.text();
     let data: any = {};
     try { data = JSON.parse(text); } catch {}
-    if (!res.ok) {
-      throw new Error(data.error || `복원 실패 (HTTP ${res.status})`);
+    if (!completeRes.ok) {
+      throw new Error(data.error || `병합 및 복원 실패 (HTTP ${completeRes.status})`);
     }
+    onProgress?.(100);
     return data;
   },
 };

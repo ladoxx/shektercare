@@ -34,6 +34,7 @@ export default function SystemPage() {
   const [backupLoading, setBackupLoading] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [uploadingRestore, setUploadingRestore] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadDrag, setUploadDrag] = useState(false);
 
   // Server config state (SUPER_ADMIN)
@@ -410,13 +411,17 @@ export default function SystemPage() {
     }
     if (!confirm(`"${file.name}" 파일로 데이터를 복원하시겠습니까?\n${lower.endsWith('.zip') ? 'DB와 사진 파일이 함께 복원되며, ' : ''}현재 데이터는 자동으로 백업됩니다.`)) return;
     setUploadingRestore(true);
+    setUploadProgress(0);
     try {
-      const data = await backupApi.uploadRestore(file);
+      const data = await backupApi.uploadRestore(file, (pct) => setUploadProgress(pct));
       toast.success(data.message);
       loadBackups();
     } catch (err: any) {
       toast.error(err?.response?.data?.error || err?.message || '복원에 실패했습니다.');
-    } finally { setUploadingRestore(false); }
+    } finally {
+      setUploadingRestore(false);
+      setUploadProgress(0);
+    }
   };
 
   const formatSize = (bytes: number) => {
@@ -682,7 +687,9 @@ export default function SystemPage() {
             {uploadingRestore ? (
               <>
                 <Loader2 className="w-8 h-8 text-korean-500 animate-spin" />
-                <p className="text-sm text-korean-600 font-medium">복원 중...</p>
+                <p className="text-sm text-korean-600 font-medium">
+                  {uploadProgress >= 90 ? '압축 해제 및 복원 중...' : `업로드 중... ${uploadProgress}%`}
+                </p>
               </>
             ) : (
               <>

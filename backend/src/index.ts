@@ -94,10 +94,10 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// 민감한 작업 (백업/시스템): 15분에 10번
+// 민감한 작업 (백업/시스템): 15분에 150번 (청크 백업 업로드 지원)
 const sensitiveOpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 150,
   message: { error: '너무 많은 요청입니다. 15분 후 다시 시도하세요.' },
   standardHeaders: false,
   legacyHeaders: false,

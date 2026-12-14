@@ -394,6 +394,122 @@ router.post('/upload-restore',
   }
 );
 
+// POST /api/backup/upload-chunk — 대용량(.zip/.db) 백업 분할 업로드 (Nginx 10MB 제한 우회)
+const chunkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 },
+});
+
+router.post(
+  '/upload-chunk',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN),
+  chunkUpload.single('chunk'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const uploadId = String(req.body.uploadId || '');
+      const chunkIndex = Number(req.body.chunkIndex);
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(uploadId) || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 200) {
+        res.status(400).json({ error: '잘못된 청크 파라미터입니다.' });
+        return;
+      }
+      if (!req.file || !req.file.buffer) {
+        res.status(400).json({ error: '청크 데이터가 없습니다.' });
+        return;
+      }
+      const chunkDir = path.join(BACKUP_DIR, '.chunks', uploadId);
+      fs.mkdirSync(chunkDir, { recursive: true });
+      fs.writeFileSync(path.join(chunkDir, String(chunkIndex)), req.file.buffer);
+      res.json({ ok: true, chunkIndex });
+    } catch (error) {
+      console.error('Upload chunk error:', error);
+      res.status(500).json({ error: '청크 업로드에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/backup/upload-complete — 분할 업로드 병합 후 즉시 복원
+router.post(
+  '/upload-complete',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    const uploadId = String(req.body.uploadId || '');
+    const originalName = String(req.body.filename || 'backup.zip');
+    const totalChunks = Number(req.body.totalChunks);
+    const chunkDir = path.join(BACKUP_DIR, '.chunks', uploadId);
+
+    try {
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(uploadId) || !Number.isInteger(totalChunks) || totalChunks <= 0 || totalChunks > 200) {
+        res.status(400).json({ error: '잘못된 완료 요청입니다.' });
+        return;
+      }
+      if (!fs.existsSync(chunkDir)) {
+        res.status(400).json({ error: '업로드된 청크를 찾을 수 없습니다.' });
+        return;
+      }
+
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const ext = originalName.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
+      const mergedName = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${ext}`;
+      const mergedPath = path.join(BACKUP_DIR, mergedName);
+
+      // Merge chunks in order
+      const fd = fs.openSync(mergedPath, 'w');
+      try {
+        for (let i = 0; i < totalChunks; i++) {
+          const partPath = path.join(chunkDir, String(i));
+          if (!fs.existsSync(partPath)) {
+            throw new Error(`누락된 청크(${i})가 있습니다. 다시 시도해 주세요.`);
+          }
+          fs.writeSync(fd, fs.readFileSync(partPath));
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      // Cleanup temp chunks
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch {}
+
+      if (ext === '.zip') {
+        try {
+          const { restoredFiles } = restoreFromZipFile(mergedPath);
+          res.json({
+            success: true,
+            message: `전체 백업 복원 완료! (DB + 사진/파일 ${restoredFiles}개) 서버를 재시작하면 적용됩니다.`,
+          });
+          return;
+        } catch (zipErr: any) {
+          try { fs.unlinkSync(mergedPath); } catch {}
+          res.status(400).json({ error: zipErr?.message || '유효한 백업 ZIP 파일이 아닙니다.' });
+          return;
+        }
+      }
+
+      if (!isValidSqliteFile(mergedPath)) {
+        try { fs.unlinkSync(mergedPath); } catch {}
+        res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
+        return;
+      }
+
+      const safeName = `before_upload_restore_${Date.now()}.db`;
+      fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
+      fs.copyFileSync(mergedPath, DB_PATH);
+
+      res.json({
+        success: true,
+        message: 'DB 복원이 완료되었습니다. 서버를 재시작하면 변경사항이 적용됩니다.',
+        savedBackup: safeName,
+      });
+    } catch (error: any) {
+      try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch {}
+      console.error('Upload complete error:', error);
+      res.status(500).json({ error: error?.message || '복원에 실패했습니다.' });
+    }
+  }
+);
+
 // DELETE /api/backup/:filename
 router.delete('/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {

@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { adoptPortalApi } from '@/lib/api';
 import { FAQ_ITEMS, FaqCategory } from '@/lib/adoptConfig';
-import { ChevronLeft, ChevronRight, ExternalLink, Images, Menu, Search, X } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronLeft, ChevronRight, ExternalLink, Images, Lock, Menu, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AnimalDetailView, {
   PublicAnimal,
@@ -1124,9 +1125,18 @@ export default function CareAdoptPublicPage() {
               <p>
                 사단법인 동물권단체 케어 · 본 사이트는 케어 입양·임시보호 전용 포털이며, 입양 명예회원 가입비는 전액 케어의 구조·치료·보호 활동에 투명하게 사용됩니다.
               </p>
-              <p className="text-white/55">
-                © {new Date().getFullYear()} CARE (사단법인 동물권단체 케어). All rights reserved.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-white/55">
+                  © {new Date().getFullYear()} CARE (사단법인 동물권단체 케어). All rights reserved.
+                </p>
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-1 text-[11px] text-white/55 hover:text-white transition whitespace-nowrap"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>관리자 로그인</span>
+                </Link>
+              </div>
             </div>
           </div>
         </div>

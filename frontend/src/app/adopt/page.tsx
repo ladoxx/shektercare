@@ -274,7 +274,7 @@ export default function CareAdoptPublicPage() {
             className="flex items-center gap-2 min-h-[40px] flex-shrink-0"
           >
             <img
-              src="/uploads/care-adopt/care-logo.png"
+              src="/care-logo.png"
               alt="케어"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
@@ -1019,7 +1019,7 @@ export default function CareAdoptPublicPage() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
             <div className="space-y-3">
               <img
-                src="/uploads/care-adopt/care-logo.png"
+                src="/care-logo.png"
                 alt="케어"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';

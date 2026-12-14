@@ -69,6 +69,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [transferCageId, setTransferCageId] = useState('');
   const [isTransferring, setIsTransferring] = useState(false);
   // Deceased state
+  const [showDeceasedConfirm, setShowDeceasedConfirm] = useState(false);
   const [showDeceasedModal, setShowDeceasedModal] = useState(false);
   const [deceasedReason, setDeceasedReason] = useState('');
   const [deceasedNotes, setDeceasedNotes] = useState('');
@@ -637,11 +638,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       variant="outline"
                       size="sm"
                       className="text-gray-600 border-gray-300 hover:bg-gray-100"
-                      onClick={() => {
-                        if (!confirm(`"${dog.name}" 개체를 사망 처리하시겠습니까?\n잘못 누르셨다면 취소를 눌러주세요.`)) return;
-                        setDeceasedDate(new Date().toISOString().split('T')[0]);
-                        setShowDeceasedModal(true);
-                      }}
+                      onClick={() => setShowDeceasedConfirm(true)}
                     >
                       <Skull className="w-3.5 h-3.5" />
                       사망 처리
@@ -1112,6 +1109,49 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             <Button variant="ghost" onClick={() => setShowUnadoptModal(false)}>취소</Button>
             <Button loading={isUnadopting} onClick={handleUnadopt} className="bg-orange-600 hover:bg-orange-700">
               보호소 복귀 확인
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Custom In-App Deceased Confirmation Modal */}
+      <Modal
+        isOpen={showDeceasedConfirm}
+        onClose={() => setShowDeceasedConfirm(false)}
+        title="사망 처리 확인"
+        size="sm"
+      >
+        <div className="space-y-4 text-center py-1">
+          <div className="w-12 h-12 rounded-full bg-gray-100 border border-gray-200 flex items-center justify-center mx-auto">
+            <Skull className="w-6 h-6 text-gray-600" />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-base font-bold text-gray-900">
+              &ldquo;{dog?.name}&rdquo; 개체를 사망 처리하시겠습니까?
+            </p>
+            <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
+              잘못 누르셨다면 취소를 눌러주세요.
+              <br />
+              계속 진행하시면 사망일 및 사유 입력 화면으로 이동합니다.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setShowDeceasedConfirm(false)}
+              className="w-full justify-center"
+            >
+              취소
+            </Button>
+            <Button
+              className="w-full justify-center bg-gray-800 hover:bg-gray-900 text-white"
+              onClick={() => {
+                setShowDeceasedConfirm(false);
+                setDeceasedDate(new Date().toISOString().split('T')[0]);
+                setShowDeceasedModal(true);
+              }}
+            >
+              계속 진행
             </Button>
           </div>
         </div>

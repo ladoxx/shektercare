@@ -541,8 +541,9 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
             </div>
 
-            {/* Unified Sleek Single-Row Action Bar */}
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            {/* Clean Organized Action Area — All Options Directly Visible */}
+            <div className="space-y-2">
+              {/* Row 1: Primary Card Actions */}
               <div className="flex items-center gap-1.5 flex-wrap">
                 {!isEditing && canEdit && (
                   <Button size="sm" onClick={() => setIsEditing(true)}>
@@ -604,9 +605,9 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 )}
               </div>
 
-              {/* Right: Hospital Quick Action + Secondary Management Dropdown */}
+              {/* Row 2: Status & Management Actions (Directly Visible) */}
               {!isEditing && dog.status !== 'DECEASED' && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {perms.hospital_admit && dog.status !== 'HOSPITAL' && dog.status !== 'ADOPTED' && (
                     <Button variant="outline" size="sm" className="text-orange-600 border-orange-200 hover:bg-orange-50" onClick={() => setShowHospitalModal(true)}>
                       <Stethoscope className="w-3.5 h-3.5" />
@@ -619,52 +620,34 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                       보호소 복귀
                     </Button>
                   )}
-                  {(perms.cage_transfer || canDeceased || perms.dog_delete || (perms.adoption_start && dog.status === 'ADOPTED')) && (
-                    <div className="relative">
-                      <Button variant="ghost" size="sm" onClick={() => setShowMoreMenu(v => !v)}>
-                        <MoreHorizontal className="w-4 h-4" />
-                        관리
-                      </Button>
-                      {showMoreMenu && (
-                        <>
-                          <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                          <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden min-w-[155px]">
-                            {perms.cage_transfer && (
-                              <button
-                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-blue-700 hover:bg-blue-50"
-                                onClick={() => { setShowMoreMenu(false); openTransferModal(); }}
-                              >
-                                <ArrowRightLeft className="w-4 h-4" /> 보호소 이동
-                              </button>
-                            )}
-                            {perms.adoption_start && dog.status === 'ADOPTED' && (
-                              <button
-                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-orange-600 hover:bg-orange-50 border-t border-gray-100"
-                                onClick={() => { setShowMoreMenu(false); openUnadoptModal(); }}
-                              >
-                                <RotateCcw className="w-4 h-4" /> 입양 취소
-                              </button>
-                            )}
-                            {canDeceased && (
-                              <button
-                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-gray-700 hover:bg-gray-50 border-t border-gray-100"
-                                onClick={() => { setShowMoreMenu(false); setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
-                              >
-                                <Skull className="w-4 h-4 text-gray-500" /> 사망 처리
-                              </button>
-                            )}
-                            {perms.dog_delete && (
-                              <button
-                                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-sm text-red-600 hover:bg-red-50 border-t border-gray-100"
-                                onClick={() => { setShowMoreMenu(false); handleDelete(); }}
-                              >
-                                <Trash2 className="w-4 h-4" /> 강아지 삭제
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
+                  {perms.cage_transfer && (
+                    <Button variant="outline" size="sm" className="text-blue-600 border-blue-200 hover:bg-blue-50" onClick={openTransferModal}>
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      보호소 이동
+                    </Button>
+                  )}
+                  {perms.adoption_start && dog.status === 'ADOPTED' && (
+                    <Button variant="outline" size="sm" className="text-orange-600 border-orange-200 hover:bg-orange-50" onClick={openUnadoptModal}>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      입양 취소
+                    </Button>
+                  )}
+                  {canDeceased && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-gray-600 border-gray-300 hover:bg-gray-100"
+                      onClick={() => { setDeceasedDate(new Date().toISOString().split('T')[0]); setShowDeceasedModal(true); }}
+                    >
+                      <Skull className="w-3.5 h-3.5" />
+                      사망 처리
+                    </Button>
+                  )}
+                  {perms.dog_delete && (
+                    <Button variant="outline" size="sm" className="text-red-600 border-red-200 hover:bg-red-50" onClick={handleDelete}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      삭제
+                    </Button>
                   )}
                 </div>
               )}

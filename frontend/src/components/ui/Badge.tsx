@@ -36,7 +36,7 @@ export default function Badge({ children, color = 'gray', dot = false, className
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium',
+        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap flex-shrink-0',
         colorClasses[color],
         className
       )}

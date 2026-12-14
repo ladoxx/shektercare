@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PawPrint, ArrowLeft, Eye, EyeOff, KeyRound } from 'lucide-react';
@@ -9,7 +9,13 @@ import toast from 'react-hot-toast';
 function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = searchParams.get('token') || '';
+  const [token] = useState(() => searchParams.get('token') || '');
+
+  useEffect(() => {
+    if (token && typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', '/reset-password');
+    }
+  }, [token]);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');

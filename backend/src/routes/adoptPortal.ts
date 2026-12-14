@@ -1,0 +1,898 @@
+import { Router, Response } from 'express';
+import { PrismaClient } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
+import rateLimit from 'express-rate-limit';
+import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
+import { AuthRequest, UserRole } from '../types/index.js';
+import { sendAdoptApplicationNotification } from '../utils/adoptNotificationMail.js';
+
+const router = Router();
+const prisma = new PrismaClient();
+
+const WORKSPACE_ROLES = [
+  UserRole.SUPER_ADMIN,
+  UserRole.SHELTER_ADMIN,
+  UserRole.SHELTER_MANAGER,
+  UserRole.ADOPTION_TEAM,
+] as const;
+
+const publicApplyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: '신청 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+});
+
+function safeJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function formatAnimal(a: any) {
+  return {
+    ...a,
+    photos: safeJson<string[]>(a.photos, []),
+  };
+}
+
+function formatApplication(a: any) {
+  return {
+    ...a,
+    answers: safeJson<any[]>(a.answers, []),
+    values: safeJson<Record<string, any>>(a.values, {}),
+    homePhotos: safeJson<string[]>(a.homePhotos, []),
+    reviewNotes: safeJson<any[]>(a.reviewNotes, []),
+    visit: safeJson<Record<string, any>>(a.visit, {}),
+  };
+}
+
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function dateAdd(date: string, days = 0, months = 0): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1 + months, 1));
+  const max = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate();
+  x.setUTCDate(Math.min(d, max) + days);
+  return x.toISOString().slice(0, 10);
+}
+
+const FOLLOWUP_PERIODS: [string, number, number][] = [
+  ['당일', 0, 0],
+  ['7일 후', 7, 0],
+  ['1개월 후', 0, 1],
+  ['3개월 후', 0, 3],
+  ['6개월 후', 0, 6],
+  ['1년 후', 0, 12],
+];
+
+async function ensureSampleAnimal() {
+  const count = await prisma.adoptAnimal.count();
+  if (count > 0) return;
+
+  await prisma.adoptAnimal.create({
+    data: {
+      id: uuidv4(),
+      name: '찐빵',
+      species: '강아지',
+      sex: '여아',
+      age: '2살 추정',
+      weight: '17kg',
+      status: '긴급 임시보호',
+      lead: '사람 곁에 있을 때 가장 행복한 아이',
+      traits: [
+        '사람을 정말 좋아해요.',
+        '다른 강아지들과 대체로 잘 지내요.',
+        '눈치가 빠르고 새로운 것을 잘 배워요.',
+        '낯선 환경에서는 조금 겁을 낼 수 있어요.',
+        '친구들과 노는 것보다 사람 곁에 있는 것을 좋아해요.',
+      ].join('\n'),
+      health: '중성화 · 예방접종 · 산책 및 배변 습관 · 고양이와의 관계: 확인 필요',
+      story: [
+        '비를 피할 집도 없이 폭우를 맞고, 썩은 음식물을 먹으며 살아가던 찐빵이. 한여름 뜨거운 햇볕을 견디며 하루하루 버티던 중 케어에 구조되었어요.',
+        '힘든 시간을 보냈지만 이름을 부르면 반갑게 달려와 납작 엎드려 애교를 부리는 아이예요. 아직 세상을 많이 경험하지 못해 겁을 낼 때도 있지만, 가족과 함께 하나씩 배워갈 수 있는 똑똑한 아이랍니다.',
+      ].join('\n'),
+      family: '찐빵이가 새로운 환경에 익숙해질 때까지 천천히 기다려주고, 사람의 따뜻한 손길과 함께 일상을 나눌 가족을 기다려요.',
+      video: 'https://www.instagram.com/share/BAF20k3kqk',
+      photos: JSON.stringify([
+        '/uploads/care-adopt/jjimbang-1.jpg',
+        '/uploads/care-adopt/jjimbang-2.jpg',
+        '/uploads/care-adopt/jjimbang-3.jpg',
+      ]),
+    },
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PUBLIC ENDPOINTS (No login required)
+// ═══════════════════════════════════════════════════════════════
+
+// GET /api/adopt-portal/public/animals
+router.get('/public/animals', async (_req, res: Response): Promise<void> => {
+  try {
+    await ensureSampleAnimal();
+    const animals = await prisma.adoptAnimal.findMany({
+      where: {
+        status: { notIn: ['비공개', '입양 완료'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ animals: animals.map(formatAnimal) });
+  } catch (error) {
+    console.error('Public adopt animals error:', error);
+    res.status(500).json({ error: '동물 목록을 불러오지 못했습니다.' });
+  }
+});
+
+// GET /api/adopt-portal/public/animals/:id
+router.get('/public/animals/:id', async (req, res: Response): Promise<void> => {
+  try {
+    const animal = await prisma.adoptAnimal.findUnique({ where: { id: req.params.id } });
+    if (!animal || animal.status === '비공개') {
+      res.status(404).json({ error: '등록된 동물을 찾을 수 없습니다.' });
+      return;
+    }
+    res.json({ animal: formatAnimal(animal) });
+  } catch (error) {
+    console.error('Public adopt animal detail error:', error);
+    res.status(500).json({ error: '동물 정보를 불러오지 못했습니다.' });
+  }
+});
+
+// POST /api/adopt-portal/public/applications
+router.post('/public/applications', publicApplyLimiter, async (req, res: Response): Promise<void> => {
+  try {
+    const { animalId, type, person, phone, time, duration, reason, answers, values } = req.body;
+    if (!person || !String(person).trim()) {
+      res.status(400).json({ error: '신청자 이름은 필수입니다.' });
+      return;
+    }
+    if (!phone || !String(phone).trim()) {
+      res.status(400).json({ error: '연락처는 필수입니다.' });
+      return;
+    }
+
+    const allowedTypes = new Set(['입양', '임시보호', '상담']);
+    const resolvedType = allowedTypes.has(type) ? type : '입양';
+
+    let validAnimalId: string | null = null;
+    let resolvedAnimalName = '';
+    if (animalId) {
+      const target = await prisma.adoptAnimal.findUnique({ where: { id: animalId }, select: { id: true, name: true, status: true } });
+      if (!target || target.status === '비공개' || target.status === '입양 완료') {
+        res.status(400).json({ error: '현재 신청할 수 없는 동물입니다.' });
+        return;
+      }
+      if (target.status === '임시보호 중' && resolvedType === '임시보호') {
+        res.status(400).json({ error: '현재 임시보호 중인 아이입니다. 입양 신청 또는 상담을 이용해 주세요.' });
+        return;
+      }
+      validAnimalId = target.id;
+      resolvedAnimalName = target.name;
+    } else if (values && typeof values === 'object' && values.animalName) {
+      resolvedAnimalName = String(values.animalName).trim();
+    }
+
+    const serializedAnswers = JSON.stringify(Array.isArray(answers) ? answers.slice(0, 80) : []);
+    const serializedValues = JSON.stringify(values && typeof values === 'object' ? values : {});
+    if (serializedAnswers.length > 32768 || serializedValues.length > 32768) {
+      res.status(400).json({ error: '신청서 데이터 크기가 허용 한도를 초과했습니다.' });
+      return;
+    }
+
+    const created = await prisma.adoptApplication.create({
+      data: {
+        id: uuidv4(),
+        animalId: validAnimalId,
+        type: resolvedType,
+        person: String(person).trim().slice(0, 60),
+        phone: String(phone).trim().slice(0, 40),
+        time: String(time || '').trim().slice(0, 40),
+        duration: String(duration || '').trim().slice(0, 60),
+        reason: String(reason || '').trim().slice(0, 2000),
+        status: '신규 접수',
+        answers: serializedAnswers,
+        values: serializedValues,
+      },
+    });
+
+    // Fire-and-forget SMTP notification email to selected recipients
+    sendAdoptApplicationNotification({
+      type: resolvedType,
+      animalName: resolvedAnimalName || '미지정',
+      person: created.person,
+      phone: created.phone,
+      answers: Array.isArray(answers) ? answers : [],
+      createdAt: created.createdAt,
+    }).catch((mailErr) => {
+      console.error('[AdoptNotificationMail] Failed to send:', mailErr);
+    });
+
+    res.status(201).json({ application: formatApplication(created) });
+  } catch (error) {
+    console.error('Public adopt application error:', error);
+    res.status(500).json({ error: '신청 접수 중 오류가 발생했습니다.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════
+// WORKSPACE ADMIN ENDPOINTS (Login + Role protected)
+// ═══════════════════════════════════════════════════════════════
+
+// GET /api/adopt-portal/workspace
+router.get(
+  '/workspace',
+  authenticateToken,
+  checkPermission('adopt_portal_view'),
+  async (_req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      await ensureSampleAnimal();
+      const [animals, applications, notes, tasks] = await Promise.all([
+        prisma.adoptAnimal.findMany({ orderBy: { createdAt: 'desc' } }),
+        prisma.adoptApplication.findMany({ orderBy: { createdAt: 'desc' } }),
+        prisma.adoptNote.findMany({ orderBy: { createdAt: 'desc' } }),
+        prisma.adoptTask.findMany({ orderBy: [{ done: 'asc' }, { date: 'asc' }] }),
+      ]);
+      res.json({
+        animals: animals.map(formatAnimal),
+        applications: applications.map(formatApplication),
+        notes,
+        tasks,
+      });
+    } catch (error) {
+      console.error('Workspace load error:', error);
+      res.status(500).json({ error: '워크스페이스 데이터를 불러오지 못했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/animals
+router.post(
+  '/animals',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, photos, dogId } = req.body;
+      if (!name || !String(name).trim()) {
+        res.status(400).json({ error: '동물 이름은 필수입니다.' });
+        return;
+      }
+
+      const created = await prisma.adoptAnimal.create({
+        data: {
+          id: uuidv4(),
+          dogId: dogId || null,
+          name: String(name).trim(),
+          species: species || '강아지',
+          sex: sex || '확인 필요',
+          age: age || '',
+          weight: weight || '',
+          status: status || '임시보호·입양 모집',
+          lead: lead || '',
+          traits: traits || '',
+          health: health || '',
+          story: story || '',
+          family: family || '',
+          video: video || '',
+          photos: JSON.stringify(Array.isArray(photos) ? photos : []),
+        },
+      });
+      res.status(201).json({ animal: formatAnimal(created) });
+    } catch (error) {
+      console.error('Create adopt animal error:', error);
+      res.status(500).json({ error: '동물 등록에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/animals/import-dog - 기존 보호소 강아지를 공개 입양 프로필로 1클릭 가져오기
+router.post(
+  '/animals/import-dog',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { dogId } = req.body;
+      if (!dogId) {
+        res.status(400).json({ error: '강아지 ID가 필요합니다.' });
+        return;
+      }
+
+      const existing = await prisma.adoptAnimal.findFirst({ where: { dogId } });
+      if (existing) {
+        res.status(409).json({ error: `"${existing.name}"은(는) 이미 입양 포털에 등록되어 있습니다.` });
+        return;
+      }
+
+      const dog = await prisma.dog.findUnique({
+        where: { id: dogId },
+        include: { shelter: { select: { name: true } } },
+      });
+      if (!dog) {
+        res.status(404).json({ error: '보호소 강아지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (req.user?.role === UserRole.SHELTER_MANAGER && req.user.shelterId && dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '자신의 보호소 강아지만 가져올 수 있습니다.' });
+        return;
+      }
+      if (dog.status === 'ADOPTED' || dog.status === 'DECEASED') {
+        res.status(400).json({ error: '입양 완료되었거나 사망 처리된 강아지는 공개 포털로 가져올 수 없습니다.' });
+        return;
+      }
+
+      const healthParts = [
+        `중성화: ${dog.neutered ? '완료' : '미완료'}`,
+        dog.vaccineStatus ? `예방접종: ${dog.vaccineStatus}` : null,
+        dog.healthStatus ? `건강상태: ${dog.healthStatus}` : null,
+      ].filter(Boolean);
+
+      const created = await prisma.adoptAnimal.create({
+        data: {
+          id: uuidv4(),
+          dogId: dog.id,
+          name: dog.name,
+          species: '강아지',
+          sex: dog.gender === 'FEMALE' ? '여아' : '남아',
+          age: dog.age != null ? `${dog.age}살` : '확인 필요',
+          weight: dog.weight != null ? `${dog.weight}kg` : '',
+          status: dog.status === 'FOSTER' ? '임시보호 중' : dog.fosterEligible ? '임시보호·입양 모집' : '입양 모집',
+          lead: dog.breed ? `${dog.breed} · 따뜻한 가족을 기다리고 있어요.` : '따뜻한 가족을 기다리고 있어요.',
+          traits: dog.character || '성격 정보를 업데이트해 주세요.',
+          health: healthParts.join(' · ') || '확인 필요',
+          story: dog.notes || `${dog.shelter?.name || '보호소'}에서 보호 중인 아이입니다.`,
+          family: '아이의 속도에 맞춰 천천히 기다려줄 가족을 기다려요.',
+          video: '',
+          photos: JSON.stringify(dog.photo ? [dog.photo] : []),
+        },
+      });
+
+      res.status(201).json({ animal: formatAnimal(created) });
+    } catch (error) {
+      console.error('Import dog error:', error);
+      res.status(500).json({ error: '보호소 강아지 가져오기에 실패했습니다.' });
+    }
+  }
+);
+
+// PUT /api/adopt-portal/animals/:id
+router.put(
+  '/animals/:id',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, photos } = req.body;
+      const updated = await prisma.adoptAnimal.update({
+        where: { id: req.params.id },
+        data: {
+          ...(name !== undefined && { name: String(name).trim() }),
+          ...(species !== undefined && { species }),
+          ...(sex !== undefined && { sex }),
+          ...(age !== undefined && { age }),
+          ...(weight !== undefined && { weight }),
+          ...(status !== undefined && { status }),
+          ...(lead !== undefined && { lead }),
+          ...(traits !== undefined && { traits }),
+          ...(health !== undefined && { health }),
+          ...(story !== undefined && { story }),
+          ...(family !== undefined && { family }),
+          ...(video !== undefined && { video }),
+          ...(photos !== undefined && { photos: JSON.stringify(Array.isArray(photos) ? photos : []) }),
+        },
+      });
+      res.json({ animal: formatAnimal(updated) });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        res.status(404).json({ error: '동물을 찾을 수 없습니다.' });
+        return;
+      }
+      console.error('Update adopt animal error:', error);
+      res.status(500).json({ error: '동물 정보 수정에 실패했습니다.' });
+    }
+  }
+);
+
+// DELETE /api/adopt-portal/animals/:id
+router.delete(
+  '/animals/:id',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      await prisma.adoptAnimal.delete({ where: { id: req.params.id } });
+      res.json({ message: '삭제되었습니다.' });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        res.status(404).json({ error: '동물을 찾을 수 없습니다.' });
+        return;
+      }
+      console.error('Delete adopt animal error:', error);
+      res.status(500).json({ error: '삭제에 실패했습니다.' });
+    }
+  }
+);
+
+// DELETE /api/adopt-portal/applications/:id (스팸/테스트 신청 삭제 — 관리자)
+router.delete(
+  '/applications/:id',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      await prisma.adoptApplication.delete({ where: { id: req.params.id } });
+      res.json({ message: '신청서가 삭제되었습니다.' });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+      console.error('Delete application error:', error);
+      res.status(500).json({ error: '신청서 삭제에 실패했습니다.' });
+    }
+  }
+);
+
+// PUT /api/adopt-portal/applications/:id
+router.put(
+  '/applications/:id',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { status, homePhotos, photosReviewed, reviewNotes, decision, decisionReason, visit } = req.body;
+      const existing = await prisma.adoptApplication.findUnique({ where: { id: req.params.id } });
+      if (!existing) {
+        res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+
+      const data: any = {};
+      if (status !== undefined) data.status = status;
+      if (homePhotos !== undefined) data.homePhotos = JSON.stringify(Array.isArray(homePhotos) ? homePhotos : []);
+      if (photosReviewed !== undefined) data.photosReviewed = Boolean(photosReviewed);
+      if (reviewNotes !== undefined) data.reviewNotes = JSON.stringify(Array.isArray(reviewNotes) ? reviewNotes : []);
+      if (decision !== undefined) data.decision = decision;
+      if (decisionReason !== undefined) data.decisionReason = decisionReason;
+      if (visit !== undefined) data.visit = JSON.stringify(visit && typeof visit === 'object' ? visit : {});
+
+      const updated = await prisma.adoptApplication.update({
+        where: { id: req.params.id },
+        data,
+      });
+
+      // If visit date scheduled, sync handoff task
+      if (visit && visit.date) {
+        await prisma.adoptTask.deleteMany({
+          where: { applicationId: updated.id, type: '직접 인계 및 가정방문', done: false },
+        });
+        await prisma.adoptTask.create({
+          data: {
+            id: uuidv4(),
+            applicationId: updated.id,
+            animalId: updated.animalId,
+            type: '직접 인계 및 가정방문',
+            title: `${updated.person} · ${visit.time || ''} · ${visit.staff || req.user?.name || ''}`.trim(),
+            date: visit.date,
+            done: false,
+          },
+        });
+      }
+
+      // If decision changed away from 확정, cancel pending handoff task
+      if (decision !== undefined && decision !== '확정') {
+        await prisma.adoptTask.deleteMany({
+          where: { applicationId: updated.id, type: '직접 인계 및 가정방문', done: false },
+        });
+      }
+
+      res.json({ application: formatApplication(updated) });
+    } catch (error) {
+      console.error('Update application error:', error);
+      res.status(500).json({ error: '신청서 업데이트에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/applications/:id/finish-handoff
+router.post(
+  '/applications/:id/finish-handoff',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { actual, note, checks } = req.body;
+      const appRecord = await prisma.adoptApplication.findUnique({ where: { id: req.params.id } });
+      if (!appRecord) {
+        res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+      if (appRecord.status === '인계 완료') {
+        res.status(400).json({ error: '이미 인계 완료 처리된 신청서입니다.' });
+        return;
+      }
+      if (!appRecord.animalId) {
+        res.status(400).json({ error: '동물이 지정되지 않은 신청서입니다.' });
+        return;
+      }
+      if (appRecord.decision !== '확정') {
+        res.status(400).json({ error: '내부 최종 확정 후 인계 완료할 수 있습니다.' });
+        return;
+      }
+      if (!actual || !/^\d{4}-\d{2}-\d{2}$/.test(String(actual))) {
+        res.status(400).json({ error: '실제 인계일을 YYYY-MM-DD 형식으로 입력해 주세요.' });
+        return;
+      }
+
+      const animal = await prisma.adoptAnimal.findUnique({ where: { id: appRecord.animalId } });
+      if (!animal) {
+        res.status(404).json({ error: '대상 동물을 찾을 수 없습니다.' });
+        return;
+      }
+
+      const prevVisit = safeJson<Record<string, any>>(appRecord.visit, {});
+      const nextVisit = { ...prevVisit, actual, note: note || '', checks: checks || [] };
+      const values = safeJson<Record<string, any>>(appRecord.values, {});
+      const actualDateObj = new Date(`${actual}T00:00:00.000Z`);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.adoptApplication.update({
+          where: { id: appRecord.id },
+          data: { status: '인계 완료', visit: JSON.stringify(nextVisit) },
+        });
+
+        await tx.adoptTask.updateMany({
+          where: { applicationId: appRecord.id, type: '직접 인계 및 가정방문' },
+          data: { done: true },
+        });
+
+        if (appRecord.type === '입양') {
+          await tx.adoptAnimal.update({
+            where: { id: animal.id },
+            data: { status: '입양 완료', adoptDate: actual, adopter: appRecord.person, recurring: true },
+          });
+          await tx.adoptTask.deleteMany({
+            where: { animalId: animal.id, auto: true, done: false },
+          });
+          for (let i = 0; i < FOLLOWUP_PERIODS.length; i++) {
+            const [label, d, m] = FOLLOWUP_PERIODS[i];
+            await tx.adoptTask.create({
+              data: {
+                id: uuidv4(),
+                applicationId: appRecord.id,
+                animalId: animal.id,
+                type: '입양 후 연락',
+                title: `${label} 근황 확인`,
+                date: dateAdd(actual, d, m),
+                done: false,
+                auto: true,
+                repeat: i === FOLLOWUP_PERIODS.length - 1,
+              },
+            });
+          }
+
+          // 양방향 동기화: 연결된 보호소 Dog 레코드도 입양 완료 처리
+          if (animal.dogId) {
+            const linkedDog = await tx.dog.findUnique({ where: { id: animal.dogId } });
+            if (linkedDog) {
+              await tx.dog.update({
+                where: { id: linkedDog.id },
+                data: { status: 'ADOPTED', adopted: true, adoptionDate: actualDateObj, cageId: null },
+              });
+              await tx.adoptionRecord.upsert({
+                where: { dogId: linkedDog.id },
+                create: {
+                  id: uuidv4(),
+                  dogId: linkedDog.id,
+                  adopterName: appRecord.person,
+                  adopterContact: appRecord.phone || null,
+                  adoptionDate: actualDateObj,
+                  notes: note || 'CARE ADOPT 포털 인계 완료',
+                },
+                update: {
+                  adopterName: appRecord.person,
+                  adopterContact: appRecord.phone || null,
+                  adoptionDate: actualDateObj,
+                  notes: note || 'CARE ADOPT 포털 인계 완료',
+                },
+              });
+              await tx.fosterRecord.updateMany({
+                where: { dogId: linkedDog.id, status: 'ACTIVE' },
+                data: { status: 'ENDED', endDate: actualDateObj },
+              });
+              await tx.dogStatusLog.create({
+                data: {
+                  id: uuidv4(),
+                  dogId: linkedDog.id,
+                  status: 'ADOPTED',
+                  notes: `CARE ADOPT 입양 인계: ${appRecord.person}`,
+                  userId: req.user?.id,
+                },
+              });
+            }
+          }
+        } else {
+          await tx.adoptAnimal.update({
+            where: { id: animal.id },
+            data: { status: '임시보호 중' },
+          });
+          if (values?.endType === '종료일 지정' && values?.end && values.end >= actual) {
+            await tx.adoptTask.create({
+              data: {
+                id: uuidv4(),
+                applicationId: appRecord.id,
+                animalId: animal.id,
+                type: '임시보호 종료',
+                title: '임시보호 종료 확인',
+                date: values.end,
+                done: false,
+              },
+            });
+          }
+
+          // 양방향 동기화: 연결된 보호소 Dog 레코드도 임시보호 처리
+          if (animal.dogId) {
+            const linkedDog = await tx.dog.findUnique({ where: { id: animal.dogId } });
+            if (linkedDog) {
+              await tx.dog.update({
+                where: { id: linkedDog.id },
+                data: { status: 'FOSTER', cageId: null },
+              });
+              await tx.fosterRecord.create({
+                data: {
+                  id: uuidv4(),
+                  dogId: linkedDog.id,
+                  fosterName: appRecord.person,
+                  fosterContact: appRecord.phone || null,
+                  fosterAddress: prevVisit?.address || null,
+                  startDate: actualDateObj,
+                  notes: note || 'CARE ADOPT 포털 임시보호 인계',
+                  status: 'ACTIVE',
+                },
+              });
+              await tx.dogStatusLog.create({
+                data: {
+                  id: uuidv4(),
+                  dogId: linkedDog.id,
+                  status: 'FOSTER',
+                  notes: `CARE ADOPT 임시보호 인계: ${appRecord.person}`,
+                  userId: req.user?.id,
+                },
+              });
+            }
+          }
+        }
+
+        await tx.adoptNote.create({
+          data: {
+            id: uuidv4(),
+            applicationId: appRecord.id,
+            animalId: animal.id,
+            person: appRecord.person,
+            date: actual,
+            method: '대면',
+            content: `직접 인계 및 가정방문 완료. ${note || ''}`.trim(),
+            staff: req.user?.name || '활동가',
+          },
+        });
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Finish handoff error:', error);
+      res.status(500).json({ error: '인계 완료 처리 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/notes
+router.post(
+  '/notes',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { animalId, applicationId, person, date, method, content, followup, nextDate, result } = req.body;
+      if (!content || !String(content).trim()) {
+        res.status(400).json({ error: '상담 내용을 입력해 주세요.' });
+        return;
+      }
+
+      const resolvedMethod = result && result !== '상담 완료' ? `${method || '전화'} (${result})` : (method || '전화');
+      const created = await prisma.adoptNote.create({
+        data: {
+          id: uuidv4(),
+          animalId: animalId || null,
+          applicationId: applicationId || null,
+          person: person || '',
+          date: date || todayStr(),
+          method: resolvedMethod,
+          content: String(content).trim(),
+          followup: followup || '',
+          staff: req.user?.name || '활동가',
+        },
+      });
+
+      if (nextDate) {
+        await prisma.adoptTask.create({
+          data: {
+            id: uuidv4(),
+            animalId: animalId || null,
+            applicationId: applicationId || null,
+            type: '재연락',
+            title: `${person || '신청자'} 상담 재연락`,
+            date: nextDate,
+            done: false,
+          },
+        });
+      }
+
+      if (applicationId && result) {
+        const app = await prisma.adoptApplication.findUnique({ where: { id: applicationId } });
+        if (app && app.decision !== '확정' && app.status !== '인계 완료') {
+          await prisma.adoptApplication.update({
+            where: { id: applicationId },
+            data: { status: result === '상담 완료' ? '전화상담 완료' : result },
+          });
+        }
+      }
+
+      res.status(201).json({ note: created });
+    } catch (error) {
+      console.error('Create note error:', error);
+      res.status(500).json({ error: '상담 기록 저장에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/tasks
+router.post(
+  '/tasks',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { animalId, applicationId, type, title, date } = req.body;
+      if (!title || !date) {
+        res.status(400).json({ error: '일정 이름과 날짜는 필수입니다.' });
+        return;
+      }
+      const created = await prisma.adoptTask.create({
+        data: {
+          id: uuidv4(),
+          animalId: animalId || null,
+          applicationId: applicationId || null,
+          type: type || '전화상담',
+          title: String(title).trim(),
+          date,
+          done: false,
+        },
+      });
+      res.status(201).json({ task: created });
+    } catch (error) {
+      console.error('Create task error:', error);
+      res.status(500).json({ error: '일정 등록에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/adopt-portal/tasks/:id/complete
+router.post(
+  '/tasks/:id/complete',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { result, nextDate, note, received } = req.body;
+      const task = await prisma.adoptTask.findUnique({ where: { id: req.params.id } });
+      if (!task) {
+        res.status(404).json({ error: '일정을 찾을 수 없습니다.' });
+        return;
+      }
+
+      const retry = ['부재중', '재연락 필요', '추가 상담 필요'].includes(result);
+      if (retry && !nextDate) {
+        res.status(400).json({ error: '재연락 날짜를 선택해 주세요.' });
+        return;
+      }
+
+      const animal = task.animalId ? await prisma.adoptAnimal.findUnique({ where: { id: task.animalId } }) : null;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.adoptTask.update({ where: { id: task.id }, data: { done: true } });
+
+        await tx.adoptNote.create({
+          data: {
+            id: uuidv4(),
+            animalId: task.animalId,
+            applicationId: task.applicationId,
+            person: animal?.adopter || '',
+            date: todayStr(),
+            method: task.type,
+            content: `${result || '업무 완료'}${note ? ' · ' + note : ''}${received ? ' · 사진·영상 수신 완료' : ''}`,
+            followup: nextDate ? `재연락: ${nextDate}` : '',
+            staff: req.user?.name || '활동가',
+          },
+        });
+
+        if (retry && nextDate) {
+          await tx.adoptTask.create({
+            data: {
+              id: uuidv4(),
+              animalId: task.animalId,
+              applicationId: task.applicationId,
+              type: task.type,
+              title: `${task.title} (재연락)`,
+              date: nextDate,
+              done: false,
+            },
+          });
+        } else {
+          if (nextDate) {
+            await tx.adoptTask.create({
+              data: {
+                id: uuidv4(),
+                animalId: task.animalId,
+                applicationId: task.applicationId,
+                type: '재연락',
+                title: '추가 연락',
+                date: nextDate,
+                done: false,
+              },
+            });
+          }
+          if (task.repeat && animal?.recurring) {
+            await tx.adoptTask.create({
+              data: {
+                id: uuidv4(),
+                animalId: task.animalId,
+                applicationId: task.applicationId,
+                type: task.type,
+                title: '6개월 정기 근황 확인',
+                date: dateAdd(task.date, 0, 6),
+                done: false,
+                auto: true,
+                repeat: true,
+              },
+            });
+          }
+        }
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Complete task error:', error);
+      res.status(500).json({ error: '일정 완료 처리에 실패했습니다.' });
+    }
+  }
+);
+
+// DELETE /api/adopt-portal/tasks/:id
+router.delete(
+  '/tasks/:id',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      await prisma.adoptTask.delete({ where: { id: req.params.id } });
+      res.json({ message: '일정이 삭제되었습니다.' });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        res.status(404).json({ error: '일정을 찾을 수 없습니다.' });
+        return;
+      }
+      console.error('Delete task error:', error);
+      res.status(500).json({ error: '일정 삭제에 실패했습니다.' });
+    }
+  }
+);
+
+export default router;

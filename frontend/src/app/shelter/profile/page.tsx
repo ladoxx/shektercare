@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
+import { authApi } from '@/lib/api';
 import { contentApi } from '@/lib/api';
 import { Eye, EyeOff, KeyRound, User, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -44,8 +45,6 @@ export default function ProfilePage() {
     }).catch(() => {});
   }, []);
 
-  const getApiUrl = () => '/api';
-
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName.trim() || !editEmail.trim()) {
@@ -54,22 +53,15 @@ export default function ProfilePage() {
     }
     setIsSavingProfile(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-      const res = await fetch(`${getApiUrl()}/auth/profile`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ name: editName.trim(), email: editEmail.trim() }),
+      const data = await authApi.updateProfile({
+        name: editName.trim(),
+        email: editEmail.trim(),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '오류가 발생했습니다.');
       updateUser({ name: data.name, email: data.email });
       toast.success('계정 정보가 업데이트되었습니다.');
       setIsEditingProfile(false);
     } catch (err: any) {
-      toast.error(err.message || '오류가 발생했습니다.');
+      toast.error(err?.response?.data?.error || err.message || '오류가 발생했습니다.');
     } finally {
       setIsSavingProfile(false);
     }
@@ -87,23 +79,13 @@ export default function ProfilePage() {
     }
     setIsLoading(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-      const res = await fetch(`${getApiUrl()}/auth/change-password`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '오류가 발생했습니다.');
+      await authApi.changePassword({ currentPassword, newPassword });
       toast.success('비밀번호가 변경되었습니다.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: any) {
-      toast.error(err.message || '오류가 발생했습니다.');
+      toast.error(err?.response?.data?.error || err.message || '오류가 발생했습니다.');
     } finally {
       setIsLoading(false);
     }

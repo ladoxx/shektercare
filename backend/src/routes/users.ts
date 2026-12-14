@@ -63,6 +63,19 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       res.status(400).json({ error: '이름, 이메일, 비밀번호는 필수입니다.' });
       return;
     }
+    if (String(password).length < 8) {
+      res.status(400).json({ error: '비밀번호는 최소 8자 이상이어야 합니다.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+      res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
+      return;
+    }
+    const validRoles = Object.values(UserRole) as string[];
+    if (role && !validRoles.includes(String(role))) {
+      res.status(400).json({ error: '유효하지 않은 역할입니다.' });
+      return;
+    }
 
     // SUPER_ADMIN: can create any role
     // SHELTER_ADMIN: can only create roles with rank > 2 (not SUPER_ADMIN or SHELTER_ADMIN)
@@ -168,12 +181,35 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       return;
     }
 
-    const updateData: any = { name, email, phone, isActive };
-    if (password) updateData.password = await bcrypt.hash(password, 12);
+    const updateData: any = {};
+    if (name !== undefined) updateData.name = name;
+    if (email !== undefined) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+        res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
+        return;
+      }
+      updateData.email = email;
+    }
+    if (phone !== undefined) updateData.phone = phone;
+    if (isActive !== undefined) updateData.isActive = isActive;
+    if (password) {
+      if (String(password).length < 8) {
+        res.status(400).json({ error: '비밀번호는 최소 8자 이상이어야 합니다.' });
+        return;
+      }
+      updateData.password = await bcrypt.hash(password, 12);
+    }
 
     // SHELTER_ADMIN은 role/shelterId 변경 불가 (SUPER_ADMIN만 가능)
     if (req.user?.role === UserRole.SUPER_ADMIN) {
-      if (role !== undefined) updateData.role = role;
+      if (role !== undefined) {
+        const validRoles = Object.values(UserRole) as string[];
+        if (!validRoles.includes(String(role))) {
+          res.status(400).json({ error: '유효하지 않은 역할입니다.' });
+          return;
+        }
+        updateData.role = role;
+      }
       if (shelterId !== undefined) updateData.shelterId = shelterId;
     }
 

@@ -1,25 +1,41 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { dogsApi, sheltersApi, fosterApi, sectionsApi, cagesApi } from '@/lib/api';
+import { dogsApi, sheltersApi, fosterApi, sectionsApi, cagesApi, adoptPortalApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { usePermission } from '@/hooks/usePermission';
 import { UserRole } from '@/types';
 import {
   HandHeart, Search, RefreshCw, Heart, CheckCircle, XCircle,
   Building2, Home, FileText, Upload, Trash2, Download, Printer,
-  ExternalLink, Plus, X, Eye,
+  ExternalLink, Plus, X, Eye, Globe, Check,
 } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import DogModal from '@/components/shelter/DogModal';
+import { ADOPT_STATUSES } from '@/lib/adoptConfig';
 import toast from 'react-hot-toast';
 
 type TabType = 'available' | 'eligible' | 'foster' | 'adopted';
 
+function safeParseDocs(raw?: string | null): any[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function AdoptionPage() {
   const { user } = useAuth();
   const isAdminOrAbove = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const canUsePortal = usePermission('adopt_portal_manage');
   const [dogs, setDogs] = useState<any[]>([]);
+  const [portalByDogId, setPortalByDogId] = useState<Record<string, any>>({});
+  const [importingDogId, setImportingDogId] = useState<string | null>(null);
+  const [updatingPortalId, setUpdatingPortalId] = useState<string | null>(null);
   const [eligibleDogs, setEligibleDogs] = useState<any[]>([]);
   const [fosterDogs, setFosterDogs] = useState<any[]>([]);
   const [adoptedDogs, setAdoptedDogs] = useState<any[]>([]);
@@ -70,21 +86,29 @@ export default function AdoptionPage() {
       const params: any = { limit: '200' };
       if (filterShelterId) params.shelterId = filterShelterId;
 
-      const [availRes, eligibleRes, fosterRes, adoptedRes, fosterRecordsRes] = await Promise.all([
+      const [availRes, eligibleRes, fosterRes, adoptedRes, fosterRecordsRes, portalRes] = await Promise.all([
         dogsApi.getAll({ ...params, status: 'IN_SHELTER' }),
-        dogsApi.getAll({ ...params, fosterEligible: 'true' }),
+        dogsApi.getAll({ ...params, status: 'IN_SHELTER', fosterEligible: 'true' }),
         dogsApi.getAll({ ...params, status: 'FOSTER' }),
         dogsApi.getAll({ ...params, status: 'ADOPTED' }),
         fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) }),
+        canUsePortal ? adoptPortalApi.getWorkspace().catch(() => null) : Promise.resolve(null),
       ]);
       setDogs(availRes.dogs || []);
       setEligibleDogs(eligibleRes.dogs || []);
       setFosterDogs(fosterRes.dogs || []);
       setAdoptedDogs(adoptedRes.dogs || []);
       setFosterRecords(fosterRecordsRes.records || []);
+      if (portalRes?.animals) {
+        const map: Record<string, any> = {};
+        for (const a of portalRes.animals) {
+          if (a.dogId) map[a.dogId] = a;
+        }
+        setPortalByDogId(map);
+      }
     } catch { toast.error('로드 실패'); }
     setLoading(false);
-  }, [filterShelterId]);
+  }, [filterShelterId, canUsePortal]);
 
   useEffect(() => {
     load();
@@ -92,6 +116,79 @@ export default function AdoptionPage() {
       sheltersApi.getAll().then((d: any) => setShelters(d.shelters || [])).catch(() => {});
     }
   }, [load]);
+
+  const handleRegisterToPortal = async (dog: any) => {
+    if (!dog?.id) return;
+    setImportingDogId(dog.id);
+    try {
+      const res = await adoptPortalApi.importDog(dog.id);
+      if (res?.animal) {
+        setPortalByDogId((prev) => ({ ...prev, [dog.id]: res.animal }));
+      }
+      toast.success(`"${dog.name}"이(가) 입양 포털에 등록되었습니다.`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || '포털 등록에 실패했습니다.');
+    } finally {
+      setImportingDogId(null);
+    }
+  };
+
+  const handlePortalStatusChange = async (dogId: string, portalAnimal: any, nextStatus: string) => {
+    setUpdatingPortalId(portalAnimal.id);
+    try {
+      const res = await adoptPortalApi.updateAnimal(portalAnimal.id, { status: nextStatus });
+      setPortalByDogId((prev) => ({
+        ...prev,
+        [dogId]: res?.animal || { ...portalAnimal, status: nextStatus },
+      }));
+      toast.success(`포털 공개 상태가 "${nextStatus}"(으)로 변경되었습니다.`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || '포털 상태 변경에 실패했습니다.');
+    } finally {
+      setUpdatingPortalId(null);
+    }
+  };
+
+  const renderPortalButton = (dog: any) => {
+    if (!canUsePortal || !dog?.id) return null;
+    const portalAnimal = portalByDogId[dog.id];
+    if (portalAnimal) {
+      const isUrgent = portalAnimal.status === '긴급 임시보호';
+      const isFoster = portalAnimal.status === '임시보호 중';
+      const isHidden = portalAnimal.status === '비공개';
+      const selectTone = isUrgent
+        ? 'bg-red-50 text-red-700 border-red-200'
+        : isFoster
+        ? 'bg-blue-50 text-blue-700 border-blue-200'
+        : isHidden
+        ? 'bg-gray-100 text-gray-600 border-gray-200'
+        : 'bg-indigo-50 text-[#2d3082] border-indigo-200';
+      return (
+        <select
+          aria-label="포털 공개 상태"
+          disabled={updatingPortalId === portalAnimal.id}
+          value={portalAnimal.status}
+          onChange={(e) => handlePortalStatusChange(dog.id, portalAnimal, e.target.value)}
+          className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border focus:outline-none focus:ring-2 focus:ring-korean-500 disabled:opacity-50 ${selectTone}`}
+        >
+          {ADOPT_STATUSES.filter((s) => s !== '입양 완료').map((s) => (
+            <option key={s} value={s} className="bg-white text-gray-900">
+              포털: {s}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    return (
+      <button
+        onClick={() => handleRegisterToPortal(dog)}
+        disabled={importingDogId === dog.id}
+        className="flex items-center gap-1 border border-indigo-200 text-[#2d3082] hover:bg-indigo-50 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+      >
+        <Globe className="w-3.5 h-3.5" /> {importingDogId === dog.id ? '등록 중...' : '포털 등록'}
+      </button>
+    );
+  };
 
   const handleAdopt = async () => {
     if (!adoptModal || !adopterName.trim()) { toast.error('입양자 이름을 입력하세요.'); return; }
@@ -119,30 +216,8 @@ export default function AdoptionPage() {
     setFostering(false);
   };
 
-  const openReturnModal = async (type: 'foster' | 'unadopt', item: any) => {
-    const shelterId = type === 'foster' ? item.dog?.shelterId : item.shelterId;
-    try {
-      const sections = shelterId ? await sectionsApi.getByShelter(shelterId) : [];
-      setReturnSections(sections);
-      setReturnCages([]);
-      setReturnSectionId('');
-      setReturnCageId('');
-      setReturnModal(type === 'foster' ? { type, record: item } : { type, dog: item });
-    } catch {
-      toast.error('구역 정보를 불러오는데 실패했습니다.');
-    }
-  };
-
-  const handleReturnSectionChange = async (sectionId: string) => {
-    setReturnSectionId(sectionId);
-    setReturnCageId('');
-    if (!sectionId) { setReturnCages([]); return; }
-    try {
-      const cages = await cagesApi.getBySection(sectionId);
-      setReturnCages(cages.filter((c: any) => c.status === 'EMPTY'));
-    } catch {
-      toast.error('케이지 목록을 불러오는데 실패했습니다.');
-    }
+  const openReturnModal = (type: 'foster' | 'unadopt', item: any) => {
+    setReturnModal(type === 'foster' ? { type, record: item } : { type, dog: item });
   };
 
   const handleReturnConfirm = async () => {
@@ -150,10 +225,10 @@ export default function AdoptionPage() {
     setReturning(true);
     try {
       if (returnModal.type === 'foster') {
-        await fosterApi.end(returnModal.record.id, { sectionId: returnSectionId || undefined, cageId: returnCageId || undefined });
+        await fosterApi.end(returnModal.record.id, {});
         toast.success('임시 보호가 종료되었습니다.');
       } else {
-        await dogsApi.unadopt(returnModal.dog.id, { sectionId: returnSectionId || undefined, cageId: returnCageId || undefined });
+        await dogsApi.unadopt(returnModal.dog.id, {});
         toast.success('입양이 취소되었습니다.');
       }
       setReturnModal(null);
@@ -176,7 +251,7 @@ export default function AdoptionPage() {
       toast.success('문서가 업로드되었습니다.');
       setDocName('');
       // refresh detail
-      const updated = await fosterApi.getAll({ status: 'ALL' });
+      const updated = await fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) });
       setFosterRecords(updated.records || []);
       const refreshed = updated.records?.find((r: any) => r.id === recordId);
       if (refreshed) setFosterDetailModal(refreshed);
@@ -189,7 +264,7 @@ export default function AdoptionPage() {
     try {
       await fosterApi.deleteDocument(recordId, docId);
       toast.success('삭제되었습니다.');
-      const updated = await fosterApi.getAll({ status: 'ALL' });
+      const updated = await fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) });
       const refreshed = updated.records?.find((r: any) => r.id === recordId);
       if (refreshed) setFosterDetailModal(refreshed);
     } catch { toast.error('삭제 실패'); }
@@ -268,8 +343,8 @@ export default function AdoptionPage() {
           { label: '임시 보호 중', value: stats.foster, color: 'text-blue-500' },
           { label: '총 입양 완료', value: stats.adopted, color: 'text-pink-500' },
           { label: '이번 달 입양', value: stats.thisMonth, color: 'text-purple-500' },
-        ].map(s => (
-          <div key={s.label} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 text-center">
+        ].map((s, idx) => (
+          <div key={s.label} className={`bg-white rounded-2xl p-5 shadow-sm border border-gray-100 text-center ${idx === 4 ? 'col-span-2 sm:col-span-1' : ''}`}>
             <p className={`text-3xl font-bold ${s.color}`}>{s.value}</p>
             <p className="text-sm text-gray-500 mt-1">{s.label}</p>
           </div>
@@ -318,7 +393,7 @@ export default function AdoptionPage() {
           <div className="w-8 h-8 border-4 border-pink-400 border-t-transparent rounded-full animate-spin" />
         </div>
       ) : (
-        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
 
           {/* ── 입양 대기 ── */}
           {tab === 'available' && (
@@ -342,7 +417,8 @@ export default function AdoptionPage() {
                   {filterDogs(dogs).map(dog => (
                     <DogRow key={dog.id} dog={dog}>
                       <td className="px-4 py-3.5">
-                        <div className="flex gap-2 justify-end">
+                        <div className="flex gap-2 justify-end flex-wrap">
+                          {renderPortalButton(dog)}
                           <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
                             className="flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-3 py-1.5 rounded-lg transition-colors">
                             <Home className="w-3.5 h-3.5" /> 임시 보호
@@ -382,10 +458,15 @@ export default function AdoptionPage() {
                   {filterDogs(eligibleDogs).map(dog => (
                     <DogRow key={dog.id} dog={dog}>
                       <td className="px-4 py-3.5">
-                        <div className="flex gap-2 justify-end">
+                        <div className="flex gap-2 justify-end flex-wrap">
+                          {renderPortalButton(dog)}
                           <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
                             className="flex items-center gap-1 bg-teal-500 hover:bg-teal-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
                             <Home className="w-3.5 h-3.5" /> 임시 보호 시작
+                          </button>
+                          <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
+                            className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                            <Heart className="w-3.5 h-3.5" /> 입양
                           </button>
                         </div>
                       </td>
@@ -398,7 +479,15 @@ export default function AdoptionPage() {
 
           {/* ── 임시 보호 중 ── */}
           {tab === 'foster' && (
-            fosterRecords.filter(r => !search || r.dog?.name?.toLowerCase().includes(search.toLowerCase())).length === 0 ? (
+            fosterRecords.filter(r => {
+              const q = search.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                r.dog?.name?.toLowerCase().includes(q) ||
+                r.fosterName?.toLowerCase().includes(q) ||
+                r.fosterContact?.toLowerCase().includes(q)
+              );
+            }).length === 0 ? (
               <div className="py-14 text-center text-gray-400">
                 <Home className="w-12 h-12 mx-auto mb-3 opacity-30" />
                 <p>임시 보호 중인 강아지가 없습니다</p>
@@ -417,10 +506,18 @@ export default function AdoptionPage() {
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {fosterRecords
-                    .filter(r => !search || r.dog?.name?.toLowerCase().includes(search.toLowerCase()))
+                    .filter(r => {
+                      const q = search.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        r.dog?.name?.toLowerCase().includes(q) ||
+                        r.fosterName?.toLowerCase().includes(q) ||
+                        r.fosterContact?.toLowerCase().includes(q)
+                      );
+                    })
                     .map(record => {
                       const dog = record.dog;
-                      const docs = JSON.parse(record.documents || '[]');
+                      const docs = safeParseDocs(record.documents);
                       return (
                         <tr key={record.id} className="hover:bg-blue-50/30 transition-colors">
                           <td className="px-5 py-3.5">
@@ -455,7 +552,8 @@ export default function AdoptionPage() {
                             </button>
                           </td>
                           <td className="px-4 py-3.5 text-right">
-                            <div className="flex gap-2 justify-end">
+                            <div className="flex gap-2 justify-end flex-wrap">
+                              {renderPortalButton(dog)}
                               <button onClick={() => setFosterDetailModal(record)}
                                 className="lg:hidden flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-2 py-1.5 rounded-lg">
                                 <FileText className="w-3.5 h-3.5" />
@@ -623,19 +721,21 @@ export default function AdoptionPage() {
             <div>
               <h3 className="text-sm font-semibold text-gray-700 mb-3">첨부 문서</h3>
               {(() => {
-                const docs = JSON.parse(fosterDetailModal.documents || '[]');
+                const docs = safeParseDocs(fosterDetailModal.documents);
                 return docs.length === 0 ? (
                   <p className="text-sm text-gray-400 py-4 text-center">첨부된 문서가 없습니다</p>
                 ) : (
                   <div className="space-y-2">
-                    {docs.map((doc: any) => (
+                    {docs
+                      .filter((doc: any) => typeof doc?.url === 'string' && (doc.url.startsWith('/uploads/') || /^https?:\/\//i.test(doc.url)))
+                      .map((doc: any) => (
                       <div key={doc.id} className="flex items-center gap-3 p-3 border border-gray-100 rounded-xl hover:bg-gray-50">
                         <FileText className="w-5 h-5 text-blue-500 shrink-0" />
                         <span className="flex-1 text-sm text-gray-800 font-medium truncate">{doc.name}</span>
                         <span className="text-xs text-gray-400">{new Date(doc.uploadedAt).toLocaleDateString('ko-KR')}</span>
                         <div className="flex gap-1">
                           <a href={doc.url}
-                            target="_blank" rel="noreferrer"
+                            target="_blank" rel="noopener noreferrer"
                             className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg" title="보기">
                             <Eye className="w-4 h-4" />
                           </a>
@@ -644,7 +744,7 @@ export default function AdoptionPage() {
                             className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg" title="다운로드">
                             <Download className="w-4 h-4" />
                           </a>
-                          <button onClick={() => window.open(doc.url, '_blank')}
+                          <button onClick={() => window.open(doc.url, '_blank', 'noopener,noreferrer')}
                             className="p-1.5 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-lg" title="인쇄">
                             <Printer className="w-4 h-4" />
                           </button>
@@ -699,48 +799,10 @@ export default function AdoptionPage() {
             <div className="bg-amber-50 rounded-xl p-3 text-sm text-amber-800">
               <p className="font-medium">
                 {returnModal.type === 'foster'
-                  ? `${returnModal.record.dog?.name} — 배정할 구역과 케이지를 선택하세요.`
-                  : `${returnModal.dog.name} — 배정할 구역과 케이지를 선택하세요.`}
+                  ? `${returnModal.record.dog?.name}의 임시 보호를 종료하고 보호소로 복귀 처리하시겠습니까?`
+                  : `${returnModal.dog.name}의 입양을 취소하고 보호소로 복귀 처리하시겠습니까?`}
               </p>
-              <p className="text-xs text-amber-600 mt-1">케이지를 선택하지 않으면 구역만 배정됩니다.</p>
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">구역 선택</label>
-              <select
-                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-korean-500"
-                value={returnSectionId}
-                onChange={e => handleReturnSectionChange(e.target.value)}
-              >
-                <option value="">구역 없음</option>
-                {returnSections.map((s: any) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-
-            {returnSectionId && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">케이지 선택</label>
-                {returnCages.length === 0 ? (
-                  <p className="text-xs text-orange-500 py-2">이 구역에 빈 케이지가 없습니다.</p>
-                ) : (
-                  <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto">
-                    <button
-                      className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${returnCageId === '' ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-gray-400 text-gray-500'}`}
-                      onClick={() => setReturnCageId('')}
-                    >없음</button>
-                    {returnCages.map((c: any) => (
-                      <button
-                        key={c.id}
-                        className={`border-2 rounded-lg p-2 text-xs font-medium transition-all ${returnCageId === c.id ? 'border-korean-500 bg-korean-50 text-korean-700' : 'border-gray-200 hover:border-green-400 text-gray-700'}`}
-                        onClick={() => setReturnCageId(c.id)}
-                      >#{c.number}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
 
             <div className="flex gap-2 justify-end pt-1">
               <Button variant="ghost" onClick={() => setReturnModal(null)}>취소</Button>

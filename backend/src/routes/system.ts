@@ -2,6 +2,8 @@ import { Router, Response } from 'express';
 import { execFile, spawn } from 'child_process';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
+import { sendAdoptApplicationNotification } from '../utils/adoptNotificationMail.js';
+import { getTransporter } from '../utils/mailer.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -283,6 +285,46 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
   } catch (error: any) {
     console.error('Server config update error:', error);
     res.status(500).json({ error: '설정 저장에 실패했습니다.' });
+  }
+});
+
+// POST /api/system/test-adopt-email — 입양·임보 신청 알림 테스트 메일 발송
+router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!getTransporter()) {
+      res.status(400).json({ error: 'SMTP 설정이 되어 있지 않습니다. 먼저 SMTP 탭에서 설정을 저장해 주세요.' });
+      return;
+    }
+    const { recipientUserIds, subject, body } = req.body || {};
+    if (!Array.isArray(recipientUserIds) || recipientUserIds.length === 0) {
+      res.status(400).json({ error: '테스트 메일을 받을 수신자를 1명 이상 선택해 주세요.' });
+      return;
+    }
+    const result = await sendAdoptApplicationNotification({
+      type: '입양',
+      animalName: '찐빵 (테스트)',
+      person: '홍길동 (테스트)',
+      phone: '010-0000-0000',
+      answers: [
+        { label: '1. 성함', value: '홍길동 (테스트)' },
+        { label: '2. 연락처', value: '010-0000-0000' },
+        { label: '안내', value: '시스템 관리에서 발송한 테스트 알림 메일입니다.' },
+      ],
+      overrideConfig: {
+        enabled: true,
+        recipientUserIds,
+        ...(subject ? { subject } : {}),
+        ...(body ? { body } : {}),
+      },
+    });
+    if (result.sentCount === 0) {
+      res.status(400).json({ error: '선택한 사용자 중 유효한 이메일이 없습니다.' });
+      return;
+    }
+    res.json({ success: true, sentCount: result.sentCount, recipients: result.recipients });
+  } catch (error: any) {
+    console.error('Test adopt email error:', error);
+    res.status(500).json({ error: error?.message || '테스트 메일 발송에 실패했습니다.' });
   }
 });
 

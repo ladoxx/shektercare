@@ -5,7 +5,7 @@ export function middleware(request: NextRequest) {
   const token = request.cookies.get('auth_token')?.value;
   const { pathname } = request.nextUrl;
 
-  const protectedPaths = ['/shelter', '/admin'];
+  const protectedPaths = ['/shelter', '/admin', '/adopt-admin'];
   const isProtected = protectedPaths.some(p => pathname.startsWith(p));
 
   if (isProtected && !token) {
@@ -18,5 +18,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/shelter/:path*', '/admin/:path*'],
+  matcher: ['/shelter/:path*', '/admin/:path*', '/adopt-admin/:path*'],
 };

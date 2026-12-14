@@ -8,12 +8,11 @@ const EMPTY_PERMISSIONS = Object.fromEntries(PERMISSION_KEYS.map(k => [k, false]
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
   permissions: PermissionMap;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<User>;
+  logout: () => Promise<void>;
   refreshPermissions: () => Promise<void>;
   updateUser: (updated: Partial<User>) => void;
 }
@@ -22,7 +21,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermissionMap>(EMPTY_PERMISSIONS);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -37,19 +35,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initAuth = async () => {
-      try {
-        const storedToken = localStorage.getItem('auth_token');
-        if (storedToken) {
-          setToken(storedToken);
-          const userData = await authApi.getMe();
-          setUser(userData);
-          await loadPermissions();
-        }
-      } catch {
+      // Clean up any legacy localStorage token/user left over from older versions
+      if (typeof window !== 'undefined') {
         localStorage.removeItem('auth_token');
         localStorage.removeItem('auth_user');
-        document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
-        setToken(null);
+      }
+      // Skip /auth/me probe on purely public pages unless navigating to shelter/login
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+      if (pathname === '/adopt' || pathname === '/forgot-password' || pathname === '/reset-password') {
+        setIsLoading(false);
+        return;
+      }
+      try {
+        const userData = await authApi.getMe();
+        setUser(userData);
+        await loadPermissions();
+      } catch {
         setUser(null);
         setPermissions(EMPTY_PERMISSIONS);
       } finally {
@@ -59,33 +60,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const response = await authApi.login(email, password);
-    const { token: newToken, user: userData } = response;
-    localStorage.setItem('auth_token', newToken);
-    localStorage.setItem('auth_user', JSON.stringify(userData));
-    const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toUTCString();
-    document.cookie = `auth_token=${newToken}; path=/; expires=${expires}; SameSite=Lax`;
-    setToken(newToken);
+    const { user: userData } = response;
     setUser(userData);
     await loadPermissions();
+    return userData;
   };
 
-  const logout = () => {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('auth_user');
-    document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
-    setToken(null);
+  const logout = async () => {
+    await authApi.logout().catch(() => {});
     setUser(null);
     setPermissions(EMPTY_PERMISSIONS);
   };
 
   const updateUser = (updated: Partial<User>) => {
-    setUser(prev => prev ? { ...prev, ...updated } : prev);
+    setUser(prev => (prev ? { ...prev, ...updated } : prev));
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, permissions, isLoading, isAuthenticated: !!user && !!token, login, logout, refreshPermissions: loadPermissions, updateUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        permissions,
+        isLoading,
+        isAuthenticated: !!user,
+        login,
+        logout,
+        refreshPermissions: loadPermissions,
+        updateUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

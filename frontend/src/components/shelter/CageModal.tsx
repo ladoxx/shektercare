@@ -55,7 +55,12 @@ export default function CageModal({ cage, isOpen, onClose, onUpdate, onDogClick 
   const loadUnassigned = async () => {
     setIsSearching(true);
     try {
-      const data = await dogsApi.getAll({ status: 'IN_SHELTER' });
+      const targetShelterId = (cage as any)?.section?.shelterId || (cage as any)?.shelterId;
+      const data = await dogsApi.getAll({
+        status: 'IN_SHELTER',
+        limit: 200,
+        ...(targetShelterId ? { shelterId: targetShelterId } : {}),
+      });
       const available = (data.dogs || []).filter((d: Dog) => !d.cageId);
       setAllUnassigned(available);
     } catch {

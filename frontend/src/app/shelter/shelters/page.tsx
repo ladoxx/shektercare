@@ -29,25 +29,32 @@ export default function SheltersPage() {
   const isStaffOrManager = user?.role === UserRole.STAFF || user?.role === UserRole.SHELTER_MANAGER;
 
   const load = async () => {
+    if (!user) return;
+    setIsLoading(true);
     try {
       const [shelterData, userData] = await Promise.all([
         sheltersApi.getAll(),
         isAdmin ? usersApi.getAll() : Promise.resolve([]),
       ]);
-      setShelters(shelterData);
-      setUsers(userData);
+      const list = Array.isArray(shelterData) ? shelterData : (shelterData as any)?.shelters || [];
+      const uList = Array.isArray(userData) ? userData : (userData as any)?.users || [];
+      setShelters(list);
+      setUsers(uList);
       // STAFF/MANAGER: auto-redirect to their single shelter
-      if (isStaffOrManager && shelterData.length === 1) {
-        router.replace(`/shelter/shelters/${shelterData[0].id}`);
+      if (isStaffOrManager && list.length === 1) {
+        router.replace(`/shelter/shelters/${list[0].id}`);
       }
     } catch (err) {
       console.error(err);
+      toast.error('보호소 목록을 불러오지 못했습니다.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (user) load();
+  }, [user?.id, user?.role]);
 
   const openCreate = () => {
     setEditingShelter(null);
@@ -174,15 +181,9 @@ export default function SheltersPage() {
               {shelter.description && (
                 <p className="text-sm text-gray-500 mb-3 line-clamp-2">{shelter.description}</p>
               )}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xl font-bold text-gray-900">{shelter._count?.dogs || 0}</p>
-                  <p className="text-xs text-gray-500">강아지</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xl font-bold text-gray-900">{shelter.sections?.length || 0}</p>
-                  <p className="text-xs text-gray-500">구역</p>
-                </div>
+              <div className="bg-gray-50 rounded-xl p-3 text-center">
+                <p className="text-xl font-bold text-gray-900">{shelter._count?.dogs || 0}</p>
+                <p className="text-xs text-gray-500">강아지</p>
               </div>
               {shelter.manager && (
                 <p className="text-xs text-gray-400 mt-3">담당자: {shelter.manager.name}</p>

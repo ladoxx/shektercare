@@ -22,6 +22,8 @@ import systemRouter from './routes/system.js';
 import fosterRouter from './routes/foster.js';
 import backupRouter, { createBackup, sendBackupEmail } from './routes/backup.js';
 import permissionsRouter from './routes/permissions.js';
+import adoptPortalRouter from './routes/adoptPortal.js';
+import { authenticateToken } from './middleware/auth.js';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -104,11 +106,28 @@ const sensitiveOpLimiter = rateLimit({
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
-// 업로드 파일 정적 서빙 (Cross-Origin Resource Policy: cross-origin — 프론트엔드 포트가 다름)
+// JSON 파싱 오류를 깔끔한 400 JSON으로 응답
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof SyntaxError && 'body' in err) {
+    res.status(400).json({ error: '잘못된 JSON 형식입니다.' });
+    return;
+  }
+  next(err);
+});
+
+// 업로드 파일 정적 서빙
+// 민감한 의료 차트(/uploads/medical) 및 임보 서류(/uploads/foster)는 인증 필수
 const uploadsPath = path.join(__dirname, '..', 'uploads');
+app.use(['/uploads/medical', '/uploads/foster'], authenticateToken, (_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.use('/uploads', (_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  if (!res.getHeader('Cache-Control')) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
   next();
 }, express.static(uploadsPath));
 
@@ -132,7 +151,7 @@ app.use('/api/auth/reset-password', loginLimiter);
 app.use('/api/auth/change-password', loginLimiter);
 app.use('/api/backup', sensitiveOpLimiter);
 app.use('/api/system', sensitiveOpLimiter);
-app.use('/api/volunteers', volunteerLimiter);
+app.post('/api/volunteers', volunteerLimiter);
 app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);
@@ -150,9 +169,24 @@ app.use('/api/system', systemRouter);
 app.use('/api/foster', fosterRouter);
 app.use('/api/backup', backupRouter);
 app.use('/api/permissions', permissionsRouter);
+app.use('/api/adopt-portal', adoptPortalRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });
+});
+
+// Global JSON error handler (prevents raw stack trace / HTML error leakage)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err?.name === 'MulterError') {
+    res.status(400).json({ error: `파일 업로드 오류: ${err.message}` });
+    return;
+  }
+  if (err?.message && (err.message.includes('지원하지 않는') || err.message.includes('허용'))) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  console.error('[GlobalError]', err);
+  res.status(500).json({ error: '서버 오류가 발생했습니다.' });
 });
 
 app.listen(PORT, () => {

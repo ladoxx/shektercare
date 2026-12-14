@@ -7,8 +7,8 @@ import { z } from 'zod';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
-import { sheltersApi, sectionsApi, cagesApi, dogsApi, uploadApi } from '@/lib/api';
-import { Shelter, ShelterSection, Cage } from '@/types';
+import { sheltersApi, dogsApi, uploadApi } from '@/lib/api';
+import { Shelter } from '@/types';
 import toast from 'react-hot-toast';
 import { Camera } from 'lucide-react';
 
@@ -26,8 +26,6 @@ const dogSchema = z.object({
   neutered: z.boolean().default(false),
   arrivalDate: z.string().optional(),
   shelterId: z.string().min(1, '보호소를 선택하세요'),
-  sectionId: z.string().optional(),
-  cageId: z.string().optional(),
   status: z.string().default('IN_SHELTER'),
   specialCare: z.boolean().default(false),
   notes: z.string().optional(),
@@ -39,21 +37,16 @@ interface DogFormProps {
   onSuccess: () => void;
   onCancel: () => void;
   defaultShelterId?: string;
-  defaultSectionId?: string;
 }
 
-export default function DogForm({ onSuccess, onCancel, defaultShelterId, defaultSectionId }: DogFormProps) {
+export default function DogForm({ onSuccess, onCancel, defaultShelterId }: DogFormProps) {
   const [shelters, setShelters] = useState<Shelter[]>([]);
-  const [sections, setSections] = useState<ShelterSection[]>([]);
-  const [cages, setCages] = useState<Cage[]>([]);
   const [photo, setPhoto] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
     register,
     handleSubmit,
-    watch,
-    setValue,
     formState: { errors },
   } = useForm<DogFormData>({
     resolver: zodResolver(dogSchema),
@@ -63,31 +56,13 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
       neutered: false,
       specialCare: false,
       shelterId: defaultShelterId || '',
-      sectionId: defaultSectionId || '',
       arrivalDate: new Date().toISOString().split('T')[0],
     },
   });
 
-  const selectedShelterId = watch('shelterId');
-  const selectedSectionId = watch('sectionId');
-
   useEffect(() => {
     sheltersApi.getAll().then(setShelters).catch(console.error);
   }, []);
-
-  useEffect(() => {
-    if (selectedShelterId) {
-      sectionsApi.getByShelter(selectedShelterId).then(setSections).catch(console.error);
-    }
-  }, [selectedShelterId]);
-
-  useEffect(() => {
-    if (selectedSectionId) {
-      cagesApi.getBySection(selectedSectionId).then((data: Cage[]) => {
-        setCages(data.filter(c => c.status === 'EMPTY'));
-      }).catch(console.error);
-    }
-  }, [selectedSectionId]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -109,8 +84,6 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         photo,
         age: data.age ? parseInt(data.age) : undefined,
         weight: data.weight ? parseFloat(data.weight) : undefined,
-        cageId: data.cageId || undefined,
-        sectionId: data.sectionId || undefined,
       });
       toast.success('강아지가 등록되었습니다.');
       onSuccess();
@@ -128,7 +101,7 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         <div className="w-24 h-24 rounded-full bg-gray-100 overflow-hidden relative">
           {photo ? (
             <img
-              src={photo.startsWith('http') ? photo : `http://localhost:3001${photo}`}
+              src={photo.startsWith('http') ? photo : photo}
               alt="dog"
               className="w-full h-full object-cover"
             />
@@ -144,7 +117,7 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         <Input label="이름 *" error={errors.name?.message} {...register('name')} />
         <Input label="등록번호" {...register('registrationNumber')} />
         <Input label="품종" {...register('breed')} />
@@ -159,7 +132,7 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         <Input label="입소일" type="date" {...register('arrivalDate')} />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         <Input label="건강 상태" {...register('healthStatus')} placeholder="예: 건강, 치료 중" />
         <Input label="백신 상태" {...register('vaccineStatus')} placeholder="예: 완료, 부분" />
       </div>
@@ -175,27 +148,13 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         </label>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div>
         <Select
           label="보호소 *"
           error={errors.shelterId?.message}
           placeholder="보호소 선택"
           options={shelters.map(s => ({ value: s.id, label: s.name }))}
           {...register('shelterId')}
-        />
-        <Select
-          label="구역"
-          placeholder="구역 선택"
-          options={sections.map(s => ({ value: s.id, label: s.name }))}
-          {...register('sectionId')}
-          disabled={!selectedShelterId}
-        />
-        <Select
-          label="케이지"
-          placeholder="케이지 선택"
-          options={cages.map(c => ({ value: c.id, label: `${c.number}번` }))}
-          {...register('cageId')}
-          disabled={!selectedSectionId}
         />
       </div>
 
@@ -219,9 +178,9 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId, default
         />
       </div>
 
-      <div className="flex justify-end gap-3 pt-2">
-        <Button variant="ghost" type="button" onClick={onCancel}>취소</Button>
-        <Button type="submit" loading={isSubmitting}>강아지 등록</Button>
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-2">
+        <Button variant="ghost" type="button" className="w-full sm:w-auto justify-center" onClick={onCancel}>취소</Button>
+        <Button type="submit" loading={isSubmitting} className="w-full sm:w-auto justify-center">강아지 등록</Button>
       </div>
     </form>
   );

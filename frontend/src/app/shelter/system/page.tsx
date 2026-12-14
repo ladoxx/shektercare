@@ -6,9 +6,10 @@ import api from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
+import { getRoleText } from '@/lib/utils';
 import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
-  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff,
+  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff, Send, Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -59,8 +60,16 @@ export default function SystemPage() {
 
   // Email template state
   type EmailTemplate = { id: string | null; subject: string; body: string };
-  const [activeEmailTab, setActiveEmailTab] = useState<'reset' | 'backup'>('reset');
+  type AdoptEmailTemplate = EmailTemplate & {
+    enabled: boolean;
+    recipientUserIds: string[];
+    notifyTypes: string[];
+  };
+  const [activeEmailTab, setActiveEmailTab] = useState<'reset' | 'backup' | 'adopt'>('reset');
   const [emailSaving, setEmailSaving] = useState(false);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [systemUsers, setSystemUsers] = useState<any[]>([]);
+  const [recipientSearch, setRecipientSearch] = useState('');
   const [resetTmpl, setResetTmpl] = useState<EmailTemplate>({
     id: null,
     subject: '[ShelterCare] 비밀번호 재설정',
@@ -70,6 +79,28 @@ export default function SystemPage() {
     id: null,
     subject: '[ShelterCare] 주간 자동 백업 — {{filename}}',
     body: '<p>주간 자동 백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>',
+  });
+  const [adoptTmpl, setAdoptTmpl] = useState<AdoptEmailTemplate>({
+    id: null,
+    enabled: true,
+    recipientUserIds: [],
+    notifyTypes: ['입양', '임시보호', '상담'],
+    subject: '[CARE ADOPT] 새 {{type}} 신청 접수 — {{animalName}} ({{person}})',
+    body: `<div style="font-family: 'Noto Sans KR', sans-serif; color: #24243a; line-height: 1.6; max-width: 640px;">
+  <h2 style="color: #2d3082; margin-bottom: 8px;">새 {{type}} 신청서가 접수되었습니다</h2>
+  <p style="margin: 0 0 16px; color: #555;">
+    <strong>대상 동물:</strong> {{animalName}}<br/>
+    <strong>신청자:</strong> {{person}} ({{phone}})<br/>
+    <strong>접수 일시:</strong> {{createdAt}}
+  </p>
+  <h3 style="color: #2d3082; font-size: 15px; margin: 18px 0 8px;">신청서 답변 내용</h3>
+  {{answersHtml}}
+  <p style="margin-top: 20px;">
+    <a href="{{portalLink}}" style="display: inline-block; padding: 10px 18px; background: #2d3082; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
+      입양 포털 관리에서 확인하기 →
+    </a>
+  </p>
+</div>`,
   });
 
   useEffect(() => {
@@ -127,6 +158,42 @@ export default function SystemPage() {
         });
         setBackupTmpl(t => ({ ...t, id: created.data.id }));
       }
+
+      const adoptItem = all.find((c: any) => c.section === 'email_adopt_application');
+      if (adoptItem) {
+        try {
+          const d = JSON.parse(adoptItem.content || '{}');
+          setAdoptTmpl(prev => ({
+            id: adoptItem.id,
+            enabled: typeof d.enabled === 'boolean' ? d.enabled : true,
+            recipientUserIds: Array.isArray(d.recipientUserIds) ? d.recipientUserIds : [],
+            notifyTypes: Array.isArray(d.notifyTypes) ? d.notifyTypes : ['입양', '임시보호', '상담'],
+            subject: d.subject || prev.subject,
+            body: d.body || prev.body,
+          }));
+        } catch { setAdoptTmpl(t => ({ ...t, id: adoptItem.id })); }
+      } else {
+        const created = await api.post('/content', {
+          section: 'email_adopt_application',
+          title: '입양·임보 신청 알림 이메일',
+          content: JSON.stringify({
+            enabled: adoptTmpl.enabled,
+            recipientUserIds: adoptTmpl.recipientUserIds,
+            notifyTypes: adoptTmpl.notifyTypes,
+            subject: adoptTmpl.subject,
+            body: adoptTmpl.body,
+          }),
+          isVisible: false,
+        });
+        setAdoptTmpl(t => ({ ...t, id: created.data.id }));
+      }
+
+      // Load users for recipient selection
+      try {
+        const usersRes = await api.get('/users');
+        const list = usersRes.data?.users || usersRes.data || [];
+        setSystemUsers(Array.isArray(list) ? list.filter((u: any) => u.isActive !== false) : []);
+      } catch {}
     } catch {}
   };
 
@@ -212,17 +279,47 @@ export default function SystemPage() {
     finally { setScheduleSaving(false); }
   };
 
-  const handleSaveEmailTemplate = async (type: 'reset' | 'backup') => {
-    const tmpl = type === 'reset' ? resetTmpl : backupTmpl;
+  const handleSaveEmailTemplate = async (type: 'reset' | 'backup' | 'adopt') => {
+    const tmpl = type === 'reset' ? resetTmpl : type === 'backup' ? backupTmpl : adoptTmpl;
     if (!tmpl.id) { toast.error('템플릿 ID를 찾을 수 없습니다.'); return; }
     setEmailSaving(true);
     try {
+      const payload =
+        type === 'adopt'
+          ? {
+              enabled: adoptTmpl.enabled,
+              recipientUserIds: adoptTmpl.recipientUserIds,
+              notifyTypes: adoptTmpl.notifyTypes,
+              subject: adoptTmpl.subject,
+              body: adoptTmpl.body,
+            }
+          : { subject: tmpl.subject, body: tmpl.body };
       await api.put(`/content/${tmpl.id}`, {
-        content: JSON.stringify({ subject: tmpl.subject, body: tmpl.body }),
+        content: JSON.stringify(payload),
       });
       toast.success('저장되었습니다.');
     } catch { toast.error('저장에 실패했습니다.'); }
     finally { setEmailSaving(false); }
+  };
+
+  const handleSendTestAdoptEmail = async () => {
+    if (adoptTmpl.recipientUserIds.length === 0) {
+      toast.error('먼저 수신자를 1명 이상 선택해 주세요.');
+      return;
+    }
+    setSendingTestEmail(true);
+    try {
+      const res = await api.post('/system/test-adopt-email', {
+        recipientUserIds: adoptTmpl.recipientUserIds,
+        subject: adoptTmpl.subject,
+        body: adoptTmpl.body,
+      });
+      toast.success(`테스트 메일을 ${res.data?.sentCount || 1}명에게 발송했습니다.`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || '테스트 메일 발송에 실패했습니다.');
+    } finally {
+      setSendingTestEmail(false);
+    }
   };
 
   useEffect(() => {
@@ -614,15 +711,189 @@ export default function SystemPage() {
 
           {serverConfigTab === 'email' ? (
             <div className="space-y-4">
-              <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-                {(['reset', 'backup'] as const).map(tab => (
-                  <button key={tab} onClick={() => setActiveEmailTab(tab)}
-                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${activeEmailTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
-                    {tab === 'reset' ? '비밀번호 재설정' : '백업 알림'}
+              <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit flex-wrap">
+                {([
+                  { key: 'reset', label: '비밀번호 재설정' },
+                  { key: 'backup', label: '백업 알림' },
+                  { key: 'adopt', label: '입양·임보 신청 알림' },
+                ] as const).map(tab => (
+                  <button key={tab.key} onClick={() => setActiveEmailTab(tab.key)}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${activeEmailTab === tab.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                    {tab.label}
                   </button>
                 ))}
               </div>
-              {(() => {
+              {activeEmailTab === 'adopt' ? (
+                <div className="space-y-5">
+                  {/* Enable toggle */}
+                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-800">자동 이메일 알림 사용</p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        공개 페이지(/adopt)에서 신청서가 접수되면 선택한 사용자에게 자동으로 메일을 보냅니다.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAdoptTmpl(t => ({ ...t, enabled: !t.enabled }))}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors flex-shrink-0 ${adoptTmpl.enabled ? 'bg-korean-600' : 'bg-gray-300'}`}
+                    >
+                      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${adoptTmpl.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                    </button>
+                  </div>
+
+                  {/* Application types */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">알림 발송 대상 신청서</label>
+                    <div className="flex flex-wrap gap-2">
+                      {(['입양', '임시보호', '상담'] as const).map(typeOpt => {
+                        const checked = adoptTmpl.notifyTypes.includes(typeOpt);
+                        return (
+                          <label
+                            key={typeOpt}
+                            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-sm font-medium cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-korean-50 border-korean-300 text-korean-700'
+                                : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e =>
+                                setAdoptTmpl(t => ({
+                                  ...t,
+                                  notifyTypes: e.target.checked
+                                    ? [...t.notifyTypes, typeOpt]
+                                    : t.notifyTypes.filter(x => x !== typeOpt),
+                                }))
+                              }
+                              className="w-4 h-4 accent-korean-600"
+                            />
+                            <span>{typeOpt} 신청</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Recipient User Picker */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-korean-600" />
+                        이메일 수신자 선택 ({adoptTmpl.recipientUserIds.length}명 선택됨)
+                      </label>
+                      <div className="flex items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAdoptTmpl(t => ({
+                              ...t,
+                              recipientUserIds: systemUsers.filter(u => u.email).map(u => u.id),
+                            }))
+                          }
+                          className="text-korean-600 hover:underline font-medium"
+                        >
+                          전체 선택
+                        </button>
+                        <span className="text-gray-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setAdoptTmpl(t => ({ ...t, recipientUserIds: [] }))}
+                          className="text-gray-500 hover:underline"
+                        >
+                          선택 해제
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={recipientSearch}
+                      onChange={e => setRecipientSearch(e.target.value)}
+                      placeholder="사용자 이름 또는 이메일 검색..."
+                      className="w-full border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
+                    />
+
+                    <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-56 overflow-y-auto bg-white">
+                      {systemUsers
+                        .filter(u => {
+                          const q = recipientSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            (u.name || '').toLowerCase().includes(q) ||
+                            (u.email || '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map(u => {
+                          const selected = adoptTmpl.recipientUserIds.includes(u.id);
+                          return (
+                            <label
+                              key={u.id}
+                              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer transition-colors ${
+                                selected ? 'bg-korean-50/50' : 'hover:bg-gray-50'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={!u.email}
+                                  onChange={e =>
+                                    setAdoptTmpl(t => ({
+                                      ...t,
+                                      recipientUserIds: e.target.checked
+                                        ? [...t.recipientUserIds, u.id]
+                                        : t.recipientUserIds.filter(id => id !== u.id),
+                                    }))
+                                  }
+                                  className="w-4 h-4 accent-korean-600 flex-shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium text-gray-800 truncate">{u.name}</p>
+                                  <p className="text-xs text-gray-500 truncate">{u.email || '이메일 없음'}</p>
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex-shrink-0">
+                                {getRoleText(u.role)}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      {systemUsers.length === 0 && (
+                        <p className="p-4 text-center text-xs text-gray-400">등록된 사용자가 없습니다.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Subject & HTML Body */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">제목 (Subject)</label>
+                    <input
+                      type="text"
+                      value={adoptTmpl.subject}
+                      onChange={e => setAdoptTmpl(t => ({ ...t, subject: e.target.value }))}
+                      className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">본문 (HTML)</label>
+                    <textarea
+                      value={adoptTmpl.body}
+                      onChange={e => setAdoptTmpl(t => ({ ...t, body: e.target.value }))}
+                      rows={10}
+                      className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent resize-y"
+                    />
+                    <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">
+                      사용 가능한 변수:&nbsp;
+                      {['{{type}}', '{{animalName}}', '{{person}}', '{{phone}}', '{{createdAt}}', '{{answersHtml}}', '{{portalLink}}'].map(v => (
+                        <code key={v} className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 mr-1 inline-block mb-1">{v}</code>
+                      ))}
+                    </p>
+                  </div>
+                </div>
+              ) : (() => {
                 const isReset = activeEmailTab === 'reset';
                 const tmpl = isReset ? resetTmpl : backupTmpl;
                 const setTmpl = isReset ? setResetTmpl : setBackupTmpl;
@@ -691,7 +962,7 @@ export default function SystemPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">SMTP 서버</label>
                   <input type="text" value={smtpHost} onChange={e => setSmtpHost(e.target.value)}
@@ -742,14 +1013,27 @@ export default function SystemPage() {
             </div>
           )}
 
-          <button
-            onClick={serverConfigTab === 'email' ? () => handleSaveEmailTemplate(activeEmailTab) : handleSaveServerConfig}
-            disabled={serverConfigSaving || emailSaving}
-            className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
-          >
-            {(serverConfigSaving || emailSaving) ? <Loader2 className="w-4 h-4 animate-spin" /> : serverConfigTab === 'email' ? <Mail className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
-            저장
-          </button>
+          <div className="mt-5 flex items-center gap-2.5 flex-wrap">
+            <button
+              onClick={serverConfigTab === 'email' ? () => handleSaveEmailTemplate(activeEmailTab) : handleSaveServerConfig}
+              disabled={serverConfigSaving || emailSaving}
+              className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+            >
+              {(serverConfigSaving || emailSaving) ? <Loader2 className="w-4 h-4 animate-spin" /> : serverConfigTab === 'email' ? <Mail className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+              저장
+            </button>
+            {serverConfigTab === 'email' && activeEmailTab === 'adopt' && (
+              <button
+                type="button"
+                onClick={handleSendTestAdoptEmail}
+                disabled={sendingTestEmail || adoptTmpl.recipientUserIds.length === 0}
+                className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-gray-50 text-korean-600 border border-korean-200 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+              >
+                {sendingTestEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                테스트 메일 발송
+              </button>
+            )}
+          </div>
           {serverConfigTab !== 'email' && (
             <p className="text-xs text-gray-400 mt-2">저장 후 서버가 약 10초 내 재시작됩니다.</p>
           )}

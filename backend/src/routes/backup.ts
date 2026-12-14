@@ -146,15 +146,35 @@ router.post('/create', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
   }
 });
 
+function resolveSafeBackupPath(rawFilename: string): { filename: string; filePath: string } | null {
+  const filename = path.basename(rawFilename || '');
+  if (!filename || filename !== rawFilename || !/^[a-zA-Z0-9._-]+\.db$/.test(filename)) {
+    return null;
+  }
+  const filePath = path.join(BACKUP_DIR, filename);
+  if (!fs.existsSync(filePath)) return null;
+  const realPath = fs.realpathSync(filePath);
+  const realBackupDir = fs.realpathSync(BACKUP_DIR);
+  if (!realPath.startsWith(realBackupDir + path.sep)) return null;
+  return { filename, filePath: realPath };
+}
+
 // POST /api/backup/create-from-shell — install.sh에서 호출
 // Token = HMAC-SHA256(JWT_SECRET, "backup-notify") so the actual JWT_SECRET is never transmitted
 router.post('/create-from-shell', async (req: Request, res: Response): Promise<void> => {
   const token = req.headers['x-notify-token'];
+  const secret = process.env.BACKUP_NOTIFY_SECRET || process.env.JWT_SECRET;
+  if (!secret || typeof token !== 'string' || !token) {
+    res.status(403).json({ error: '인증 실패' });
+    return;
+  }
   const expectedToken = crypto
-    .createHmac('sha256', process.env.JWT_SECRET || '')
+    .createHmac('sha256', secret)
     .update('backup-notify')
     .digest('hex');
-  if (!token || token !== expectedToken) {
+  const tokenBuf = Buffer.from(token);
+  const expectedBuf = Buffer.from(expectedToken);
+  if (tokenBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
     res.status(403).json({ error: '인증 실패' });
     return;
   }
@@ -175,20 +195,12 @@ router.post('/create-from-shell', async (req: Request, res: Response): Promise<v
 // GET /api/backup/download/:filename
 router.get('/download/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const filename = path.basename(req.params.filename); // path traversal 방지
-    const filePath = path.join(BACKUP_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+    const resolved = resolveSafeBackupPath(req.params.filename);
+    if (!resolved) {
+      res.status(404).json({ error: '파일을 찾을 수 없거나 허용되지 않는 경로입니다.' });
       return;
     }
-    // Symlink traversal 방지: 실제 경로가 BACKUP_DIR 내부인지 확인
-    const realPath = fs.realpathSync(filePath);
-    const realBackupDir = fs.realpathSync(BACKUP_DIR);
-    if (!realPath.startsWith(realBackupDir + path.sep) && realPath !== realBackupDir) {
-      res.status(403).json({ error: '접근이 거부되었습니다.' });
-      return;
-    }
-    res.download(filePath, filename);
+    res.download(resolved.filePath, resolved.filename);
   } catch (error) {
     res.status(500).json({ error: '다운로드에 실패했습니다.' });
   }
@@ -197,12 +209,12 @@ router.get('/download/:filename', authenticateToken, requireRole(UserRole.SUPER_
 // POST /api/backup/restore/:filename
 router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const filename = path.basename(req.params.filename);
-    const filePath = path.join(BACKUP_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+    const resolved = resolveSafeBackupPath(req.params.filename);
+    if (!resolved) {
+      res.status(404).json({ error: '파일을 찾을 수 없거나 허용되지 않는 경로입니다.' });
       return;
     }
+    const { filename, filePath } = resolved;
     // SQLite magic bytes 검증 (첫 16바이트: "SQLite format 3\000")
     const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
     const header = Buffer.alloc(16);
@@ -272,13 +284,12 @@ router.post('/upload-restore',
 // DELETE /api/backup/:filename
 router.delete('/:filename', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const filename = path.basename(req.params.filename);
-    const filePath = path.join(BACKUP_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+    const resolved = resolveSafeBackupPath(req.params.filename);
+    if (!resolved) {
+      res.status(404).json({ error: '파일을 찾을 수 없거나 허용되지 않는 경로입니다.' });
       return;
     }
-    fs.unlinkSync(filePath);
+    fs.unlinkSync(resolved.filePath);
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: '삭제에 실패했습니다.' });

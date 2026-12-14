@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+// Track open modal stack so pressing Escape only closes the topmost modal
+const openModalStack: string[] = [];
 
 interface ModalProps {
   isOpen: boolean;
@@ -10,7 +13,7 @@ interface ModalProps {
   title?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl';
 }
 
 const sizeClasses = {
@@ -19,34 +22,50 @@ const sizeClasses = {
   lg:  'sm:max-w-lg',
   xl:  'sm:max-w-xl',
   '2xl': 'sm:max-w-2xl',
+  '4xl': 'sm:max-w-5xl',
 };
 
 export default function Modal({ isOpen, onClose, title, children, footer, size = 'md' }: ModalProps) {
+  const modalId = useId();
+
   useEffect(() => {
+    if (!isOpen) return;
+    openModalStack.push(modalId);
+    document.body.style.overflow = 'hidden';
+
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && openModalStack[openModalStack.length - 1] === modalId) {
+        onClose();
+      }
     };
-    if (isOpen) {
-      document.addEventListener('keydown', handleEsc);
-      document.body.style.overflow = 'hidden';
-    }
+    document.addEventListener('keydown', handleEsc);
+
     return () => {
+      const idx = openModalStack.lastIndexOf(modalId);
+      if (idx !== -1) openModalStack.splice(idx, 1);
       document.removeEventListener('keydown', handleEsc);
-      document.body.style.overflow = '';
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = '';
+      }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, modalId]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title || '대화상자'}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+    >
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
       <div
         className={cn(
-          'relative bg-white rounded-2xl shadow-2xl w-full flex flex-col max-h-[95vh] sm:max-h-[90vh] my-2 sm:my-0',
+          'relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh]',
           sizeClasses[size]
         )}
       >
@@ -54,7 +73,9 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
           <div className="flex items-center justify-between p-4 sm:p-6 border-b border-gray-100 flex-shrink-0">
             <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="닫기"
               className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 transition-colors"
             >
               <X className="h-5 w-5" />
@@ -62,7 +83,9 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
           </div>
         ) : (
           <button
+            type="button"
             onClick={onClose}
+            aria-label="닫기"
             className="absolute top-3 right-3 z-10 bg-white/90 hover:bg-gray-100 text-gray-500 hover:text-gray-700 p-1.5 rounded-xl shadow-sm border border-gray-200 transition-colors"
           >
             <X className="h-5 w-5" />

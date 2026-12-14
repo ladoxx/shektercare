@@ -71,7 +71,7 @@ router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: 
         cages: {
           orderBy: { number: 'asc' },
           include: {
-            dog: {
+            dogs: {
               select: {
                 id: true,
                 name: true,

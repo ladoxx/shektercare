@@ -131,13 +131,26 @@ export interface DogStatusLog {
   createdAt: string;
 }
 
+export interface MedicalAttachment {
+  url: string;
+  name: string;
+  type: 'image' | 'pdf';
+}
+
 export interface HospitalRecord {
   id: string;
   dogId: string;
+  recordType?: string;
+  hospitalName?: string | null;
+  department?: string | null;
+  doctorName?: string | null;
   hospitalDate: string;
   returnDate?: string | null;
   reason?: string | null;
+  diagnosis?: string | null;
+  treatment?: string | null;
   notes?: string | null;
+  attachments?: string | null;
   createdAt: string;
 }
 
@@ -200,6 +213,7 @@ export const PERMISSION_KEYS = [
   'cage_view', 'cage_status_change', 'cage_transfer',
   'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
   'adoption_view', 'adoption_start', 'adoption_approve', 'foster_eligible_toggle',
+  'adopt_portal_view', 'adopt_portal_manage',
   'report_excel', 'report_system',
   'user_view', 'user_create', 'user_delete',
 ] as const;

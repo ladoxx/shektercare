@@ -8,7 +8,7 @@ import { PawPrint, Eye, EyeOff, LogIn } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { contentApi } from '@/lib/api';
 
-const REMEMBER_KEY = 'remembered_credentials';
+const REMEMBER_KEY = 'remembered_email';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -20,14 +20,14 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [loginPage, setLoginPage] = useState<{ title?: string; subtitle?: string; logoUrl?: string }>({});
 
-  // 저장된 계정 정보 불러오기
+  // 저장된 이메일 불러오기 (보안상 비밀번호는 저장하지 않음)
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(REMEMBER_KEY);
-      if (saved) {
-        const { email: savedEmail, password: savedPassword } = JSON.parse(saved);
-        setEmail(savedEmail || '');
-        setPassword(savedPassword || '');
+      // Remove legacy plaintext credentials if present
+      localStorage.removeItem('remembered_credentials');
+      const savedEmail = localStorage.getItem(REMEMBER_KEY);
+      if (savedEmail) {
+        setEmail(savedEmail);
         setRememberMe(true);
       }
     } catch {}
@@ -44,16 +44,24 @@ export default function LoginPage() {
     e.preventDefault();
     setIsLoading(true);
     try {
-      await login(email, password);
-      // 나를 기억하기 처리
+      const user = await login(email, password);
+      // 이메일 기억하기 (비밀번호는 저장하지 않음)
       if (rememberMe) {
-        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ email, password }));
+        localStorage.setItem(REMEMBER_KEY, email.trim());
       } else {
         localStorage.removeItem(REMEMBER_KEY);
       }
-      const userStr = localStorage.getItem('auth_user');
-      const user = userStr ? JSON.parse(userStr) : null;
-      router.push('/shelter/dashboard');
+      const fromParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
+      let safeTarget = '/shelter/dashboard';
+      if (fromParam && !fromParam.includes('\\') && (fromParam.startsWith('/shelter') || fromParam.startsWith('/adopt'))) {
+        try {
+          const parsed = new URL(fromParam, window.location.origin);
+          if (parsed.origin === window.location.origin) {
+            safeTarget = parsed.pathname + parsed.search;
+          }
+        } catch {}
+      }
+      router.push(safeTarget);
       toast.success(`환영합니다, ${user?.name || ''}!`);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || '로그인에 실패했습니다.');
@@ -67,7 +75,7 @@ export default function LoginPage() {
   const logoUrl = loginPage.logoUrl;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-korean-50 to-korean-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#faf9f6] flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
@@ -86,54 +94,51 @@ export default function LoginPage() {
         <div className="bg-white rounded-2xl shadow-xl p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">이메일</label>
+              <label htmlFor="login-email" className="block text-sm font-medium text-gray-700 mb-1.5">이메일</label>
               <input
+                id="login-email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
                 placeholder="이메일을 입력하세요"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">비밀번호</label>
+              <label htmlFor="login-password" className="block text-sm font-medium text-gray-700 mb-1.5">비밀번호</label>
               <div className="relative">
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm pr-12 focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-base sm:text-sm pr-12 focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
                   placeholder="••••••••"
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2.5 text-gray-400 hover:text-gray-600 rounded-lg"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            {/* 나를 기억하기 */}
+            {/* 이메일 기억하기 */}
             <label className="flex items-center gap-2.5 cursor-pointer select-none">
-              <div
-                onClick={() => setRememberMe(!rememberMe)}
-                className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-colors flex-shrink-0 ${
-                  rememberMe
-                    ? 'bg-korean-600 border-korean-600'
-                    : 'border-gray-300 hover:border-korean-400'
-                }`}
-              >
-                {rememberMe && (
-                  <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                )}
-              </div>
-              <span className="text-sm text-gray-600">나를 기억하기</span>
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={e => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 accent-korean-600"
+              />
+              <span className="text-sm text-gray-600">이메일 기억하기</span>
             </label>
 
             <button
@@ -149,8 +154,11 @@ export default function LoginPage() {
               {isLoading ? '로그인 중...' : '로그인'}
             </button>
 
-            <div className="text-center">
-              <Link href="/forgot-password" className="text-sm text-korean-600 hover:text-korean-700 hover:underline">
+            <div className="flex items-center justify-between text-sm pt-1">
+              <Link href="/adopt" className="text-gray-500 hover:text-gray-700 hover:underline">
+                ← 입양 포털로 이동
+              </Link>
+              <Link href="/forgot-password" className="text-korean-600 hover:text-korean-700 hover:underline">
                 비밀번호를 잊으셨나요?
               </Link>
             </div>

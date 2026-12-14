@@ -11,6 +11,21 @@ const router = Router();
 const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET!;
 
+const DUMMY_HASH = '$2a$12$C6UzMDM.H6dfI/f/IKxGhu6S3s2qW9H6wE3d1jO9a2q4t7F1x5Z8G';
+
+function escapeHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function hashResetToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 // POST /api/auth/login
 router.post('/login', async (req: Request, res: Response): Promise<void> => {
   try {
@@ -27,6 +42,8 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     });
 
     if (!user || !user.isActive) {
+      // Constant-time mitigation against timing-based account enumeration
+      await bcrypt.compare(password, DUMMY_HASH);
       res.status(401).json({ error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
       return;
     }
@@ -48,6 +65,19 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     };
 
     const token = jwt.encode(payload, JWT_SECRET);
+
+    const isSecure =
+      req.secure ||
+      req.headers['x-forwarded-proto'] === 'https' ||
+      process.env.NODE_ENV === 'production';
+
+    res.cookie('auth_token', token, {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
 
     res.json({
       token,
@@ -98,7 +128,17 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res: Response): Pr
 });
 
 // POST /api/auth/logout
-router.post('/logout', (_req: Request, res: Response): void => {
+router.post('/logout', (req: Request, res: Response): void => {
+  const isSecure =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    process.env.NODE_ENV === 'production';
+  res.clearCookie('auth_token', {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'lax',
+    path: '/',
+  });
   res.json({ message: '로그아웃되었습니다.' });
 });
 
@@ -120,10 +160,11 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
       });
 
       const token = crypto.randomBytes(32).toString('hex');
+      const tokenHash = hashResetToken(token);
       const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
       await (prisma as any).passwordResetToken.create({
-        data: { id: crypto.randomUUID(), userId: user.id, token, expiresAt },
+        data: { id: crypto.randomUUID(), userId: user.id, token: tokenHash, expiresAt },
       });
 
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
@@ -132,10 +173,10 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
       const DEFAULT_RESET_BODY = `<p>안녕하세요 <b>{{name}}</b>님,</p><p>비밀번호 재설정을 요청하셨습니다. 아래 링크를 클릭하여 새 비밀번호를 설정해 주세요.</p><p><a href="{{resetLink}}">{{resetLink}}</a></p><p>이 링크는 <b>1시간</b> 동안만 유효합니다.</p><p>본인이 요청하지 않으셨다면 이 이메일을 무시해 주세요.</p>`;
       const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_password_reset' } });
       const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
-      const subject = (tData.subject as string) || '[ShelterCare] 비밀번호 재설정';
+      const subject = String((tData.subject as string) || '[ShelterCare] 비밀번호 재설정').replace(/[\r\n]+/g, ' ');
       const html = ((tData.body as string) || DEFAULT_RESET_BODY)
-        .replace(/\{\{name\}\}/g, user.name)
-        .replace(/\{\{resetLink\}\}/g, resetLink);
+        .replace(/\{\{name\}\}/g, escapeHtml(user.name))
+        .replace(/\{\{resetLink\}\}/g, escapeHtml(resetLink));
 
       await sendMail({ to: email, subject, html });
     }
@@ -160,7 +201,8 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const resetToken = await (prisma as any).passwordResetToken.findUnique({ where: { token } });
+    const tokenHash = hashResetToken(String(token));
+    const resetToken = await (prisma as any).passwordResetToken.findUnique({ where: { token: tokenHash } });
     if (!resetToken || resetToken.used || new Date(resetToken.expiresAt) < new Date()) {
       res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
       return;
@@ -168,7 +210,7 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
 
     const hashedPassword = await bcrypt.hash(password, 12);
     await prisma.user.update({ where: { id: resetToken.userId }, data: { password: hashedPassword } });
-    await (prisma as any).passwordResetToken.update({ where: { token }, data: { used: true } });
+    await (prisma as any).passwordResetToken.update({ where: { token: tokenHash }, data: { used: true } });
 
     res.json({ message: '비밀번호가 성공적으로 변경되었습니다.' });
   } catch (error) {

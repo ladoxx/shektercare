@@ -9,9 +9,28 @@ const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) throw new Error('JWT_SECRET 환경변수가 설정되지 않았습니다.');
 
-export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction): void {
+function extractToken(req: AuthRequest): string | null {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim() || null;
+  }
+  const cookieHeader = req.headers['cookie'];
+  if (cookieHeader) {
+    for (const part of cookieHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const key = part.slice(0, idx).trim();
+      if (key === 'auth_token') {
+        const val = part.slice(idx + 1).trim();
+        return val ? decodeURIComponent(val) : null;
+      }
+    }
+  }
+  return null;
+}
+
+export async function authenticateToken(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+  const token = extractToken(req);
 
   if (!token) {
     res.status(401).json({ error: '인증 토큰이 필요합니다.' });
@@ -20,11 +39,29 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
 
   try {
     const payload = jwt.decode(token, JWT_SECRET!, false, 'HS256') as JWTPayload & { exp?: number };
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-      res.status(401).json({ error: '토큰이 만료되었습니다.' });
+    if (!payload?.id || !payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
+      res.status(401).json({ error: '토큰이 만료되었거나 유효하지 않습니다.' });
       return;
     }
-    req.user = payload;
+
+    // Verify user is still active and sync live role/shelterId from DB
+    const dbUser = await prisma.user.findUnique({
+      where: { id: payload.id },
+      select: { id: true, name: true, email: true, role: true, shelterId: true, isActive: true },
+    });
+
+    if (!dbUser || !dbUser.isActive) {
+      res.status(401).json({ error: '비활성화되었거나 존재하지 않는 계정입니다.' });
+      return;
+    }
+
+    req.user = {
+      id: dbUser.id,
+      name: dbUser.name,
+      email: dbUser.email,
+      role: dbUser.role as UserRole,
+      shelterId: dbUser.shelterId || undefined,
+    };
     next();
   } catch {
     res.status(403).json({ error: '유효하지 않은 토큰입니다.' });

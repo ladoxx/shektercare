@@ -44,8 +44,9 @@ function PhotoLightbox({ src, alt, onClose }: { src: string; alt: string; onClos
 
 export default function DogCard({ dog, onClick, compact = false, twoPerCage = false }: DogCardProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
 
-  const photoUrl = dog.photo
+  const photoUrl = dog.photo && !imgBroken
     ? (dog.photo.startsWith('http') ? dog.photo : `${getUploadsBase()}${dog.photo}`)
     : null;
 
@@ -56,17 +57,17 @@ export default function DogCard({ dog, onClick, compact = false, twoPerCage = fa
   };
 
   if (compact) {
-    const avatarSize = twoPerCage ? 'w-7 h-7' : 'w-9 h-9';
-    const iconSize = twoPerCage ? 'w-3 h-3' : 'w-4 h-4';
+    const avatarSize = twoPerCage ? 'w-8 h-8' : 'w-10 h-10';
+    const iconSize = twoPerCage ? 'w-3.5 h-3.5' : 'w-4 h-4';
     return (
       <>
-        <div className="flex flex-col items-center gap-0.5 text-center">
+        <div className="flex flex-col items-center gap-1 text-center">
           <div
-            className={cn('rounded-full bg-gray-200 overflow-hidden flex-shrink-0', avatarSize, photoUrl ? 'cursor-zoom-in' : '')}
+            className={cn('rounded-full bg-gray-200 overflow-hidden flex-shrink-0 ring-2 ring-white shadow-sm', avatarSize, photoUrl ? 'cursor-zoom-in' : '')}
             onClick={handlePhotoClick}
           >
             {photoUrl ? (
-              <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
+              <img src={photoUrl} alt={dog.name} loading="lazy" onError={() => setImgBroken(true)} className="w-full h-full object-cover object-center" />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-green-100">
                 <PawPrint className={cn('text-green-600', iconSize)} />
@@ -75,7 +76,7 @@ export default function DogCard({ dog, onClick, compact = false, twoPerCage = fa
           </div>
           <p className={cn(
             'font-semibold text-gray-900 w-full break-words line-clamp-1 leading-tight text-center',
-            twoPerCage ? 'text-[9px]' : 'text-xs'
+            twoPerCage ? 'text-[11px]' : 'text-xs'
           )}>
             {dog.name}
           </p>
@@ -99,7 +100,7 @@ export default function DogCard({ dog, onClick, compact = false, twoPerCage = fa
             onClick={handlePhotoClick}
           >
             {photoUrl ? (
-              <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover object-center" />
+              <img src={photoUrl} alt={dog.name} loading="lazy" onError={() => setImgBroken(true)} className="w-full h-full object-cover object-center" />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-green-100">
                 <PawPrint className="w-5 h-5 text-green-600" />

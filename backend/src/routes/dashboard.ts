@@ -10,15 +10,19 @@ const prisma = new PrismaClient();
 router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { role, shelterId } = req.user!;
-    const isScopedRole = (role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && !!shelterId;
+    const isScopedRole = role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
+    const scopedShelterId = isScopedRole ? (shelterId || '__NONE__') : undefined;
 
-    const dogFilter = isScopedRole ? { shelterId } : {};
-    const shelterFilter = isScopedRole ? { id: shelterId, isActive: true } : { isActive: true };
+    const activeDogWhere = { status: { not: 'DECEASED' } };
+    const dogFilter = isScopedRole ? { ...activeDogWhere, shelterId: scopedShelterId } : activeDogWhere;
+    const shelterFilter = isScopedRole ? { id: scopedShelterId, isActive: true } : { isActive: true };
 
     const [
       totalShelters,
       totalDogs,
+      inShelterDogs,
       hospitalDogs,
+      fosterDogs,
       adoptedDogs,
       recentDogs,
       recentLogs,
@@ -26,16 +30,16 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
     ] = await Promise.all([
       prisma.shelter.count({ where: shelterFilter }),
       prisma.dog.count({ where: dogFilter }),
-      prisma.dog.count({ where: { ...dogFilter, isHospital: true } }),
-      prisma.dog.count({ where: { ...dogFilter, adopted: true } }),
+      prisma.dog.count({ where: { ...dogFilter, status: 'IN_SHELTER' } }),
+      prisma.dog.count({ where: { ...dogFilter, status: 'HOSPITAL' } }),
+      prisma.dog.count({ where: { ...dogFilter, status: 'FOSTER' } }),
+      prisma.dog.count({ where: { ...dogFilter, status: 'ADOPTED' } }),
       prisma.dog.findMany({
         where: dogFilter,
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: {
           shelter: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-          cage: { select: { id: true, number: true } },
           statusLogs: {
             orderBy: { createdAt: 'asc' },
             take: 1,
@@ -44,7 +48,7 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
         },
       }),
       prisma.dogStatusLog.findMany({
-        where: isScopedRole ? { dog: { shelterId } } : {},
+        where: isScopedRole ? { dog: { shelterId: scopedShelterId } } : {},
         orderBy: { createdAt: 'desc' },
         take: 15,
         include: {
@@ -55,49 +59,54 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
       prisma.shelter.findMany({
         where: shelterFilter,
         include: {
-          _count: { select: { dogs: true, sections: true } },
-          sections: {
-            include: {
-              cages: { select: { status: true } },
-            },
+          dogs: {
+            where: { status: { not: 'DECEASED' } },
+            select: { status: true },
           },
         },
       }),
     ]);
 
-    // Compute cage stats from the already-fetched shelters (respects shelter filter)
-    const allCages = shelters.flatMap(s => s.sections.flatMap(sec => sec.cages));
-    const emptyCages = allCages.filter(c => c.status === 'EMPTY').length;
-    const occupiedCages = allCages.filter(c => c.status === 'OCCUPIED').length;
-
     const shelterSummary = shelters.map(shelter => {
-      const cages = shelter.sections.flatMap(s => s.cages);
-      const occupied = cages.filter(c => c.status === 'OCCUPIED').length;
-      const empty = cages.filter(c => c.status === 'EMPTY').length;
-      const total = cages.length;
+      const total = shelter.dogs.length;
+      const inShelter = shelter.dogs.filter(d => d.status === 'IN_SHELTER').length;
+      const hospital = shelter.dogs.filter(d => d.status === 'HOSPITAL').length;
+      const foster = shelter.dogs.filter(d => d.status === 'FOSTER').length;
+      const adopted = shelter.dogs.filter(d => d.status === 'ADOPTED').length;
 
       return {
         id: shelter.id,
         name: shelter.name,
-        totalDogs: shelter._count.dogs,
-        totalSections: shelter._count.sections,
-        totalCages: total,
-        occupiedCages: occupied,
-        emptyCages: empty,
-        occupancyRate: total > 0 ? Math.round((occupied / total) * 100) : 0,
+        totalDogs: total,
+        inShelterDogs: inShelter,
+        hospitalDogs: hospital,
+        fosterDogs: foster,
+        adoptedDogs: adopted,
       };
     });
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const [pendingApplications, dueAdoptTasks, activeAdoptAnimals] = await Promise.all([
+      prisma.adoptApplication.count({ where: { status: '신규 접수' } }),
+      prisma.adoptTask.count({ where: { done: false, date: { lte: todayIso } } }),
+      prisma.adoptAnimal.count({ where: { status: { notIn: ['비공개', '입양 완료'] } } }),
+    ]);
 
     res.json({
       totalShelters,
       totalDogs,
+      inShelterDogs,
       hospitalDogs,
-      emptyCages,
-      occupiedCages,
+      fosterDogs,
       adoptedDogs,
       recentDogs,
       recentLogs,
       shelterSummary,
+      adoptPortal: {
+        pendingApplications,
+        dueTasks: dueAdoptTasks,
+        activeAnimals: activeAdoptAnimals,
+      },
     });
   } catch (error) {
     console.error('Dashboard stats error:', error);

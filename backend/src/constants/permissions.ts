@@ -8,6 +8,8 @@ export const PERMISSION_KEYS = [
   'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
   // Adoption
   'adoption_view', 'adoption_start', 'adoption_approve', 'foster_eligible_toggle',
+  // Adopt Portal
+  'adopt_portal_view', 'adopt_portal_manage',
   // Reports
   'report_excel', 'report_system',
   // User Management
@@ -25,6 +27,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: true, cage_transfer: true,
     hospital_view: true, hospital_admit: true, hospital_discharge: true, hospital_notes: true,
     adoption_view: true, adoption_start: true, adoption_approve: true, foster_eligible_toggle: true,
+    adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: true, report_system: true,
     user_view: true, user_create: true, user_delete: true,
   },
@@ -33,6 +36,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: true, cage_transfer: true,
     hospital_view: true, hospital_admit: true, hospital_discharge: true, hospital_notes: true,
     adoption_view: true, adoption_start: true, adoption_approve: true, foster_eligible_toggle: true,
+    adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: true, report_system: true,
     user_view: true, user_create: true, user_delete: true,
   },
@@ -41,6 +45,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: true, cage_transfer: true,
     hospital_view: true, hospital_admit: true, hospital_discharge: true, hospital_notes: true,
     adoption_view: true, adoption_start: false, adoption_approve: false, foster_eligible_toggle: true,
+    adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: true, report_system: false,
     user_view: true, user_create: true, user_delete: false,
   },
@@ -49,6 +54,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: false, cage_transfer: false,
     hospital_view: true, hospital_admit: false, hospital_discharge: false, hospital_notes: false,
     adoption_view: true, adoption_start: true, adoption_approve: true, foster_eligible_toggle: true,
+    adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
   },
@@ -57,6 +63,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: false, cage_transfer: false,
     hospital_view: true, hospital_admit: false, hospital_discharge: false, hospital_notes: false,
     adoption_view: true, adoption_start: false, adoption_approve: false, foster_eligible_toggle: false,
+    adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
   },
@@ -65,6 +72,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     cage_view: true, cage_status_change: false, cage_transfer: true,
     hospital_view: false, hospital_admit: false, hospital_discharge: false, hospital_notes: false,
     adoption_view: false, adoption_start: false, adoption_approve: false, foster_eligible_toggle: false,
+    adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
   },

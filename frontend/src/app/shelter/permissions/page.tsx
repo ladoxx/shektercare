@@ -54,6 +54,13 @@ const PERMISSION_CATEGORIES = [
     ],
   },
   {
+    key: 'adopt_portal', label: '입양 포털 관리', icon: '🌐',
+    permissions: [
+      { key: 'adopt_portal_view', label: '포털 접근 · 조회' },
+      { key: 'adopt_portal_manage', label: '프로필 · 신청 심사 관리' },
+    ],
+  },
+  {
     key: 'report', label: '보고서', icon: '📊',
     permissions: [
       { key: 'report_excel', label: 'Excel 다운로드' },
@@ -90,14 +97,22 @@ export default function PermissionsPage() {
   if (!currentUser || currentUser.role !== UserRole.SUPER_ADMIN) return null;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">권한 관리</h1>
-        <p className="text-gray-500 text-sm mt-1">사용자별 세부 권한을 설정하고 변경 이력을 확인합니다</p>
+    <div className="space-y-6">
+      {/* Header — Modern Shelter Standard */}
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">권한 관리</h1>
+          <p className="text-gray-500 text-sm mt-1">
+            입양 포털 관리 포함 사용자별·역할별 접근 권한을 세밀하게 제어합니다
+          </p>
+        </div>
+        <div className="w-12 h-12 bg-korean-50 border border-korean-100 rounded-2xl flex items-center justify-center flex-shrink-0">
+          <Shield className="w-6 h-6 text-korean-600" />
+        </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 border-b border-gray-200">
+      {/* Modern Segmented Tabs (2x2 Mobile, inline-flex Desktop — ZERO overflow) */}
+      <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-gray-100 rounded-xl p-1">
         {[
           { key: 'users', label: '사용자 권한', icon: Users },
           { key: 'roles', label: '역할 기본 권한', icon: Shield },
@@ -108,14 +123,14 @@ export default function PermissionsPage() {
             key={tab.key}
             onClick={() => setActiveTab(tab.key as Tab)}
             className={cn(
-              'px-4 py-2.5 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-1.5',
+              'px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5',
               activeTab === tab.key
-                ? 'text-korean-600 border-b-2 border-korean-600'
+                ? 'bg-white text-gray-900 shadow-sm'
                 : 'text-gray-500 hover:text-gray-700'
             )}
           >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
+            <tab.icon className="w-4 h-4 flex-shrink-0" />
+            <span className="truncate">{tab.label}</span>
           </button>
         ))}
       </div>
@@ -246,7 +261,7 @@ function PermissionDetail({ userId, userName, userRole, onUpdated }: {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ dog: true });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ dog: true, adopt_portal: true });
   const [templates, setTemplates] = useState<PermissionTemplate[]>([]);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
 
@@ -347,35 +362,40 @@ function PermissionDetail({ userId, userName, userRole, onUpdated }: {
               {expanded[cat.key] ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
             </button>
             {expanded[cat.key] && (
-              <div className="px-5 pb-3 grid grid-cols-2 gap-2">
+              <div className="px-4 sm:px-5 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {cat.permissions.map(perm => {
                   const k = perm.key as PermissionKey;
                   const isOn = localPerms[k];
-                  const isDefault = data.roleDefaults[k] ?? false;
                   const isOverridden = k in data.overrides;
                   return (
-                    <label key={k} className={cn(
-                      'flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors text-sm',
-                      isOn ? 'bg-green-50 text-green-800' : 'bg-gray-50 text-gray-500',
-                      isOverridden && 'ring-1 ring-korean-300'
-                    )}>
-                      <button
-                        onClick={() => handleToggle(k)}
+                    <button
+                      key={k}
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(isOn)}
+                      onClick={() => handleToggle(k)}
+                      className={cn(
+                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left cursor-pointer transition-colors text-sm min-h-[44px]',
+                        isOn ? 'bg-green-50 text-green-800' : 'bg-gray-50 text-gray-500 hover:bg-gray-100',
+                        isOverridden && 'ring-1 ring-korean-300'
+                      )}
+                    >
+                      <span
                         className={cn(
-                          'w-8 h-4 rounded-full transition-all flex-shrink-0 relative',
+                          'w-9 h-5 rounded-full transition-all flex-shrink-0 relative',
                           isOn ? 'bg-green-500' : 'bg-gray-300'
                         )}
                       >
                         <span className={cn(
-                          'absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all',
+                          'absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all',
                           isOn ? 'right-0.5' : 'left-0.5'
                         )} />
-                      </button>
-                      <span className="flex-1">{perm.label}</span>
+                      </span>
+                      <span className="flex-1 font-medium">{perm.label}</span>
                       {isOverridden && (
-                        <span className="text-xs text-korean-500 font-medium" title="역할 기본값과 다름">*</span>
+                        <span className="text-xs text-korean-500 font-bold" title="역할 기본값과 다름">*</span>
                       )}
-                    </label>
+                    </button>
                   );
                 })}
               </div>

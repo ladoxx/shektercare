@@ -84,7 +84,7 @@ export default function CageGrid({ sectionId, onCageClick }: CageGridProps) {
       </div>
 
       {/* Cage Grid */}
-      <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-2">
         {filteredCages.map(cage => (
           <CageTile
             key={cage.id}

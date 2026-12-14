@@ -150,6 +150,12 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       });
     }
 
+    // 연결된 CARE ADOPT 공개 프로필도 임시보호 중으로 동기화
+    await prisma.adoptAnimal.updateMany({
+      where: { dogId },
+      data: { status: '임시보호 중' },
+    });
+
     res.json({ success: true, message: '임시 보호가 시작되었습니다.' });
   } catch (error) {
     console.error('Foster start error:', error);
@@ -169,9 +175,9 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
     const { notes, sectionId, cageId } = req.body;
 
     if (cageId) {
-      const cage = await prisma.cage.findUnique({ where: { id: cageId }, include: { dog: true } });
-      if (cage?.dog) {
-        res.status(400).json({ error: '선택한 케이지에 이미 강아지가 있습니다.' }); return;
+      const cage = await prisma.cage.findUnique({ where: { id: cageId }, include: { dogs: true } });
+      if (cage && cage.dogs.length >= cage.capacity) {
+        res.status(400).json({ error: '선택한 케이지가 가득 찼습니다.' }); return;
       }
     }
 
@@ -205,6 +211,12 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
         data: { status: 'OCCUPIED', lastUpdated: new Date() },
       });
     }
+
+    // 연결된 CARE ADOPT 공개 프로필 복귀 동기화
+    await prisma.adoptAnimal.updateMany({
+      where: { dogId: record.dogId, status: '임시보호 중' },
+      data: { status: '임시보호·입양 모집' },
+    });
 
     res.json({ success: true });
   } catch {

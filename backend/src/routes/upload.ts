@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken } from '../middleware/auth.js';
+import { authenticateToken, checkPermission } from '../middleware/auth.js';
 import fs from 'fs';
 import sharp from 'sharp';
 
@@ -47,7 +47,7 @@ const upload = multer({
 });
 
 // POST /api/upload/image
-router.post('/image', authenticateToken, upload.single('image'), async (req: Request, res: Response): Promise<void> => {
+router.post('/image', authenticateToken, checkPermission('dog_photo'), upload.single('image'), async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.file) {
       res.status(400).json({ error: '파일이 업로드되지 않았습니다.' });
@@ -82,20 +82,31 @@ router.post('/image', authenticateToken, upload.single('image'), async (req: Req
 
 // POST /api/upload/rotate
 // body: { filename: string, degrees: 90 | 180 | 270 }
-router.post('/rotate', authenticateToken, async (req: Request, res: Response): Promise<void> => {
+router.post('/rotate', authenticateToken, checkPermission('dog_photo'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { filename, degrees } = req.body;
-    if (!filename || ![90, 180, 270].includes(Number(degrees))) {
+    if (typeof filename !== 'string' || !filename || ![90, 180, 270].includes(Number(degrees))) {
       res.status(400).json({ error: '잘못된 요청입니다.' });
       return;
     }
 
-    // path traversal 방지: 파일명에 경로 구분자 금지
-    const safeName = path.basename(filename as string);
-    const filePath = path.join(uploadsDir, safeName);
+    // Strict filename validation & realpath containment check
+    const safeName = path.basename(filename);
+    if (safeName !== filename || !/^[a-zA-Z0-9._-]+\.(webp|jpg|jpeg|png)$/i.test(safeName)) {
+      res.status(400).json({ error: '허용되지 않는 파일명입니다.' });
+      return;
+    }
 
+    const filePath = path.join(uploadsDir, safeName);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
+      return;
+    }
+
+    const realUploadsDir = fs.realpathSync(uploadsDir);
+    const realFilePath = fs.realpathSync(filePath);
+    if (!realFilePath.startsWith(realUploadsDir + path.sep)) {
+      res.status(403).json({ error: '잘못된 파일 경로입니다.' });
       return;
     }
 

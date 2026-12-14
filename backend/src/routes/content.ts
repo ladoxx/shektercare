@@ -27,12 +27,25 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
   }
 });
 
-// GET /api/content/all (authenticated, includes hidden)
-router.get('/all', authenticateToken, async (_req: AuthRequest, res: Response): Promise<void> => {
+const INTERNAL_ONLY_SECTIONS = new Set([
+  'role_permissions',
+  'email_password_reset',
+  'email_backup_notification',
+  'email_adopt_application',
+  'backup_schedule',
+  'app_settings',
+]);
+
+// GET /api/content/all (admin only; internal security settings restricted to SUPER_ADMIN)
+router.get('/all', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const content = await prisma.websiteContent.findMany({
+    const isSuperAdmin = req.user?.role === UserRole.SUPER_ADMIN;
+    const allContent = await prisma.websiteContent.findMany({
       orderBy: [{ section: 'asc' }, { order: 'asc' }],
     });
+    const content = isSuperAdmin
+      ? allContent
+      : allContent.filter((c) => !INTERNAL_ONLY_SECTIONS.has(c.section));
 
     const gallery = await prisma.galleryImage.findMany({
       orderBy: { order: 'asc' },
@@ -66,6 +79,11 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 
     if (!section) {
       res.status(400).json({ error: '섹션은 필수입니다.' });
+      return;
+    }
+
+    if (INTERNAL_ONLY_SECTIONS.has(String(section)) && req.user?.role !== UserRole.SUPER_ADMIN) {
+      res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
       return;
     }
 
@@ -108,6 +126,19 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       return;
     }
 
+    const existing = await prisma.websiteContent.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+      return;
+    }
+    if (
+      (INTERNAL_ONLY_SECTIONS.has(existing.section) || (section && INTERNAL_ONLY_SECTIONS.has(String(section)))) &&
+      req.user?.role !== UserRole.SUPER_ADMIN
+    ) {
+      res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
+      return;
+    }
+
     const item = await prisma.websiteContent.update({
       where: { id },
       data: { section, title, content, imageUrl, order, isVisible },
@@ -129,6 +160,15 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
     if (type === 'gallery') {
       await prisma.galleryImage.delete({ where: { id } });
     } else {
+      const existing = await prisma.websiteContent.findUnique({ where: { id } });
+      if (!existing) {
+        res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+        return;
+      }
+      if (INTERNAL_ONLY_SECTIONS.has(existing.section) && req.user?.role !== UserRole.SUPER_ADMIN) {
+        res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 삭제할 수 있습니다.' });
+        return;
+      }
       await prisma.websiteContent.delete({ where: { id } });
     }
 

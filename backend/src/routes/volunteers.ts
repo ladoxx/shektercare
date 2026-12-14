@@ -43,14 +43,19 @@ router.post('/', async (req, res) => {
 });
 
 // 인증 필요 - 신청 목록 조회
-router.get('/', authenticateToken, async (req: any, res) => {
+router.get('/', authenticateToken, requireRole(
+  UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER
+), async (req: any, res) => {
   try {
     const { status } = req.query;
     const where: any = {};
 
-    if (req.user.role === 'SHELTER_MANAGER' && req.user.shelterId) {
+    if (req.user.role === UserRole.SHELTER_MANAGER) {
+      if (!req.user.shelterId) {
+        return res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
+      }
       where.shelterId = req.user.shelterId;
-    } else if (req.user.role === 'SHELTER_ADMIN' && req.user.shelterId) {
+    } else if (req.user.role === UserRole.SHELTER_ADMIN && req.user.shelterId) {
       where.shelterId = req.user.shelterId;
     }
 
@@ -76,8 +81,12 @@ router.patch('/:id', authenticateToken, requireRole(
     const { id } = req.params;
     const { status, notes } = req.body;
 
-    // SHELTER_MANAGER는 자신의 보호소 신청만 수정 가능
-    if (req.user.role === UserRole.SHELTER_MANAGER && req.user.shelterId) {
+    // SHELTER_MANAGER는 자신의 보호소 신청만 수정 가능 (fail-closed)
+    if (req.user.role === UserRole.SHELTER_MANAGER) {
+      if (!req.user.shelterId) {
+        res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
+        return;
+      }
       const application = await prisma.volunteerApplication.findUnique({ where: { id } });
       if (!application || application.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '권한이 없습니다.' });

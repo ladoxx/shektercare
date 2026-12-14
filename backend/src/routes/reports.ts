@@ -7,6 +7,18 @@ import { AuthRequest } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+// ── CARE 통일 컬러 팔레트 ─────────────────────────────────
+const C = {
+  navy:     'FF2D3082',
+  tblHdrBg: 'FFE8ECF6',
+  sumBg:    'FFE8ECF6',
+  altRow:   'FFF8FAFC',
+  white:    'FFFFFFFF',
+  border:   'FFCBD5E1',
+  borderDk: 'FF2D3082',
+  darkText: 'FF1E293B',
+};
+
 function getDogStatusKorean(status: string): string {
   const map: Record<string, string> = {
     IN_SHELTER: '보호 중',
@@ -15,6 +27,8 @@ function getDogStatusKorean(status: string): string {
     RETURNED: '복귀',
     ADOPTED: '입양',
     QUARANTINE: '격리',
+    FOSTER: '임시보호',
+    DECEASED: '사망',
   };
   return map[status] || status;
 }
@@ -30,6 +44,165 @@ function getCageStatusKorean(status: string): string {
   return map[status] || status;
 }
 
+function fmtDate(d?: Date | string | null): string {
+  if (!d) return '-';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '-';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function bd(style: 'thin' | 'medium' = 'thin', color = C.border): ExcelJS.Border {
+  return { style, color: { argb: color } };
+}
+
+function allBorder(style: 'thin' | 'medium' = 'thin', color = C.border): Partial<ExcelJS.Borders> {
+  const line = bd(style, color);
+  return { top: line, bottom: line, left: line, right: line };
+}
+
+function mergeBanner(
+  ws: ExcelJS.Worksheet,
+  row: number,
+  ncols: number,
+  text: string,
+  opts: { bg: string; fontColor: string; fontSize: number; height: number }
+) {
+  ws.getRow(row).height = opts.height;
+  if (ncols > 1) ws.mergeCells(row, 1, row, ncols);
+  for (let c = 1; c <= ncols; c++) {
+    const cell = ws.getCell(row, c);
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: opts.bg } };
+    cell.border = {
+      top: bd('medium', C.borderDk),
+      bottom: bd('medium', C.borderDk),
+      left: c === 1 ? bd('medium', C.borderDk) : undefined,
+      right: c === ncols ? bd('medium', C.borderDk) : undefined,
+    };
+  }
+  const topLeft = ws.getCell(row, 1);
+  topLeft.value = text;
+  topLeft.font = { name: '맑은 고딕', bold: true, size: opts.fontSize, color: { argb: opts.fontColor } };
+  topLeft.alignment = { horizontal: 'center', vertical: 'middle' };
+}
+
+interface ReportCol {
+  header: string;
+  width: number;
+  align: 'left' | 'center' | 'right';
+  wrap?: boolean;
+}
+
+function buildStyledReport(
+  sheetName: string,
+  title: string,
+  cols: ReportCol[],
+  rows: (string | number)[][],
+  summaryText: string
+): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'CARE Shelter Management';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet(sheetName, {
+    views: [{ state: 'frozen', ySplit: 2 }],
+  });
+
+  const ncols = cols.length;
+  cols.forEach((col, i) => {
+    ws.getColumn(i + 1).width = col.width;
+  });
+
+  ws.pageSetup = {
+    paperSize: 9,
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    margins: { left: 0.35, right: 0.35, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
+  };
+
+  // Row 1: Title Banner
+  mergeBanner(ws, 1, ncols, title, {
+    bg: C.navy,
+    fontColor: C.white,
+    fontSize: 13,
+    height: 34,
+  });
+
+  // Row 2: Column Headers
+  ws.getRow(2).height = 24;
+  cols.forEach((col, i) => {
+    const cell = ws.getCell(2, i + 1);
+    cell.value = col.header;
+    cell.font = { name: '맑은 고딕', bold: true, size: 10, color: { argb: C.navy } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.tblHdrBg } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.border = {
+      top: bd('thin', C.borderDk),
+      bottom: bd('medium', C.borderDk),
+      left: bd('thin', C.border),
+      right: bd('thin', C.border),
+    };
+  });
+
+  // Row 3+: Data Rows
+  rows.forEach((vals, idx) => {
+    const r = idx + 3;
+    const bg = idx % 2 === 0 ? C.white : C.altRow;
+    let maxLines = 1;
+    vals.forEach((v, i) => {
+      if (cols[i].wrap && v) {
+        const lines = String(v)
+          .split('\n')
+          .reduce((acc, p) => acc + Math.max(1, Math.ceil(p.length / Math.max(12, cols[i].width - 2))), 0);
+        if (lines > maxLines) maxLines = lines;
+      }
+    });
+    ws.getRow(r).height = Math.max(21, Math.min(84, maxLines * 15 + 7));
+
+    vals.forEach((v, i) => {
+      const cell = ws.getCell(r, i + 1);
+      // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
+      const safeVal =
+        typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+      cell.value = safeVal;
+      cell.font = {
+        name: '맑은 고딕',
+        size: 10,
+        bold: i === 1 && sheetName === '강아지 목록',
+        color: { argb: C.darkText },
+      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+      cell.alignment = {
+        horizontal: cols[i].align,
+        vertical: 'middle',
+        wrapText: Boolean(cols[i].wrap),
+      };
+      cell.border = allBorder('thin', C.border);
+    });
+  });
+
+  // Summary Row
+  const sumRow = rows.length + 3;
+  mergeBanner(ws, sumRow, ncols, summaryText, {
+    bg: C.sumBg,
+    fontColor: C.navy,
+    fontSize: 10,
+    height: 24,
+  });
+
+  ws.autoFilter = {
+    from: { row: 2, column: 1 },
+    to: { row: Math.max(2, rows.length + 2), column: ncols },
+  };
+
+  return wb;
+}
+
 // GET /api/reports/dogs
 router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -41,7 +214,7 @@ router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (r
     if (startDate || endDate) {
       where.arrivalDate = {};
       if (startDate) where.arrivalDate.gte = new Date(startDate as string);
-      if (endDate) where.arrivalDate.lte = new Date(endDate as string);
+      if (endDate) where.arrivalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
     }
 
     const dogs = await prisma.dog.findMany({
@@ -79,7 +252,7 @@ router.get('/cages', authenticateToken, checkPermission('report_excel'), async (
             shelter: { select: { name: true } },
           },
         },
-        dog: { select: { id: true, name: true, breed: true, status: true } },
+        dogs: { select: { id: true, name: true, breed: true, status: true } },
       },
       orderBy: [{ section: { shelter: { name: 'asc' } } }, { number: 'asc' }],
     });
@@ -100,7 +273,7 @@ router.get('/hospital', authenticateToken, checkPermission('report_excel'), asyn
     if (startDate || endDate) {
       where.hospitalDate = {};
       if (startDate) where.hospitalDate.gte = new Date(startDate as string);
-      if (endDate) where.hospitalDate.lte = new Date(endDate as string);
+      if (endDate) where.hospitalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
     }
 
     const records = await prisma.hospitalRecord.findMany({
@@ -131,7 +304,7 @@ router.get('/adoption', authenticateToken, checkPermission('report_excel'), asyn
     if (startDate || endDate) {
       where.adoptionDate = {};
       if (startDate) where.adoptionDate.gte = new Date(startDate as string);
-      if (endDate) where.adoptionDate.lte = new Date(endDate as string);
+      if (endDate) where.adoptionDate.lte = new Date(`${endDate}T23:59:59.999Z`);
     }
 
     const records = await prisma.adoptionRecord.findMany({
@@ -156,10 +329,15 @@ router.get('/adoption', authenticateToken, checkPermission('report_excel'), asyn
 // GET /api/reports/export/dogs
 router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { shelterId, status } = req.query;
+    const { shelterId, status, startDate, endDate } = req.query;
     const where: any = {};
     if (shelterId) where.shelterId = shelterId as string;
     if (status) where.status = status as string;
+    if (startDate || endDate) {
+      where.arrivalDate = {};
+      if (startDate) where.arrivalDate.gte = new Date(startDate as string);
+      if (endDate) where.arrivalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
+    }
 
     const dogs = await prisma.dog.findMany({
       where,
@@ -171,60 +349,55 @@ router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), a
       orderBy: { arrivalDate: 'desc' },
     });
 
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('강아지 목록');
-
-    sheet.columns = [
-      { header: '이름', key: 'name', width: 15 },
-      { header: '등록번호', key: 'registrationNumber', width: 20 },
-      { header: '품종', key: 'breed', width: 15 },
-      { header: '성별', key: 'gender', width: 10 },
-      { header: '나이', key: 'age', width: 10 },
-      { header: '체중(kg)', key: 'weight', width: 12 },
-      { header: '색상', key: 'color', width: 12 },
-      { header: '보호소', key: 'shelter', width: 20 },
-      { header: '구역', key: 'section', width: 12 },
-      { header: '케이지', key: 'cage', width: 12 },
-      { header: '상태', key: 'status', width: 12 },
-      { header: '중성화', key: 'neutered', width: 10 },
-      { header: '입소일', key: 'arrivalDate', width: 15 },
-      { header: '특별관리', key: 'specialCare', width: 12 },
-      { header: '건강상태', key: 'healthStatus', width: 20 },
-      { header: '백신상태', key: 'vaccineStatus', width: 20 },
-      { header: '비고', key: 'notes', width: 30 },
+    const cols: ReportCol[] = [
+      { header: '순번', width: 6, align: 'center' },
+      { header: '이름', width: 14, align: 'center' },
+      { header: '등록번호', width: 16, align: 'center' },
+      { header: '품종', width: 14, align: 'left' },
+      { header: '성별', width: 8, align: 'center' },
+      { header: '나이', width: 8, align: 'center' },
+      { header: '체중(kg)', width: 10, align: 'center' },
+      { header: '보호소', width: 16, align: 'center' },
+      { header: '견사 위치', width: 12, align: 'center' },
+      { header: '상태', width: 10, align: 'center' },
+      { header: '중성화', width: 8, align: 'center' },
+      { header: '입소일', width: 12, align: 'center' },
+      { header: '특별관리', width: 9, align: 'center' },
+      { header: '건강상태', width: 18, align: 'left', wrap: true },
+      { header: '백신상태', width: 16, align: 'left', wrap: true },
+      { header: '비고', width: 26, align: 'left', wrap: true },
     ];
 
-    sheet.getRow(1).font = { bold: true };
-    sheet.getRow(1).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF4CAF50' },
-    };
+    const rows = dogs.map((dog, idx) => [
+      idx + 1,
+      dog.name,
+      dog.registrationNumber || '-',
+      dog.breed || '-',
+      dog.gender === 'MALE' ? '수컷' : dog.gender === 'FEMALE' ? '암컷' : '-',
+      dog.age != null ? `${dog.age}살` : '-',
+      dog.weight ?? '-',
+      dog.shelter?.name || '-',
+      dog.cage ? `${dog.section?.name ? `${dog.section.name}-` : ''}${dog.cage.number}번` : '-',
+      getDogStatusKorean(dog.status),
+      dog.neutered ? 'Y' : 'N',
+      fmtDate(dog.arrivalDate),
+      dog.specialCare ? 'Y' : 'N',
+      dog.healthStatus || '-',
+      dog.vaccineStatus || '-',
+      dog.notes || '',
+    ]);
 
-    dogs.forEach(dog => {
-      sheet.addRow({
-        name: dog.name,
-        registrationNumber: dog.registrationNumber || '',
-        breed: dog.breed || '',
-        gender: dog.gender === 'MALE' ? '수컷' : '암컷',
-        age: dog.age ? `${dog.age}살` : '',
-        weight: dog.weight || '',
-        color: dog.color || '',
-        shelter: dog.shelter?.name || '',
-        section: dog.section?.name || '',
-        cage: dog.cage ? `${dog.cage.number}번` : '',
-        status: getDogStatusKorean(dog.status),
-        neutered: dog.neutered ? '예' : '아니오',
-        arrivalDate: dog.arrivalDate ? new Date(dog.arrivalDate).toLocaleDateString('ko-KR') : '',
-        specialCare: dog.specialCare ? '예' : '아니오',
-        healthStatus: dog.healthStatus || '',
-        vaccineStatus: dog.vaccineStatus || '',
-        notes: dog.notes || '',
-      });
-    });
+    const period = startDate || endDate ? ` · 기간: ${startDate || '전체'} ~ ${endDate || '오늘'}` : '';
+    const workbook = buildStyledReport(
+      '강아지 목록',
+      `CARE 강아지 현황 보고서  (기준일: ${fmtDate(new Date())}${period})`,
+      cols,
+      rows,
+      `합계: 총 ${dogs.length}마리`
+    );
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="dogs_report_${Date.now()}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="dogs_report_${fmtDate(new Date())}.xlsx"`);
 
     await workbook.xlsx.write(res);
     res.end();
@@ -237,56 +410,62 @@ router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), a
 // GET /api/reports/export/cages
 router.get('/export/cages', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const { shelterId } = req.query;
+    const where: any = {};
+    if (shelterId) where.section = { shelterId: shelterId as string };
+
     const cages = await prisma.cage.findMany({
+      where,
       include: {
         section: {
           include: {
             shelter: { select: { name: true } },
           },
         },
-        dog: { select: { name: true, breed: true, status: true } },
+        dogs: { select: { name: true, breed: true, status: true } },
       },
       orderBy: [{ section: { order: 'asc' } }, { number: 'asc' }],
     });
 
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('케이지 현황');
-
-    sheet.columns = [
-      { header: '보호소', key: 'shelter', width: 20 },
-      { header: '구역', key: 'section', width: 12 },
-      { header: '케이지 번호', key: 'number', width: 12 },
-      { header: '상태', key: 'status', width: 12 },
-      { header: '강아지 이름', key: 'dogName', width: 15 },
-      { header: '품종', key: 'dogBreed', width: 15 },
-      { header: '강아지 상태', key: 'dogStatus', width: 12 },
-      { header: '메모', key: 'notes', width: 30 },
-      { header: '최근 업데이트', key: 'lastUpdated', width: 18 },
+    const cols: ReportCol[] = [
+      { header: '순번', width: 6, align: 'center' },
+      { header: '보호소', width: 16, align: 'center' },
+      { header: '구역', width: 12, align: 'center' },
+      { header: '케이지 번호', width: 12, align: 'center' },
+      { header: '상태', width: 11, align: 'center' },
+      { header: '강아지 이름', width: 16, align: 'left', wrap: true },
+      { header: '품종', width: 16, align: 'left', wrap: true },
+      { header: '강아지 상태', width: 12, align: 'center' },
+      { header: '메모', width: 26, align: 'left', wrap: true },
+      { header: '최근 업데이트', width: 13, align: 'center' },
     ];
 
-    sheet.getRow(1).font = { bold: true };
-    sheet.getRow(1).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF2196F3' },
-    };
-
-    cages.forEach(cage => {
-      sheet.addRow({
-        shelter: cage.section?.shelter?.name || '',
-        section: cage.section?.name || '',
-        number: cage.number,
-        status: getCageStatusKorean(cage.status),
-        dogName: cage.dog?.name || '',
-        dogBreed: cage.dog?.breed || '',
-        dogStatus: cage.dog ? getDogStatusKorean(cage.dog.status) : '',
-        notes: cage.notes || '',
-        lastUpdated: new Date(cage.lastUpdated).toLocaleDateString('ko-KR'),
-      });
+    const rows = cages.map((cage, idx) => {
+      const firstDog = cage.dogs[0];
+      return [
+        idx + 1,
+        cage.section?.shelter?.name || '-',
+        cage.section?.name || '-',
+        `${cage.number}번`,
+        getCageStatusKorean(cage.status),
+        cage.dogs.map((d) => d.name).join(', ') || '-',
+        cage.dogs.map((d) => d.breed || '').filter(Boolean).join(', ') || '-',
+        firstDog ? getDogStatusKorean(firstDog.status) : '-',
+        cage.notes || '',
+        fmtDate(cage.lastUpdated),
+      ];
     });
 
+    const workbook = buildStyledReport(
+      '케이지 현황',
+      `CARE 케이지 현황 보고서  (기준일: ${fmtDate(new Date())})`,
+      cols,
+      rows,
+      `합계: 총 ${cages.length}개 케이지`
+    );
+
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="cages_report_${Date.now()}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="cages_report_${fmtDate(new Date())}.xlsx"`);
 
     await workbook.xlsx.write(res);
     res.end();
@@ -299,7 +478,16 @@ router.get('/export/cages', authenticateToken, checkPermission('report_excel'), 
 // GET /api/reports/export/hospital
 router.get('/export/hospital', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const { startDate, endDate } = req.query;
+    const where: any = {};
+    if (startDate || endDate) {
+      where.hospitalDate = {};
+      if (startDate) where.hospitalDate.gte = new Date(startDate as string);
+      if (endDate) where.hospitalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
+    }
+
     const records = await prisma.hospitalRecord.findMany({
+      where,
       include: {
         dog: {
           include: {
@@ -310,38 +498,45 @@ router.get('/export/hospital', authenticateToken, checkPermission('report_excel'
       orderBy: { hospitalDate: 'desc' },
     });
 
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('병원 기록');
-
-    sheet.columns = [
-      { header: '강아지 이름', key: 'dogName', width: 15 },
-      { header: '보호소', key: 'shelter', width: 20 },
-      { header: '입원일', key: 'hospitalDate', width: 15 },
-      { header: '퇴원일', key: 'returnDate', width: 15 },
-      { header: '입원 사유', key: 'reason', width: 25 },
-      { header: '비고', key: 'notes', width: 30 },
+    const cols: ReportCol[] = [
+      { header: '순번', width: 6, align: 'center' },
+      { header: '구분', width: 11, align: 'center' },
+      { header: '강아지 이름', width: 13, align: 'center' },
+      { header: '보호소', width: 15, align: 'center' },
+      { header: '동물병원', width: 16, align: 'left' },
+      { header: '방문/입원일', width: 12, align: 'center' },
+      { header: '퇴원일', width: 12, align: 'center' },
+      { header: '진료 · 검사 내용', width: 22, align: 'left', wrap: true },
+      { header: '진단 요약', width: 24, align: 'left', wrap: true },
+      { header: '처치 · 처방', width: 24, align: 'left', wrap: true },
+      { header: '비고', width: 20, align: 'left', wrap: true },
     ];
 
-    sheet.getRow(1).font = { bold: true };
-    sheet.getRow(1).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFFF9800' },
-    };
+    const rows = records.map((record: any, idx) => [
+      idx + 1,
+      record.recordType || '진료',
+      record.dog?.name || '-',
+      record.dog?.shelter?.name || '-',
+      record.hospitalName || '-',
+      fmtDate(record.hospitalDate),
+      record.returnDate ? fmtDate(record.returnDate) : '재원 중',
+      record.reason || '-',
+      record.diagnosis || '-',
+      record.treatment || '-',
+      record.notes || '',
+    ]);
 
-    records.forEach(record => {
-      sheet.addRow({
-        dogName: record.dog?.name || '',
-        shelter: record.dog?.shelter?.name || '',
-        hospitalDate: new Date(record.hospitalDate).toLocaleDateString('ko-KR'),
-        returnDate: record.returnDate ? new Date(record.returnDate).toLocaleDateString('ko-KR') : '재원 중',
-        reason: record.reason || '',
-        notes: record.notes || '',
-      });
-    });
+    const period = startDate || endDate ? ` · 기간: ${startDate || '전체'} ~ ${endDate || '오늘'}` : '';
+    const workbook = buildStyledReport(
+      '병원 기록',
+      `CARE 병원 · 검사 기록 보고서  (기준일: ${fmtDate(new Date())}${period})`,
+      cols,
+      rows,
+      `합계: 총 ${records.length}건`
+    );
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="hospital_report_${Date.now()}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="hospital_report_${fmtDate(new Date())}.xlsx"`);
 
     await workbook.xlsx.write(res);
     res.end();

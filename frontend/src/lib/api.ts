@@ -1,17 +1,9 @@
 import axios from 'axios';
 
-// 브라우저에서 현재 접속 중인 호스트를 기준으로 API URL을 자동 결정
-// port 80/443 (Nginx) → 상대 경로 /api 사용
-// port 3000 (직접 접속) → hostname:3001/api 사용
+// 브라우저에서는 Next.js rewrite / Nginx를 통해 동일 출처(/api)로 통신하여 HttpOnly 쿠키를 안전하게 전송
 function getApiUrl(): string {
   if (typeof window !== 'undefined') {
-    const port = window.location.port;
-    if (!port || port === '80' || port === '443') {
-      // Nginx 경유 접속 — 같은 호스트의 /api로 프록시됨
-      return `${window.location.protocol}//${window.location.host}/api`;
-    }
-    // 직접 접속 (port 3000) — 백엔드 포트 3001로 직접
-    return `${window.location.protocol}//${window.location.hostname}:3001/api`;
+    return '/api';
   }
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 }
@@ -19,16 +11,12 @@ function getApiUrl(): string {
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api',
   headers: { 'Content-Type': 'application/json' },
+  withCredentials: true,
 });
 
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
-    // 매 요청마다 현재 호스트 기준으로 baseURL 동적 설정
     config.baseURL = getApiUrl();
-    const token = localStorage.getItem('auth_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
   }
   return config;
 });
@@ -37,10 +25,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && typeof window !== 'undefined') {
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('auth_user');
-      document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
-      if (!window.location.pathname.includes('/login')) {
+      if (window.location.pathname.startsWith('/shelter') && !window.location.pathname.includes('/login')) {
         window.location.href = '/login';
       }
     }
@@ -54,6 +39,10 @@ export const authApi = {
     api.post('/auth/login', { email, password }).then(r => r.data),
   logout: () => api.post('/auth/logout').then(r => r.data),
   getMe: () => api.get('/auth/me').then(r => r.data),
+  updateProfile: (data: { name: string; email: string }) =>
+    api.put('/auth/profile', data).then(r => r.data),
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    api.put('/auth/change-password', data).then(r => r.data),
 };
 
 // Shelters
@@ -94,12 +83,29 @@ export const dogsApi = {
   getAll: (params?: any) => api.get('/dogs', { params }).then(r => r.data),
   getById: (id: string) => api.get(`/dogs/${id}`).then(r => r.data),
   create: (data: any) => api.post('/dogs', data).then(r => r.data),
+  bulkCreate: (data: { shelterId: string; dogs: any[] }) =>
+    api.post('/dogs/bulk', data).then(r => r.data),
+  bulkAction: (data: { action: 'status' | 'transfer' | 'delete'; dogIds: string[]; status?: string; newShelterId?: string }) =>
+    api.post('/dogs/bulk-action', data).then(r => r.data),
   update: (id: string, data: any) => api.put(`/dogs/${id}`, data).then(r => r.data),
   delete: (id: string) => api.delete(`/dogs/${id}`).then(r => r.data),
   sendToHospital: (id: string, data: any) =>
     api.post(`/dogs/${id}/hospital`, data).then(r => r.data),
   returnFromHospital: (id: string, data?: any) =>
     api.post(`/dogs/${id}/return`, data).then(r => r.data),
+  uploadMedicalFiles: (id: string, files: File[]) => {
+    const formData = new FormData();
+    files.forEach(f => formData.append('files', f));
+    return api.post(`/dogs/${id}/hospital-records/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data);
+  },
+  createHospitalRecord: (id: string, data: any) =>
+    api.post(`/dogs/${id}/hospital-records`, data).then(r => r.data),
+  updateHospitalRecord: (id: string, recordId: string, data: any) =>
+    api.put(`/dogs/${id}/hospital-records/${recordId}`, data).then(r => r.data),
+  deleteHospitalRecord: (id: string, recordId: string) =>
+    api.delete(`/dogs/${id}/hospital-records/${recordId}`).then(r => r.data),
   adopt: (id: string, data: any) =>
     api.post(`/dogs/${id}/adopt`, data).then(r => r.data),
   getLogs: (id: string) =>
@@ -170,10 +176,9 @@ export const dashboardApi = {
 
 // Reports
 const downloadBlob = async (url: string, filename: string, params?: Record<string, string>) => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
   const query = params ? '?' + new URLSearchParams(params).toString() : '';
   const res = await fetch(`${url}${query}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
   });
   if (!res.ok) throw new Error('다운로드 실패');
   const blob = await res.blob();
@@ -229,14 +234,35 @@ export const volunteersApi = {
   delete: (id: string) => api.delete(`/volunteers/${id}`).then(r => r.data),
 };
 
+// CARE ADOPT Portal & Workspace
+export const adoptPortalApi = {
+  // Public
+  getPublicAnimals: () => api.get('/adopt-portal/public/animals').then(r => r.data),
+  getPublicAnimal: (id: string) => api.get(`/adopt-portal/public/animals/${encodeURIComponent(id)}`).then(r => r.data),
+  submitApplication: (data: any) => api.post('/adopt-portal/public/applications', data).then(r => r.data),
+  // Workspace (Auth required)
+  getWorkspace: () => api.get('/adopt-portal/workspace').then(r => r.data),
+  createAnimal: (data: any) => api.post('/adopt-portal/animals', data).then(r => r.data),
+  importDog: (dogId: string) => api.post('/adopt-portal/animals/import-dog', { dogId }).then(r => r.data),
+  updateAnimal: (id: string, data: any) => api.put(`/adopt-portal/animals/${id}`, data).then(r => r.data),
+  deleteAnimal: (id: string) => api.delete(`/adopt-portal/animals/${id}`).then(r => r.data),
+  updateApplication: (id: string, data: any) => api.put(`/adopt-portal/applications/${id}`, data).then(r => r.data),
+  deleteApplication: (id: string) => api.delete(`/adopt-portal/applications/${id}`).then(r => r.data),
+  finishHandoff: (id: string, data: any) => api.post(`/adopt-portal/applications/${id}/finish-handoff`, data).then(r => r.data),
+  createNote: (data: any) => api.post('/adopt-portal/notes', data).then(r => r.data),
+  createTask: (data: any) => api.post('/adopt-portal/tasks', data).then(r => r.data),
+  completeTask: (id: string, data: any) => api.post(`/adopt-portal/tasks/${id}/complete`, data).then(r => r.data),
+  deleteTask: (id: string) => api.delete(`/adopt-portal/tasks/${id}`).then(r => r.data),
+};
+
 // Backup
 export const backupApi = {
   list: () => api.get('/backup/list').then(r => r.data),
   create: () => api.post('/backup/create').then(r => r.data),
   download: (filename: string) =>
-    downloadBlob(`${getApiUrl()}/backup/download/${filename}`, filename),
-  restore: (filename: string) => api.post(`/backup/restore/${filename}`).then(r => r.data),
-  delete: (filename: string) => api.delete(`/backup/${filename}`).then(r => r.data),
+    downloadBlob(`${getApiUrl()}/backup/download/${encodeURIComponent(filename)}`, filename),
+  restore: (filename: string) => api.post(`/backup/restore/${encodeURIComponent(filename)}`).then(r => r.data),
+  delete: (filename: string) => api.delete(`/backup/${encodeURIComponent(filename)}`).then(r => r.data),
   uploadRestore: (file: File) => {
     const form = new FormData();
     form.append('backup', file);

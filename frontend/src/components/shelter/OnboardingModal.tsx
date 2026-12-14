@@ -14,7 +14,7 @@ const steps = [
     icon: Sparkles,
     color: 'bg-korean-600',
     title: '동물보호 관리 시스템에\n오신 것을 환영합니다!',
-    desc: '이 시스템을 통해 보호소의 강아지, 케이지, 입양 현황을 한눈에 관리할 수 있습니다.\n잠깐의 안내를 통해 빠르게 시작해보세요.',
+    desc: '이 시스템을 통해 보호소별 강아지 목록, 병원 치료, 입양 현황을 한눈에 관리할 수 있습니다.\n잠깐의 안내를 통해 빠르게 시작해보세요.',
     image: (
       <div className="flex items-center justify-center gap-4 py-2">
         {[PawPrint, Building2, HandHeart].map((Icon, i) => (
@@ -29,14 +29,14 @@ const steps = [
     icon: LayoutDashboard,
     color: 'bg-blue-600',
     title: '대시보드',
-    desc: '로그인하면 가장 먼저 대시보드가 보입니다.\n총 강아지 수, 입양 대기, 병원 중인 강아지, 케이지 현황을 한눈에 확인할 수 있습니다.',
+    desc: '로그인하면 가장 먼저 대시보드가 보입니다.\n전체 강아지 수, 보호 중, 병원, 임시 보호, 입양 현황을 한눈에 확인할 수 있습니다.',
     image: (
       <div className="grid grid-cols-2 gap-3 py-2">
         {[
-          { label: '전체 강아지', value: '24', color: 'bg-blue-50 text-blue-600' },
-          { label: '입양 대기', value: '12', color: 'bg-green-50 text-green-600' },
-          { label: '병원 중', value: '3', color: 'bg-orange-50 text-orange-600' },
-          { label: '빈 케이지', value: '8', color: 'bg-gray-50 text-gray-600' },
+          { label: '전체 강아지', value: '60', color: 'bg-blue-50 text-blue-600' },
+          { label: '보호 중', value: '42', color: 'bg-green-50 text-green-600' },
+          { label: '병원 중', value: '6', color: 'bg-orange-50 text-orange-600' },
+          { label: '입양 완료', value: '8', color: 'bg-purple-50 text-purple-600' },
         ].map((item, i) => (
           <div key={i} className={`${item.color} rounded-xl p-3 text-center`}>
             <p className="text-2xl font-bold">{item.value}</p>
@@ -49,23 +49,19 @@ const steps = [
   {
     icon: Building2,
     color: 'bg-purple-600',
-    title: '보호소 & 케이지 관리',
-    desc: '보호소 → 구역 → 케이지 순서로 구성되어 있습니다.\n케이지를 클릭하면 어떤 강아지가 있는지 확인하고, 빈 케이지에 강아지를 배정할 수 있습니다.',
+    title: '보호소별 빠른 목록 등록',
+    desc: '보호소를 선택하면 바로 강아지 목록이 보입니다.\n한 줄 빠른 추가 또는 목록 일괄 추가(엑셀 붙여넣기 포함)로 여러 마리를 한 번에 등록할 수 있습니다.',
     image: (
       <div className="space-y-2 py-2">
-        <div className="bg-gray-50 rounded-xl p-3 flex items-center gap-3">
-          <Building2 className="w-5 h-5 text-purple-500 flex-shrink-0" />
-          <div>
-            <p className="text-sm font-medium text-gray-800">서울 보호소</p>
-            <p className="text-xs text-gray-500">A구역 · B구역 · C구역</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-4 gap-1.5 px-2">
-          {['#1', '#2', '#3', '#4', '#5', '#6', '#7', '#8'].map((n, i) => (
-            <div key={i} className={`rounded-lg p-1.5 text-center text-xs font-bold border-2 ${i < 5 ? 'border-green-400 bg-green-50 text-green-700' : 'border-gray-200 bg-white text-gray-400'}`}>
-              {n}
+        <div className="bg-gray-50 rounded-xl p-3 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <Building2 className="w-5 h-5 text-purple-500 flex-shrink-0" />
+            <div>
+              <p className="text-sm font-medium text-gray-800">서울 보호소</p>
+              <p className="text-xs text-gray-500">빠른 추가 · 목록 일괄 추가</p>
             </div>
-          ))}
+          </div>
+          <span className="text-xs font-bold bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">20마리</span>
         </div>
       </div>
     ),

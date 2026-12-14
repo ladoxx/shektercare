@@ -1,18 +1,58 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import multer from 'multer';
 import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
 const prisma = new PrismaClient();
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const medicalUploadsDir = path.join(__dirname, '..', '..', 'uploads', 'medical');
+if (!fs.existsSync(medicalUploadsDir)) fs.mkdirSync(medicalUploadsDir, { recursive: true });
+
+const medicalStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, medicalUploadsDir),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    cb(null, `${uuidv4()}${ext}`);
+  },
+});
+
+const MEDICAL_ALLOWED_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+const MEDICAL_ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf']);
+
+const medicalUpload = multer({
+  storage: medicalStorage,
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (MEDICAL_ALLOWED_MIMES.has(file.mimetype) && MEDICAL_ALLOWED_EXTS.has(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('이미지(JPG, PNG, WEBP) 또는 PDF 파일만 업로드할 수 있습니다.'));
+    }
+  },
+});
+
 // GET /api/dogs
 router.get('/', authenticateToken, checkPermission('dog_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible, noRegistration } = req.query;
+    const { shelterId, sectionId, status, search, page = '1', limit = '50', fosterEligible, noRegistration, export: isExport } = req.query;
     const pageNum = Math.max(1, parseInt(page as string) || 1);
-    const limitNum = Math.min(200, Math.max(1, parseInt(limit as string) || 50));
+    const maxLimit = isExport === 'true' ? 5000 : 200;
+    const limitNum = Math.min(maxLimit, Math.max(1, parseInt(limit as string) || 50));
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = {};
@@ -171,6 +211,276 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
   }
 });
 
+// POST /api/dogs/bulk - 강아지 목록 일괄 등록
+router.post('/bulk', authenticateToken, checkPermission('dog_create'), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { shelterId, dogs } = req.body;
+
+    if (!shelterId) {
+      res.status(400).json({ error: '보호소를 선택해주세요.' });
+      return;
+    }
+
+    if (!Array.isArray(dogs) || dogs.length === 0) {
+      res.status(400).json({ error: '등록할 강아지 목록이 비어 있습니다.' });
+      return;
+    }
+
+    if (dogs.length > 200) {
+      res.status(400).json({ error: '한 번에 최대 200마리까지 등록할 수 있습니다.' });
+      return;
+    }
+
+    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능
+    if (
+      (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
+      req.user.shelterId && req.user.shelterId !== shelterId
+    ) {
+      res.status(403).json({ error: '자신의 보호소에만 강아지를 등록할 수 있습니다.' });
+      return;
+    }
+
+    const shelter = await prisma.shelter.findUnique({ where: { id: shelterId }, select: { id: true } });
+    if (!shelter) {
+      res.status(404).json({ error: '보호소를 찾을 수 없습니다.' });
+      return;
+    }
+
+    // 유효성 검사 및 정규화
+    const normalizedDogs: any[] = [];
+    const seenRegNums = new Set<string>();
+    const duplicateInBatch: string[] = [];
+
+    for (let i = 0; i < dogs.length; i++) {
+      const item = dogs[i];
+      const name = typeof item?.name === 'string' ? item.name.trim() : '';
+      if (!name) {
+        res.status(400).json({ error: `${i + 1}번째 행의 강아지 이름이 비어 있습니다.` });
+        return;
+      }
+
+      const normalizedRegNum = typeof item.registrationNumber === 'string' && item.registrationNumber.trim()
+        ? item.registrationNumber.trim()
+        : null;
+
+      if (normalizedRegNum) {
+        if (seenRegNums.has(normalizedRegNum)) {
+          duplicateInBatch.push(normalizedRegNum);
+        }
+        seenRegNums.add(normalizedRegNum);
+      }
+
+      const parsedAge = item.age !== undefined && item.age !== null && item.age !== ''
+        ? parseInt(String(item.age), 10)
+        : null;
+      const parsedWeight = item.weight !== undefined && item.weight !== null && item.weight !== ''
+        ? parseFloat(String(item.weight))
+        : null;
+
+      const ALLOWED_STATUSES = new Set(['IN_SHELTER', 'HOSPITAL', 'TREATMENT', 'QUARANTINE', 'FOSTER', 'ADOPTED', 'RETURNED']);
+      const statusVal = item.status ? String(item.status) : 'IN_SHELTER';
+      if (!ALLOWED_STATUSES.has(statusVal)) {
+        res.status(400).json({ error: `${i + 1}번째 행의 상태 값이 올바르지 않습니다: "${statusVal}"` });
+        return;
+      }
+
+      let arrivalDateObj = new Date();
+      if (item.arrivalDate) {
+        arrivalDateObj = new Date(item.arrivalDate);
+        if (Number.isNaN(arrivalDateObj.getTime())) {
+          res.status(400).json({ error: `${i + 1}번째 행의 입소일 형식이 올바르지 않습니다.` });
+          return;
+        }
+      }
+
+      normalizedDogs.push({
+        id: uuidv4(),
+        name,
+        photo: item.photo || null,
+        registrationNumber: normalizedRegNum,
+        breed: typeof item.breed === 'string' && item.breed.trim() ? item.breed.trim() : null,
+        gender: item.gender === 'FEMALE' ? 'FEMALE' : 'MALE',
+        age: parsedAge !== null && !Number.isNaN(parsedAge) ? parsedAge : null,
+        weight: parsedWeight !== null && !Number.isNaN(parsedWeight) ? parsedWeight : null,
+        color: typeof item.color === 'string' && item.color.trim() ? item.color.trim() : null,
+        character: typeof item.character === 'string' && item.character.trim() ? item.character.trim() : null,
+        healthStatus: typeof item.healthStatus === 'string' && item.healthStatus.trim() ? item.healthStatus.trim() : null,
+        vaccineStatus: typeof item.vaccineStatus === 'string' && item.vaccineStatus.trim() ? item.vaccineStatus.trim() : null,
+        neutered: Boolean(item.neutered),
+        arrivalDate: arrivalDateObj,
+        shelterId,
+        sectionId: null,
+        cageId: null,
+        status: statusVal,
+        specialCare: Boolean(item.specialCare),
+        notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : null,
+      });
+    }
+
+    if (duplicateInBatch.length > 0) {
+      res.status(409).json({ error: `목록 내 중복된 등록번호가 있습니다: ${duplicateInBatch.join(', ')}` });
+      return;
+    }
+
+    if (seenRegNums.size > 0) {
+      const existingDups = await prisma.dog.findMany({
+        where: { registrationNumber: { in: Array.from(seenRegNums) } },
+        select: { registrationNumber: true, name: true },
+      });
+      if (existingDups.length > 0) {
+        const dupList = existingDups.map(d => `"${d.registrationNumber}" (${d.name})`).join(', ');
+        res.status(409).json({ error: `이미 등록된 번호가 있습니다: ${dupList}` });
+        return;
+      }
+    }
+
+    const createdDogs = await prisma.$transaction(async (tx) => {
+      const results = [];
+      for (const dogData of normalizedDogs) {
+        const created = await tx.dog.create({
+          data: dogData,
+          include: {
+            shelter: { select: { id: true, name: true } },
+          },
+        });
+        await tx.dogStatusLog.create({
+          data: {
+            id: uuidv4(),
+            dogId: created.id,
+            status: created.status,
+            notes: '일괄 등록',
+            userId: req.user?.id,
+          },
+        });
+        results.push(created);
+      }
+      return results;
+    });
+
+    res.status(201).json({ createdCount: createdDogs.length, dogs: createdDogs });
+  } catch (error) {
+    console.error('Bulk create dogs error:', error);
+    res.status(500).json({ error: '일괄 등록 중 서버 오류가 발생했습니다.' });
+  }
+});
+
+// POST /api/dogs/bulk-action - 선택된 강아지 일괄 상태변경 / 보호소 이동 / 삭제
+router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { action, dogIds, status, newShelterId } = req.body;
+
+    if (!Array.isArray(dogIds) || dogIds.length === 0) {
+      res.status(400).json({ error: '대상 강아지를 선택해주세요.' });
+      return;
+    }
+
+    const role = req.user?.role;
+    const isAdmin = role === UserRole.SUPER_ADMIN || role === UserRole.SHELTER_ADMIN;
+    const isManager = role === UserRole.SHELTER_MANAGER;
+
+    if (!isAdmin && !isManager) {
+      res.status(403).json({ error: '일괄 작업 권한이 없습니다.' });
+      return;
+    }
+
+    const targetDogs = await prisma.dog.findMany({
+      where: {
+        id: { in: dogIds },
+        ...(isManager && req.user?.shelterId ? { shelterId: req.user.shelterId } : {}),
+      },
+      select: { id: true, status: true, shelterId: true },
+    });
+
+    if (targetDogs.length === 0) {
+      res.status(404).json({ error: '처리할 수 있는 강아지가 없습니다.' });
+      return;
+    }
+
+    const validIds = targetDogs.map(d => d.id);
+
+    if (action === 'status') {
+      const ALLOWED = new Set(['IN_SHELTER', 'HOSPITAL', 'TREATMENT', 'QUARANTINE', 'FOSTER']);
+      if (!status || !ALLOWED.has(status)) {
+        res.status(400).json({ error: '올바른 상태를 선택해주세요.' });
+        return;
+      }
+      await prisma.$transaction([
+        prisma.dog.updateMany({
+          where: { id: { in: validIds } },
+          data: {
+            status,
+            isHospital: status === 'HOSPITAL',
+            ...(status === 'HOSPITAL' ? { hospitalDate: new Date() } : {}),
+          },
+        }),
+        ...validIds.map(dogId =>
+          prisma.dogStatusLog.create({
+            data: {
+              id: uuidv4(),
+              dogId,
+              status,
+              notes: '일괄 상태 변경',
+              userId: req.user?.id,
+            },
+          })
+        ),
+      ]);
+      res.json({ updatedCount: validIds.length });
+      return;
+    }
+
+    if (action === 'transfer') {
+      if (!newShelterId) {
+        res.status(400).json({ error: '이동할 보호소를 선택해주세요.' });
+        return;
+      }
+      const toShelter = await prisma.shelter.findUnique({ where: { id: newShelterId }, select: { id: true, name: true } });
+      if (!toShelter) {
+        res.status(404).json({ error: '이동할 보호소를 찾을 수 없습니다.' });
+        return;
+      }
+      await prisma.$transaction([
+        prisma.dog.updateMany({
+          where: { id: { in: validIds } },
+          data: { shelterId: newShelterId, sectionId: null, cageId: null },
+        }),
+        ...targetDogs.map(d =>
+          prisma.dogStatusLog.create({
+            data: {
+              id: uuidv4(),
+              dogId: d.id,
+              status: d.status,
+              notes: `일괄 보호소 이동 → ${toShelter.name}`,
+              userId: req.user?.id,
+            },
+          })
+        ),
+      ]);
+      res.json({ updatedCount: validIds.length });
+      return;
+    }
+
+    if (action === 'delete') {
+      if (!isAdmin) {
+        res.status(403).json({ error: '일괄 삭제는 관리자만 가능합니다.' });
+        return;
+      }
+      const deleted = await prisma.dog.deleteMany({ where: { id: { in: validIds } } });
+      await prisma.adoptAnimal.updateMany({
+        where: { dogId: { in: validIds } },
+        data: { status: '비공개', dogId: null },
+      });
+      res.json({ deletedCount: deleted.count });
+      return;
+    }
+
+    res.status(400).json({ error: '지원하지 않는 작업입니다.' });
+  } catch (error) {
+    console.error('Bulk action error:', error);
+    res.status(500).json({ error: '일괄 처리 중 서버 오류가 발생했습니다.' });
+  }
+});
+
 // GET /api/dogs/hospital/list - 현재 병원 입원 중인 강아지 목록
 router.get('/hospital/list', authenticateToken, checkPermission('hospital_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -264,10 +574,10 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       }
     }
 
-    // 빈 문자열 → null 정규화
-    const normalizedRegNum = registrationNumber?.trim() || null;
+    // registrationNumber가 명시적으로 전달된 경우에만 정규화 및 중복 확인
+    const hasRegNumField = registrationNumber !== undefined;
+    const normalizedRegNum = hasRegNumField ? (registrationNumber?.trim() || null) : undefined;
 
-    // 등록번호 중복 확인 (자신 제외)
     if (normalizedRegNum) {
       const dup = await prisma.dog.findFirst({ where: { registrationNumber: normalizedRegNum, NOT: { id } } });
       if (dup) {
@@ -279,16 +589,23 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
     // shelterId 변경은 SUPER_ADMIN만 가능
     const resolvedShelterId = req.user?.role === UserRole.SUPER_ADMIN ? shelterId : undefined;
 
+    const resolvedAge = age === undefined
+      ? undefined
+      : (age === null || age === '' ? null : (Number.isNaN(parseInt(String(age), 10)) ? undefined : parseInt(String(age), 10)));
+    const resolvedWeight = weight === undefined
+      ? undefined
+      : (weight === null || weight === '' ? null : (Number.isNaN(parseFloat(String(weight))) ? undefined : parseFloat(String(weight))));
+
     const dog = await prisma.dog.update({
       where: { id },
       data: {
         name,
         photo,
-        registrationNumber: normalizedRegNum,
+        ...(hasRegNumField && { registrationNumber: normalizedRegNum }),
         breed,
         gender,
-        age: age ? parseInt(age) : undefined,
-        weight: weight ? parseFloat(weight) : undefined,
+        ...(resolvedAge !== undefined && { age: resolvedAge }),
+        ...(resolvedWeight !== undefined && { weight: resolvedWeight }),
         color,
         character,
         healthStatus,
@@ -334,6 +651,10 @@ router.delete('/:id', authenticateToken, checkPermission('dog_delete'), async (r
     }
 
     await prisma.dog.delete({ where: { id } });
+    await prisma.adoptAnimal.updateMany({
+      where: { dogId: id },
+      data: { status: '비공개', dogId: null },
+    });
     res.json({ message: '강아지 정보가 삭제되었습니다.' });
   } catch (error) {
     console.error('Delete dog error:', error);
@@ -577,6 +898,16 @@ router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), 
     await prisma.fosterRecord.updateMany({
       where: { dogId: id, status: 'ACTIVE' },
       data: { status: 'ENDED', endDate: new Date() },
+    });
+
+    // 연결된 CARE ADOPT 공개 프로필도 입양 완료로 동기화
+    await prisma.adoptAnimal.updateMany({
+      where: { dogId: id },
+      data: {
+        status: '입양 완료',
+        adopter: adopterName,
+        adoptDate: adoptionDate.toISOString().slice(0, 10),
+      },
     });
 
     const updatedDog = await prisma.dog.findUnique({
@@ -844,6 +1175,12 @@ router.post('/:id/deceased', authenticateToken,
       data: { status: 'ENDED', endDate: deathDate },
     });
 
+    // 연결된 CARE ADOPT 공개 프로필 자동 비공개 처리
+    await prisma.adoptAnimal.updateMany({
+      where: { dogId: id },
+      data: { status: '비공개' },
+    });
+
     const updatedDog = await prisma.dog.findUnique({
       where: { id },
       include: {
@@ -860,6 +1197,166 @@ router.post('/:id/deceased', authenticateToken,
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
 });
+
+// ── 병원 · 검사 기록 (Medical Records + Chart Images/PDF) ──
+
+// POST /api/dogs/:id/hospital-records/upload
+router.post(
+  '/:id/hospital-records/upload',
+  authenticateToken,
+  checkPermission('hospital_notes'),
+  medicalUpload.array('files', 10),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const files = (req.files as Express.Multer.File[]) || [];
+      if (files.length === 0) {
+        res.status(400).json({ error: '업로드할 파일을 선택해 주세요.' });
+        return;
+      }
+      const uploaded = files.map((f) => ({
+        url: `/uploads/medical/${f.filename}`,
+        name: Buffer.from(f.originalname, 'latin1').toString('utf8'),
+        type: f.mimetype === 'application/pdf' ? 'pdf' : 'image',
+      }));
+      res.status(201).json({ files: uploaded });
+    } catch (error) {
+      console.error('Medical file upload error:', error);
+      res.status(500).json({ error: '파일 업로드에 실패했습니다.' });
+    }
+  }
+);
+
+// POST /api/dogs/:id/hospital-records
+router.post(
+  '/:id/hospital-records',
+  authenticateToken,
+  checkPermission('hospital_notes'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { id } = req.params;
+      const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true } });
+      if (!dog) {
+        res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+        return;
+      }
+      const {
+        recordType,
+        hospitalName,
+        department,
+        doctorName,
+        hospitalDate,
+        returnDate,
+        reason,
+        diagnosis,
+        treatment,
+        notes,
+        attachments,
+      } = req.body || {};
+
+      const created = await prisma.hospitalRecord.create({
+        data: {
+          id: uuidv4(),
+          dogId: id,
+          recordType: String(recordType || '진료').trim(),
+          hospitalName: hospitalName ? String(hospitalName).trim() : null,
+          department: department ? String(department).trim() : null,
+          doctorName: doctorName ? String(doctorName).trim() : null,
+          hospitalDate: hospitalDate ? new Date(hospitalDate) : new Date(),
+          returnDate: returnDate ? new Date(returnDate) : null,
+          reason: reason ? String(reason).trim() : null,
+          diagnosis: diagnosis ? String(diagnosis).trim() : null,
+          treatment: treatment ? String(treatment).trim() : null,
+          notes: notes ? String(notes).trim() : null,
+          attachments: JSON.stringify(Array.isArray(attachments) ? attachments : []),
+        } as any,
+      });
+
+      res.status(201).json({ record: created });
+    } catch (error) {
+      console.error('Create hospital record error:', error);
+      res.status(500).json({ error: '진료 기록 저장에 실패했습니다.' });
+    }
+  }
+);
+
+// PUT /api/dogs/:id/hospital-records/:recordId
+router.put(
+  '/:id/hospital-records/:recordId',
+  authenticateToken,
+  checkPermission('hospital_notes'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { id, recordId } = req.params;
+      const existing = await prisma.hospitalRecord.findFirst({
+        where: { id: recordId, dogId: id },
+      });
+      if (!existing) {
+        res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
+        return;
+      }
+
+      const {
+        recordType,
+        hospitalName,
+        department,
+        doctorName,
+        hospitalDate,
+        returnDate,
+        reason,
+        diagnosis,
+        treatment,
+        notes,
+        attachments,
+      } = req.body || {};
+
+      const updated = await prisma.hospitalRecord.update({
+        where: { id: recordId },
+        data: {
+          ...(recordType !== undefined && { recordType: String(recordType).trim() }),
+          ...(hospitalName !== undefined && { hospitalName: hospitalName ? String(hospitalName).trim() : null }),
+          ...(department !== undefined && { department: department ? String(department).trim() : null }),
+          ...(doctorName !== undefined && { doctorName: doctorName ? String(doctorName).trim() : null }),
+          ...(hospitalDate !== undefined && { hospitalDate: hospitalDate ? new Date(hospitalDate) : existing.hospitalDate }),
+          ...(returnDate !== undefined && { returnDate: returnDate ? new Date(returnDate) : null }),
+          ...(reason !== undefined && { reason: reason ? String(reason).trim() : null }),
+          ...(diagnosis !== undefined && { diagnosis: diagnosis ? String(diagnosis).trim() : null }),
+          ...(treatment !== undefined && { treatment: treatment ? String(treatment).trim() : null }),
+          ...(notes !== undefined && { notes: notes ? String(notes).trim() : null }),
+          ...(attachments !== undefined && { attachments: JSON.stringify(Array.isArray(attachments) ? attachments : []) }),
+        } as any,
+      });
+
+      res.json({ record: updated });
+    } catch (error) {
+      console.error('Update hospital record error:', error);
+      res.status(500).json({ error: '진료 기록 수정에 실패했습니다.' });
+    }
+  }
+);
+
+// DELETE /api/dogs/:id/hospital-records/:recordId
+router.delete(
+  '/:id/hospital-records/:recordId',
+  authenticateToken,
+  checkPermission('hospital_notes'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { id, recordId } = req.params;
+      const existing = await prisma.hospitalRecord.findFirst({
+        where: { id: recordId, dogId: id },
+      });
+      if (!existing) {
+        res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
+        return;
+      }
+      await prisma.hospitalRecord.delete({ where: { id: recordId } });
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Delete hospital record error:', error);
+      res.status(500).json({ error: '진료 기록 삭제에 실패했습니다.' });
+    }
+  }
+);
 
 export default router;
 

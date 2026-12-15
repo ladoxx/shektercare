@@ -204,7 +204,11 @@ export default function ShelterMedicationBanner({
                   정기 투약 · 예방 일정
                 </h2>
                 {urgentCount > 0 && (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 whitespace-nowrap">
+                    <span className="relative flex w-2 h-2 flex-shrink-0">
+                      <span className="absolute inset-0 rounded-full bg-red-500 animate-urgent-dot" />
+                      <span className="relative inline-flex rounded-full w-2 h-2 bg-red-600" />
+                    </span>
                     투약 임박 {urgentCount}건
                   </span>
                 )}

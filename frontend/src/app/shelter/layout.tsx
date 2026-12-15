@@ -386,7 +386,9 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
 
         {/* Page Content */}
         <main className="flex-1 overflow-auto p-3 sm:p-4 md:p-6">
-          {children}
+          <div key={pathname} className="animate-page-enter">
+            {children}
+          </div>
         </main>
       </div>
     </div>

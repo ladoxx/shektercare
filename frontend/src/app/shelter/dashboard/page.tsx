@@ -49,8 +49,36 @@ export default function DashboardPage() {
 
   if (isLoading && !stats) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <LoadingSpinner size="lg" text="로딩 중..." />
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <div className="h-7 w-32 rounded-lg animate-shimmer" />
+            <div className="h-4 w-52 rounded-lg animate-shimmer" />
+          </div>
+          <div className="h-10 w-10 rounded-xl animate-shimmer" />
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3">
+              <div className="h-4 w-16 rounded animate-shimmer" />
+              <div className="h-7 w-12 rounded animate-shimmer" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 p-5 space-y-3">
+            <div className="h-5 w-36 rounded animate-shimmer" />
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-12 w-full rounded-xl animate-shimmer" />
+            ))}
+          </div>
+          <div className="bg-white rounded-2xl border border-gray-100 p-5 space-y-3">
+            <div className="h-5 w-28 rounded animate-shimmer" />
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-12 w-full rounded-xl animate-shimmer" />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -93,22 +121,22 @@ export default function DashboardPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-        <Link href="/shelter/shelters">
+        <Link href="/shelter/shelters" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 0 }}>
           <StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" />
         </Link>
-        <Link href="/shelter/dogs">
+        <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 1 }}>
           <StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" />
         </Link>
-        <Link href="/shelter/dogs">
+        <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 2 }}>
           <StatCard title="보호 중" value={stats.inShelterDogs ?? 0} icon={ShieldCheck} color="teal" />
         </Link>
-        <Link href="/shelter/hospital">
+        <Link href="/shelter/hospital" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 3 }}>
           <StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" />
         </Link>
-        <Link href="/shelter/adoption">
+        <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 4 }}>
           <StatCard title="임시 보호" value={stats.fosterDogs ?? 0} icon={HandHeart} color="purple" />
         </Link>
-        <Link href="/shelter/adoption">
+        <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 5 }}>
           <StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" />
         </Link>
       </div>

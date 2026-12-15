@@ -60,12 +60,12 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
     >
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-backdrop-in"
         onClick={onClose}
       />
       <div
         className={cn(
-          'relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh]',
+          'relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh] animate-modal-in',
           sizeClasses[size]
         )}
       >

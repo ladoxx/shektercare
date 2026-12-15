@@ -13,6 +13,7 @@ import AnimalDetailView, {
 import ApplicationModal, { PublicModalMode } from '@/components/public/adopt/ApplicationModal';
 import ProcessSection from '@/components/public/adopt/ProcessSection';
 import AdoptChatbot from '@/components/public/adopt/AdoptChatbot';
+import Reveal from '@/components/ui/Reveal';
 
 type FilterType = 'all' | 'foster' | 'adopt' | 'urgent' | 'dog' | 'cat';
 
@@ -492,7 +493,7 @@ export default function CareAdoptPublicPage() {
                 }}
               >
                 {loading ? (
-                  <div className="aspect-[4/3] rounded-[24px] bg-[#efedf8] animate-pulse" />
+                  <div className="aspect-[4/3] rounded-[24px] animate-shimmer" />
                 ) : heroAnimal ? (
                   <div className="group relative aspect-[4/3] rounded-[24px] overflow-hidden bg-[#efedf8] shadow-lg">
                     {/* Crossfading slides */}
@@ -759,11 +760,11 @@ export default function CareAdoptPublicPage() {
                     key={i}
                     className="rounded-[16px] border border-[#e8e6ee] overflow-hidden bg-white"
                   >
-                    <div className="aspect-[4/3] bg-[#efedf8] animate-pulse" />
+                    <div className="aspect-[4/3] animate-shimmer" />
                     <div className="p-4 space-y-2.5">
-                      <div className="h-5 w-1/2 bg-gray-200 rounded animate-pulse" />
-                      <div className="h-3.5 w-3/4 bg-gray-100 rounded animate-pulse" />
-                      <div className="h-3.5 w-2/3 bg-gray-100 rounded animate-pulse" />
+                      <div className="h-5 w-1/2 rounded animate-shimmer" />
+                      <div className="h-3.5 w-3/4 rounded animate-shimmer" />
+                      <div className="h-3.5 w-2/3 rounded animate-shimmer" />
                     </div>
                   </div>
                 ))}
@@ -801,14 +802,14 @@ export default function CareAdoptPublicPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-5">
-                {filteredAnimals.map((animal) => {
+                {filteredAnimals.map((animal, idx) => {
                   const isDone = animal.status === '입양 완료';
                   return (
+                    <Reveal key={animal.id} delay={Math.min((idx % 6) * 55, 275)} className="h-full">
                     <button
-                      key={animal.id}
                       type="button"
                       onClick={() => openDetail(animal)}
-                      className={`group text-left bg-white border border-[#e8e6ee] rounded-[18px] overflow-hidden hover:border-[#2d3082]/30 hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(45,48,130,0.08)] transition-all duration-300 flex flex-col ${
+                      className={`group w-full h-full text-left bg-white border border-[#e8e6ee] rounded-[18px] overflow-hidden hover:border-[#2d3082]/30 hover:-translate-y-1.5 hover:shadow-[0_14px_30px_rgba(45,48,130,0.10)] transition-all duration-300 flex flex-col ${
                         isDone ? 'opacity-75 grayscale-[20%]' : ''
                       }`}
                     >
@@ -857,6 +858,7 @@ export default function CareAdoptPublicPage() {
                         )}
                       </div>
                     </button>
+                    </Reveal>
                   );
                 })}
               </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Reveal from '@/components/ui/Reveal';
 import {
   CalendarHeart,
   Camera,
@@ -153,7 +154,8 @@ export default function ProcessSection({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Foster Card */}
-              <div className="rounded-[22px] bg-[#fdf8f2] border border-[#f0dfc9] p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <Reveal delay={0} className="h-full">
+              <div className="h-full rounded-[22px] bg-[#fdf8f2] border border-[#f0dfc9] p-5 sm:p-6 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:shadow-md transition-all duration-300">
                 <div className="space-y-3">
                   <span className="inline-block text-xs font-extrabold px-3 py-1 rounded-full bg-[#fff1dc] text-[#9a5414]">
                     임시보호 (Foster)
@@ -184,9 +186,11 @@ export default function ProcessSection({
                   임시보호 모집 아이들 보기 →
                 </button>
               </div>
+              </Reveal>
 
               {/* Adopt Card */}
-              <div className="rounded-[22px] bg-[#f4f3fb] border border-[#dcdaf0] p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <Reveal delay={90} className="h-full">
+              <div className="h-full rounded-[22px] bg-[#f4f3fb] border border-[#dcdaf0] p-5 sm:p-6 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:shadow-md transition-all duration-300">
                 <div className="space-y-3">
                   <span className="inline-block text-xs font-extrabold px-3 py-1 rounded-full bg-[#e6e4f7] text-[#2d3082]">
                     평생 입양 (Adopt)
@@ -217,6 +221,7 @@ export default function ProcessSection({
                   입양 가능한 아이들 보기 →
                 </button>
               </div>
+              </Reveal>
             </div>
           </div>
 
@@ -272,7 +277,8 @@ export default function ProcessSection({
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-0 lg:gap-5">
               {phases.map((phase, pIdx) => (
                 <React.Fragment key={phase.num}>
-                  <article className="rounded-[22px] bg-white border border-[#e8e6ee] shadow-[0_4px_20px_rgba(45,48,130,0.04)] overflow-hidden flex flex-col">
+                  <Reveal delay={pIdx * 100} className="h-full">
+                  <article className="h-full rounded-[22px] bg-white border border-[#e8e6ee] shadow-[0_4px_20px_rgba(45,48,130,0.04)] hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(45,48,130,0.08)] transition-all duration-300 overflow-hidden flex flex-col">
                     <div
                       className={`px-5 py-4 border-b border-[#e8e6ee]/80 flex items-center justify-between gap-2 ${phase.headerBg}`}
                     >
@@ -326,6 +332,7 @@ export default function ProcessSection({
                       </div>
                     </div>
                   </article>
+                  </Reveal>
 
                   {/* Mobile Vertical Connector Between Phase Cards */}
                   {pIdx < phases.length - 1 && (

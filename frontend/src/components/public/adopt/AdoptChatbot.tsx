@@ -406,7 +406,7 @@ export default function AdoptChatbot({
         <div
           role="dialog"
           aria-label="케어 입양·임보 상담 챗봇"
-          className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-40 w-[calc(100vw-1.5rem)] sm:w-[410px] h-[580px] max-h-[80dvh] bg-white rounded-2xl shadow-[0_20px_60px_-15px_rgba(27,27,53,0.35)] border border-[#e6e4f0] flex flex-col overflow-hidden animate-fade-in-up"
+          className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-40 w-[calc(100vw-1.5rem)] sm:w-[410px] h-[580px] max-h-[80dvh] bg-white rounded-2xl shadow-[0_20px_60px_-15px_rgba(27,27,53,0.35)] border border-[#e6e4f0] flex flex-col overflow-hidden animate-chat-pop"
         >
           {/* Header */}
           <div className="bg-gradient-to-r from-[#242770] to-[#343898] text-white px-4 py-3.5 flex items-center justify-between gap-2 flex-shrink-0">
@@ -598,10 +598,16 @@ export default function AdoptChatbot({
         type="button"
         aria-label={isOpen ? '챗봇 닫기' : '입양·임보 챗봇 열기'}
         onClick={() => setIsOpen((v) => !v)}
-        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 h-12 w-12 sm:w-auto sm:h-auto sm:px-5 sm:py-3 rounded-full bg-[#2d3082] text-white font-bold text-sm shadow-[0_10px_28px_rgba(45,48,130,0.38)] items-center justify-center gap-2 hover:bg-[#232568] active:scale-95 transition-all ${
+        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 h-12 w-12 sm:w-auto sm:h-auto sm:px-5 sm:py-3 rounded-full bg-[#2d3082] text-white font-bold text-sm shadow-[0_10px_28px_rgba(45,48,130,0.38)] items-center justify-center gap-2 hover:bg-[#232568] hover:-translate-y-0.5 active:scale-95 transition-all ${
           activeAnimal && !isOpen ? 'hidden md:inline-flex' : 'inline-flex'
         }`}
       >
+        {!isOpen && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-[#2d3082]/60 animate-chat-ring"
+          />
+        )}
         <span className="relative flex items-center justify-center">
           {isOpen ? (
             <X className="w-5 h-5" />

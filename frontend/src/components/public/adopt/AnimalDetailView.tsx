@@ -80,7 +80,12 @@ export function StatusTag({ status, compact = false }: { status: string; compact
     <span
       className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-full ${tone}`}
     >
-      {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+      {isUrgent && (
+        <span className="relative flex w-2 h-2 flex-shrink-0">
+          <span className="absolute inset-0 rounded-full bg-white animate-urgent-dot" />
+          <span className="relative inline-flex rounded-full w-2 h-2 bg-white" />
+        </span>
+      )}
       {label}
     </span>
   );

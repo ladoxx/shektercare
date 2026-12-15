@@ -307,10 +307,11 @@ router.get('/adopt-email-config', authenticateToken, requireRole(UserRole.SUPER_
 // PUT /api/system/adopt-email-config — 입양·임보 신청 알림 설정 저장 (단일 레코드 보장)
 router.put('/adopt-email-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { enabled, recipientUserIds, notifyTypes, subject, body } = req.body || {};
+    const { enabled, recipientUserIds, extraEmails, notifyTypes, subject, body } = req.body || {};
     const saved = await saveAdoptEmailConfig({
       ...(typeof enabled === 'boolean' ? { enabled } : {}),
       ...(Array.isArray(recipientUserIds) ? { recipientUserIds } : {}),
+      ...(extraEmails !== undefined ? { extraEmails } : {}),
       ...(Array.isArray(notifyTypes) ? { notifyTypes } : {}),
       ...(typeof subject === 'string' ? { subject } : {}),
       ...(typeof body === 'string' ? { body } : {}),
@@ -329,15 +330,20 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
       res.status(400).json({ error: 'SMTP 설정이 되어 있지 않습니다. 먼저 SMTP 탭에서 설정을 저장해 주세요.' });
       return;
     }
-    const { enabled, recipientUserIds, notifyTypes, subject, body } = req.body || {};
-    if (!Array.isArray(recipientUserIds) || recipientUserIds.length === 0) {
-      res.status(400).json({ error: '테스트 메일을 받을 수신자를 1명 이상 선택해 주세요.' });
+    const { enabled, recipientUserIds, extraEmails, notifyTypes, subject, body } = req.body || {};
+    const hasUserRecipients = Array.isArray(recipientUserIds) && recipientUserIds.length > 0;
+    const hasExtraRecipients = Array.isArray(extraEmails)
+      ? extraEmails.length > 0
+      : typeof extraEmails === 'string' && extraEmails.trim().length > 0;
+    if (!hasUserRecipients && !hasExtraRecipients) {
+      res.status(400).json({ error: '테스트 메일을 받을 수신자를 1명 이상 선택하거나 이메일을 입력해 주세요.' });
       return;
     }
     // Persist the current settings so real form submissions immediately use the same recipients & template
     const saved = await saveAdoptEmailConfig({
       ...(typeof enabled === 'boolean' ? { enabled } : {}),
-      recipientUserIds,
+      ...(Array.isArray(recipientUserIds) ? { recipientUserIds } : {}),
+      ...(extraEmails !== undefined ? { extraEmails } : {}),
       ...(Array.isArray(notifyTypes) ? { notifyTypes } : {}),
       ...(typeof subject === 'string' ? { subject } : {}),
       ...(typeof body === 'string' ? { body } : {}),
@@ -355,15 +361,28 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
       overrideConfig: {
         enabled: true,
         recipientUserIds: saved.recipientUserIds,
+        extraEmails: saved.extraEmails,
         subject: saved.subject,
         body: saved.body,
       },
     });
     if (result.sentCount === 0) {
-      res.status(400).json({ error: '선택한 사용자 중 유효한 이메일이 없습니다.' });
+      const firstErr = result.failedRecipients[0]?.error;
+      res.status(400).json({
+        error: firstErr
+          ? `메일 발송 실패: ${firstErr}`
+          : '선택한 사용자 중 유효한 이메일이 없습니다.',
+        failedRecipients: result.failedRecipients,
+      });
       return;
     }
-    res.json({ success: true, sentCount: result.sentCount, recipients: result.recipients, config: saved });
+    res.json({
+      success: true,
+      sentCount: result.sentCount,
+      recipients: result.recipients,
+      failedRecipients: result.failedRecipients,
+      config: saved,
+    });
   } catch (error: any) {
     console.error('Test adopt email error:', error);
     res.status(500).json({ error: error?.message || '테스트 메일 발송에 실패했습니다.' });

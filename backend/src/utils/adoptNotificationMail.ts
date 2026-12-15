@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { sendMail } from './mailer.js';
+import { getTransporter } from './mailer.js';
 
 const prisma = new PrismaClient();
 
@@ -9,16 +9,23 @@ const ADOPT_EMAIL_SECTION = 'email_adopt_application';
 export interface AdoptEmailConfig {
   enabled: boolean;
   recipientUserIds: string[];
+  extraEmails: string[];
   notifyTypes: string[];
   subject: string;
   body: string;
 }
 
+export interface FailedRecipient {
+  email: string;
+  error: string;
+}
+
 export interface LastAdoptMailStatus {
   at: string;
-  status: 'sent' | 'skipped' | 'error';
+  status: 'sent' | 'partial' | 'skipped' | 'error';
   detail: string;
   recipients?: string[];
+  failedRecipients?: FailedRecipient[];
 }
 
 let lastAdoptMailStatus: LastAdoptMailStatus | null = null;
@@ -30,6 +37,7 @@ export function getLastAdoptMailStatus(): LastAdoptMailStatus | null {
 export const DEFAULT_ADOPT_EMAIL_CONFIG: AdoptEmailConfig = {
   enabled: true,
   recipientUserIds: [],
+  extraEmails: [],
   notifyTypes: ['입양', '임시보호', '상담'],
   subject: '[CARE ADOPT] 새 {{type}} 신청 접수 — {{animalName}} ({{person}})',
   body: `<div style="font-family: 'Noto Sans KR', sans-serif; color: #24243a; line-height: 1.6; max-width: 640px;">
@@ -83,6 +91,28 @@ function renderTemplate(template: string, vars: Record<string, string>): string 
   return out;
 }
 
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeEmailList(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+    ? raw.split(/[\s,;]+/)
+    : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const cleaned = String(item || '').trim();
+    if (!cleaned || !SIMPLE_EMAIL_RE.test(cleaned)) continue;
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
 function normalizeConfig(parsed: any): AdoptEmailConfig {
   const allowedTypes = new Set(['입양', '임시보호', '상담']);
   const rawTypes = Array.isArray(parsed?.notifyTypes)
@@ -102,6 +132,7 @@ function normalizeConfig(parsed: any): AdoptEmailConfig {
   return {
     enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : true,
     recipientUserIds: rawRecipients as string[],
+    extraEmails: normalizeEmailList(parsed?.extraEmails),
     notifyTypes: rawTypes.length > 0 ? rawTypes : (Array.isArray(parsed?.notifyTypes) ? [] : DEFAULT_ADOPT_EMAIL_CONFIG.notifyTypes),
     subject: typeof parsed?.subject === 'string' && parsed.subject.trim()
       ? parsed.subject
@@ -113,7 +144,6 @@ function normalizeConfig(parsed: any): AdoptEmailConfig {
 }
 
 export async function getAdoptEmailConfig(): Promise<AdoptEmailConfig> {
-  // Fetch all rows (ordered by most recently updated) in case duplicate rows were created previously
   const rows = await prisma.websiteContent.findMany({
     where: { section: ADOPT_EMAIL_SECTION },
     orderBy: { updatedAt: 'desc' },
@@ -133,8 +163,9 @@ export async function getAdoptEmailConfig(): Promise<AdoptEmailConfig> {
 
   if (parsedConfigs.length === 0) return { ...DEFAULT_ADOPT_EMAIL_CONFIG };
 
-  // Prefer the most recently updated row that actually has recipients configured
-  const withRecipients = parsedConfigs.find((c) => c.recipientUserIds.length > 0);
+  const withRecipients = parsedConfigs.find(
+    (c) => c.recipientUserIds.length > 0 || c.extraEmails.length > 0
+  );
   return withRecipients || parsedConfigs[0];
 }
 
@@ -160,7 +191,6 @@ export async function saveAdoptEmailConfig(input: Partial<AdoptEmailConfig>): Pr
       },
     });
   } else {
-    // Update the primary row and remove any accidental duplicates
     const [primary, ...duplicates] = existingRows;
     await prisma.websiteContent.update({
       where: { id: primary.id },
@@ -188,7 +218,12 @@ export async function sendAdoptApplicationNotification(params: {
   answers: { label?: string; value?: string }[];
   createdAt?: Date;
   overrideConfig?: Partial<AdoptEmailConfig>;
-}): Promise<{ sentCount: number; recipients: string[]; skippedReason?: string }> {
+}): Promise<{
+  sentCount: number;
+  recipients: string[];
+  failedRecipients: FailedRecipient[];
+  skippedReason?: string;
+}> {
   const baseConfig = await getAdoptEmailConfig();
   const config: AdoptEmailConfig = { ...baseConfig, ...(params.overrideConfig || {}) };
   const isTest = Boolean(params.overrideConfig);
@@ -202,7 +237,7 @@ export async function sendAdoptApplicationNotification(params: {
         detail: reason,
       };
     }
-    return { sentCount: 0, recipients: [] as string[], skippedReason: reason };
+    return { sentCount: 0, recipients: [] as string[], failedRecipients: [] as FailedRecipient[], skippedReason: reason };
   };
 
   if (!config.enabled && !isTest) {
@@ -211,17 +246,33 @@ export async function sendAdoptApplicationNotification(params: {
   if (!isTest && !config.notifyTypes.includes(params.type)) {
     return recordSkip(`신청 유형("${params.type}")이 알림 대상(${config.notifyTypes.join(', ')})에 포함되지 않았습니다.`);
   }
-  if (!config.recipientUserIds.length) {
+
+  const userIds = Array.isArray(config.recipientUserIds) ? config.recipientUserIds : [];
+  const extraEmails = normalizeEmailList(config.extraEmails);
+
+  if (userIds.length === 0 && extraEmails.length === 0) {
     return recordSkip('선택·저장된 수신자가 없습니다. 시스템 관리에서 수신자를 선택하고 저장해 주세요.');
   }
 
-  const users = await prisma.user.findMany({
-    where: { id: { in: config.recipientUserIds }, isActive: true },
-    select: { email: true },
-  });
-  const emails = Array.from(new Set(users.map((u) => u.email).filter(Boolean)));
+  const users = userIds.length > 0
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds }, isActive: true },
+        select: { id: true, name: true, email: true },
+      })
+    : [];
+
+  const emails = normalizeEmailList([
+    ...users.map((u) => u.email),
+    ...extraEmails,
+  ]);
+
   if (emails.length === 0) {
-    return recordSkip('선택된 수신자 중 활성화된 이메일 주소가 없습니다.');
+    return recordSkip('선택된 수신자 중 유효한 이메일 주소가 없습니다.');
+  }
+
+  const transporter = getTransporter();
+  if (!transporter) {
+    return recordSkip('SMTP 설정이 되어 있지 않습니다.');
   }
 
   const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
@@ -252,34 +303,66 @@ export async function sendAdoptApplicationNotification(params: {
 
   const subject = renderTemplate(config.subject, subjectVars).replace(/[\r\n]+/g, ' ').trim();
   const html = renderTemplate(config.body, bodyVars);
+  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
 
-  try {
-    await sendMail({
-      to: emails.join(', '),
-      subject,
-      html,
-    });
-    console.log(`[AdoptNotificationMail] Sent (${params.type} / ${params.person}) -> ${emails.join(', ')}`);
-    if (!isTest) {
+  // Send individually to each recipient so SMTP servers never drop secondary recipients
+  // and one bad address cannot block delivery to the remaining recipients.
+  const sentRecipients: string[] = [];
+  const failedRecipients: FailedRecipient[] = [];
+
+  for (const email of emails) {
+    try {
+      const info = await transporter.sendMail({
+        from: fromAddress,
+        to: email,
+        subject,
+        html,
+      });
+      if (Array.isArray(info.rejected) && info.rejected.length > 0 && (!info.accepted || info.accepted.length === 0)) {
+        const msg = `SMTP 서버가 수신 거부함 (${info.response || 'rejected'})`;
+        console.error(`[AdoptNotificationMail] Rejected for ${email}: ${msg}`);
+        failedRecipients.push({ email, error: msg });
+      } else {
+        console.log(`[AdoptNotificationMail] Sent (${params.type} / ${params.person}) -> ${email}`);
+        sentRecipients.push(email);
+      }
+    } catch (err: any) {
+      const errMsg = err?.response || err?.message || String(err);
+      console.error(`[AdoptNotificationMail] SMTP error for ${email}:`, errMsg);
+      failedRecipients.push({ email, error: String(errMsg).slice(0, 200) });
+    }
+  }
+
+  if (!isTest) {
+    if (sentRecipients.length === emails.length) {
       lastAdoptMailStatus = {
         at: new Date().toISOString(),
         status: 'sent',
-        detail: `${params.type} 신청(${params.person}) 알림 발송 완료`,
-        recipients: emails,
+        detail: `${params.type} 신청(${params.person}) 알림 ${sentRecipients.length}명 전원 발송 완료`,
+        recipients: sentRecipients,
       };
-    }
-    return { sentCount: emails.length, recipients: emails };
-  } catch (err: any) {
-    const errMsg = err?.message || String(err);
-    console.error(`[AdoptNotificationMail] SMTP error (${params.type} / ${params.person}):`, err);
-    if (!isTest) {
+    } else if (sentRecipients.length > 0) {
+      lastAdoptMailStatus = {
+        at: new Date().toISOString(),
+        status: 'partial',
+        detail: `${emails.length}명 중 ${sentRecipients.length}명 발송 성공, ${failedRecipients.length}명 실패`,
+        recipients: sentRecipients,
+        failedRecipients,
+      };
+    } else {
       lastAdoptMailStatus = {
         at: new Date().toISOString(),
         status: 'error',
-        detail: `SMTP 발송 오류: ${errMsg}`,
-        recipients: emails,
+        detail: `전체 ${failedRecipients.length}명 발송 실패: ${failedRecipients[0]?.error || 'SMTP 오류'}`,
+        recipients: [],
+        failedRecipients,
       };
     }
-    throw err;
   }
+
+  return {
+    sentCount: sentRecipients.length,
+    recipients: sentRecipients,
+    failedRecipients,
+  };
 }

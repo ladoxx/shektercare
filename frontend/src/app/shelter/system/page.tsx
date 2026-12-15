@@ -64,6 +64,7 @@ export default function SystemPage() {
   type AdoptEmailTemplate = EmailTemplate & {
     enabled: boolean;
     recipientUserIds: string[];
+    extraEmailsText: string;
     notifyTypes: string[];
   };
   const [activeEmailTab, setActiveEmailTab] = useState<'reset' | 'backup' | 'adopt'>('reset');
@@ -73,9 +74,10 @@ export default function SystemPage() {
   const [recipientSearch, setRecipientSearch] = useState('');
   const [lastAdoptMailStatus, setLastAdoptMailStatus] = useState<{
     at: string;
-    status: 'sent' | 'skipped' | 'error';
+    status: 'sent' | 'partial' | 'skipped' | 'error';
     detail: string;
     recipients?: string[];
+    failedRecipients?: { email: string; error: string }[];
   } | null>(null);
   const [resetTmpl, setResetTmpl] = useState<EmailTemplate>({
     id: null,
@@ -91,6 +93,7 @@ export default function SystemPage() {
     id: null,
     enabled: true,
     recipientUserIds: [],
+    extraEmailsText: '',
     notifyTypes: ['입양', '임시보호', '상담'],
     subject: '[CARE ADOPT] 새 {{type}} 신청 접수 — {{animalName}} ({{person}})',
     body: `<div style="font-family: 'Noto Sans KR', sans-serif; color: #24243a; line-height: 1.6; max-width: 640px;">
@@ -175,6 +178,7 @@ export default function SystemPage() {
             id: 'adopt-email-config',
             enabled: typeof cfg.enabled === 'boolean' ? cfg.enabled : true,
             recipientUserIds: Array.isArray(cfg.recipientUserIds) ? cfg.recipientUserIds : [],
+            extraEmailsText: Array.isArray(cfg.extraEmails) ? cfg.extraEmails.join(', ') : '',
             notifyTypes: Array.isArray(cfg.notifyTypes) ? cfg.notifyTypes : ['입양', '임시보호', '상담'],
             subject: cfg.subject || prev.subject,
             body: cfg.body || prev.body,
@@ -281,12 +285,23 @@ export default function SystemPage() {
         const res = await api.put('/system/adopt-email-config', {
           enabled: adoptTmpl.enabled,
           recipientUserIds: adoptTmpl.recipientUserIds,
+          extraEmails: adoptTmpl.extraEmailsText,
           notifyTypes: adoptTmpl.notifyTypes,
           subject: adoptTmpl.subject,
           body: adoptTmpl.body,
         });
         if (res.data?.config) {
-          setAdoptTmpl(prev => ({ ...prev, id: 'adopt-email-config', ...res.data.config }));
+          const cfg = res.data.config;
+          setAdoptTmpl(prev => ({
+            ...prev,
+            id: 'adopt-email-config',
+            enabled: cfg.enabled,
+            recipientUserIds: cfg.recipientUserIds || [],
+            extraEmailsText: Array.isArray(cfg.extraEmails) ? cfg.extraEmails.join(', ') : '',
+            notifyTypes: cfg.notifyTypes || prev.notifyTypes,
+            subject: cfg.subject || prev.subject,
+            body: cfg.body || prev.body,
+          }));
         }
         toast.success('입양·임보 알림 설정이 저장되었습니다.');
       } else {
@@ -302,8 +317,8 @@ export default function SystemPage() {
   };
 
   const handleSendTestAdoptEmail = async () => {
-    if (adoptTmpl.recipientUserIds.length === 0) {
-      toast.error('먼저 수신자를 1명 이상 선택해 주세요.');
+    if (adoptTmpl.recipientUserIds.length === 0 && !adoptTmpl.extraEmailsText.trim()) {
+      toast.error('먼저 수신자를 1명 이상 선택하거나 이메일을 입력해 주세요.');
       return;
     }
     setSendingTestEmail(true);
@@ -311,11 +326,21 @@ export default function SystemPage() {
       const res = await api.post('/system/test-adopt-email', {
         enabled: adoptTmpl.enabled,
         recipientUserIds: adoptTmpl.recipientUserIds,
+        extraEmails: adoptTmpl.extraEmailsText,
         notifyTypes: adoptTmpl.notifyTypes,
         subject: adoptTmpl.subject,
         body: adoptTmpl.body,
       });
-      toast.success(`설정을 저장하고 테스트 메일을 ${res.data?.sentCount || 1}명에게 발송했습니다.`);
+      const failed = Array.isArray(res.data?.failedRecipients) ? res.data.failedRecipients : [];
+      const sentList = Array.isArray(res.data?.recipients) ? res.data.recipients : [];
+      if (failed.length > 0) {
+        toast.error(
+          `${sentList.length}명 발송 성공, ${failed.length}명 실패 (${failed.map((f: any) => `${f.email}: ${f.error}`).join(' / ')})`,
+          { duration: 7000 }
+        );
+      } else {
+        toast.success(`설정 저장 완료! 테스트 메일을 ${sentList.length || res.data?.sentCount || 1}명에게 개별 발송했습니다.`);
+      }
     } catch (e: any) {
       toast.error(e?.response?.data?.error || '테스트 메일 발송에 실패했습니다.');
     } finally {
@@ -750,7 +775,7 @@ export default function SystemPage() {
                       className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
                         lastAdoptMailStatus.status === 'sent'
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : lastAdoptMailStatus.status === 'skipped'
+                          : lastAdoptMailStatus.status === 'skipped' || lastAdoptMailStatus.status === 'partial'
                           ? 'bg-amber-50 border-amber-200 text-amber-800'
                           : 'bg-red-50 border-red-200 text-red-800'
                       }`}
@@ -766,7 +791,12 @@ export default function SystemPage() {
                         </p>
                         <p className="mt-0.5">{lastAdoptMailStatus.detail}</p>
                         {lastAdoptMailStatus.recipients && lastAdoptMailStatus.recipients.length > 0 && (
-                          <p className="mt-0.5 opacity-80">수신: {lastAdoptMailStatus.recipients.join(', ')}</p>
+                          <p className="mt-0.5 opacity-80">성공: {lastAdoptMailStatus.recipients.join(', ')}</p>
+                        )}
+                        {lastAdoptMailStatus.failedRecipients && lastAdoptMailStatus.failedRecipients.length > 0 && (
+                          <p className="mt-0.5 text-red-700 font-medium">
+                            실패: {lastAdoptMailStatus.failedRecipients.map(f => `${f.email} (${f.error})`).join(', ')}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -910,6 +940,36 @@ export default function SystemPage() {
                       {systemUsers.length === 0 && (
                         <p className="p-4 text-center text-xs text-gray-400">등록된 사용자가 없습니다.</p>
                       )}
+                    </div>
+
+                    {/* Selected recipients preview */}
+                    {adoptTmpl.recipientUserIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {systemUsers
+                          .filter(u => adoptTmpl.recipientUserIds.includes(u.id) && u.email)
+                          .map(u => (
+                            <span
+                              key={u.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-korean-50 border border-korean-200 text-korean-700 text-xs font-medium"
+                            >
+                              {u.name} ({u.email})
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                    {/* Extra manual email addresses */}
+                    <div className="pt-1">
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        추가 수신 이메일 (선택 · 쉼표로 구분)
+                      </label>
+                      <input
+                        type="text"
+                        value={adoptTmpl.extraEmailsText}
+                        onChange={e => setAdoptTmpl(t => ({ ...t, extraEmailsText: e.target.value }))}
+                        placeholder="예: team@fromcare.org, manager@gmail.com"
+                        className="w-full border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500"
+                      />
                     </div>
                   </div>
 
@@ -1072,7 +1132,7 @@ export default function SystemPage() {
               <button
                 type="button"
                 onClick={handleSendTestAdoptEmail}
-                disabled={sendingTestEmail || adoptTmpl.recipientUserIds.length === 0}
+                disabled={sendingTestEmail || (adoptTmpl.recipientUserIds.length === 0 && !adoptTmpl.extraEmailsText.trim())}
                 className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-gray-50 text-korean-600 border border-korean-200 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
               >
                 {sendingTestEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

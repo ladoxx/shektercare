@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { adoptPortalApi, uploadApi } from '@/lib/api';
 import { HOME_CHECKLIST, todayStr } from '@/lib/adoptConfig';
 import Button from '@/components/ui/Button';
-import { Check, Copy, Upload, X } from 'lucide-react';
+import { Check, Copy, FileDown, Loader2, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { INPUT_CLS, LABEL_CLS, StatusBadge } from './shared';
 
@@ -36,6 +36,7 @@ export default function ApplicationCasePanel({
   onRefresh,
 }: ApplicationCasePanelProps) {
   const [step, setStep] = useState<CaseStep>(1);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Step 2: Call note form
   const [callMethod, setCallMethod] = useState('전화');
@@ -123,6 +124,20 @@ export default function ApplicationCasePanel({
   }, [application.id, currentUserName]);
 
   const smsTemplate = `[동물권단체 케어] ${application.person}님, 전화상담에 응해주셔서 감사합니다. 아이가 생활할 거실, 현관, 창문 방충망·안전문 상태가 잘 보이는 가정환경 사진을 회신해 주세요. 확인 후 내부 검토를 진행하겠습니다.`;
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const ymd = (application.createdAt || '').slice(0, 10).replace(/-/g, '') || todayStr().replace(/-/g, '');
+      const filename = `CARE_${application.type || '신청'}신청서_${animalName || '미지정'}_${application.person || '신청자'}_${ymd}.pdf`;
+      await adoptPortalApi.downloadApplicationPdf(application.id, filename);
+      toast.success('PDF 파일이 다운로드되었습니다.');
+    } catch {
+      toast.error('PDF 다운로드에 실패했습니다.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const handleCopySms = async () => {
     try {
@@ -366,16 +381,31 @@ export default function ApplicationCasePanel({
             {application.createdAt?.slice(0, 10)}
           </p>
         </div>
-        {onClose && (
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           <button
             type="button"
-            onClick={onClose}
-            aria-label="상세 닫기"
-            className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-korean-200 bg-korean-50 hover:bg-korean-100 text-korean-700 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50"
           >
-            <X className="w-5 h-5" />
+            {downloadingPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileDown className="w-3.5 h-3.5" />
+            )}
+            PDF 저장
           </button>
-        )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="상세 닫기"
+              className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors flex-shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 5-Step Progressive Disclosure Stepper */}

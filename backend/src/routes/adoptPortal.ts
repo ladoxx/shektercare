@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import { sendAdoptApplicationNotification } from '../utils/adoptNotificationMail.js';
+import { buildAdoptPdfFilename, generateAdoptApplicationPdf } from '../utils/adoptApplicationPdf.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -203,12 +204,16 @@ router.post('/public/applications', publicApplyLimiter, async (req, res: Respons
       },
     });
 
-    // Fire-and-forget SMTP notification email to selected recipients
+    // Fire-and-forget SMTP notification email (with PDF attachment) to selected recipients
     sendAdoptApplicationNotification({
+      applicationId: created.id,
       type: resolvedType,
       animalName: resolvedAnimalName || '미지정',
       person: created.person,
       phone: created.phone,
+      time: created.time || undefined,
+      duration: created.duration || undefined,
+      reason: created.reason || undefined,
       answers: Array.isArray(answers) ? answers : [],
       createdAt: created.createdAt,
     }).catch((mailErr) => {
@@ -891,6 +896,67 @@ router.delete(
       }
       console.error('Delete task error:', error);
       res.status(500).json({ error: '일정 삭제에 실패했습니다.' });
+    }
+  }
+);
+
+// GET /api/adopt-portal/applications/:id/pdf — 신청서 PDF 다운로드
+router.get(
+  '/applications/:id/pdf',
+  authenticateToken,
+  checkPermission('adopt_portal_view'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const appRecord = await prisma.adoptApplication.findUnique({
+        where: { id: req.params.id },
+      });
+      if (!appRecord) {
+        res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+
+      let animalName = '미지정';
+      if (appRecord.animalId) {
+        const animal = await prisma.adoptAnimal.findUnique({
+          where: { id: appRecord.animalId },
+          select: { name: true },
+        });
+        if (animal?.name) animalName = animal.name;
+      } else {
+        const vals = safeJson<Record<string, any>>(appRecord.values, {});
+        if (vals.animalName) animalName = String(vals.animalName);
+      }
+
+      const answers = safeJson<{ label?: string; value?: string }[]>(appRecord.answers, []);
+      const pdfBuffer = await generateAdoptApplicationPdf({
+        applicationId: appRecord.id,
+        type: appRecord.type,
+        animalName,
+        person: appRecord.person,
+        phone: appRecord.phone,
+        time: appRecord.time || undefined,
+        duration: appRecord.duration || undefined,
+        reason: appRecord.reason || undefined,
+        answers,
+        createdAt: appRecord.createdAt,
+      });
+
+      const filename = buildAdoptPdfFilename({
+        type: appRecord.type,
+        animalName,
+        person: appRecord.person,
+        createdAt: appRecord.createdAt,
+      });
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="application.pdf"; filename*=UTF-8''${encodeURIComponent(filename)}`
+      );
+      res.send(pdfBuffer);
+    } catch (error) {
+      console.error('Download application PDF error:', error);
+      res.status(500).json({ error: 'PDF 생성 중 오류가 발생했습니다.' });
     }
   }
 );

@@ -251,6 +251,8 @@ export const adoptPortalApi = {
   deleteAnimal: (id: string) => api.delete(`/adopt-portal/animals/${id}`).then(r => r.data),
   updateApplication: (id: string, data: any) => api.put(`/adopt-portal/applications/${id}`, data).then(r => r.data),
   deleteApplication: (id: string) => api.delete(`/adopt-portal/applications/${id}`).then(r => r.data),
+  downloadApplicationPdf: (id: string, filename: string) =>
+    downloadBlob(`${getApiUrl()}/adopt-portal/applications/${encodeURIComponent(id)}/pdf`, filename),
   finishHandoff: (id: string, data: any) => api.post(`/adopt-portal/applications/${id}/finish-handoff`, data).then(r => r.data),
   createNote: (data: any) => api.post('/adopt-portal/notes', data).then(r => r.data),
   createTask: (data: any) => api.post('/adopt-portal/tasks', data).then(r => r.data),

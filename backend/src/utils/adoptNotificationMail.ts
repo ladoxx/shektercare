@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { getFormattedFrom, getTransporter, htmlToPlainText, wrapHtmlDocument } from './mailer.js';
+import { buildAdoptPdfFilename, generateAdoptApplicationPdf } from './adoptApplicationPdf.js';
 
 const prisma = new PrismaClient();
 
@@ -211,10 +212,14 @@ export async function saveAdoptEmailConfig(input: Partial<AdoptEmailConfig>): Pr
 }
 
 export async function sendAdoptApplicationNotification(params: {
+  applicationId?: string;
   type: string;
   animalName: string;
   person: string;
   phone: string;
+  time?: string;
+  duration?: string;
+  reason?: string;
   answers: { label?: string; value?: string }[];
   createdAt?: Date;
   overrideConfig?: Partial<AdoptEmailConfig>;
@@ -308,6 +313,38 @@ export async function sendAdoptApplicationNotification(params: {
   const fromAddress = getFormattedFrom('동물권단체 케어 (CARE)');
   const replyToAddress = (process.env.SMTP_USER || process.env.SMTP_FROM || '').trim() || undefined;
 
+  // Generate PDF attachment of the application form (never block email if PDF fails)
+  let pdfAttachments: { filename: string; content: Buffer; contentType: string }[] = [];
+  try {
+    const pdfBuffer = await generateAdoptApplicationPdf({
+      applicationId: params.applicationId,
+      type: params.type,
+      animalName: params.animalName || '미지정',
+      person: params.person,
+      phone: params.phone,
+      time: params.time,
+      duration: params.duration,
+      reason: params.reason,
+      answers: params.answers,
+      createdAt: params.createdAt,
+    });
+    const pdfFilename = buildAdoptPdfFilename({
+      type: params.type,
+      animalName: params.animalName || '미지정',
+      person: params.person,
+      createdAt: params.createdAt,
+    });
+    pdfAttachments = [
+      {
+        filename: pdfFilename,
+        content: pdfBuffer,
+        contentType: 'application/pdf',
+      },
+    ];
+  } catch (pdfErr) {
+    console.error('[AdoptNotificationMail] PDF generation failed (sending email without attachment):', pdfErr);
+  }
+
   // Send individually to each recipient so SMTP servers never drop secondary recipients
   // and one bad address cannot block delivery to the remaining recipients.
   const sentRecipients: string[] = [];
@@ -322,6 +359,7 @@ export async function sendAdoptApplicationNotification(params: {
         subject,
         text,
         html,
+        attachments: pdfAttachments,
       });
       if (Array.isArray(info.rejected) && info.rejected.length > 0 && (!info.accepted || info.accepted.length === 0)) {
         const msg = `SMTP 서버가 수신 거부함 (${info.response || 'rejected'})`;

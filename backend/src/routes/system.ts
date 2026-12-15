@@ -2,7 +2,12 @@ import { Router, Response } from 'express';
 import { execFile, spawn } from 'child_process';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
-import { sendAdoptApplicationNotification } from '../utils/adoptNotificationMail.js';
+import {
+  getAdoptEmailConfig,
+  getLastAdoptMailStatus,
+  saveAdoptEmailConfig,
+  sendAdoptApplicationNotification,
+} from '../utils/adoptNotificationMail.js';
 import { getTransporter } from '../utils/mailer.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -288,6 +293,35 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
   }
 });
 
+// GET /api/system/adopt-email-config — 입양·임보 신청 알림 설정 조회 (중복 정리 포함)
+router.get('/adopt-email-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const config = await getAdoptEmailConfig();
+    res.json({ config, lastStatus: getLastAdoptMailStatus() });
+  } catch (error) {
+    console.error('Get adopt email config error:', error);
+    res.status(500).json({ error: '알림 설정을 불러오지 못했습니다.' });
+  }
+});
+
+// PUT /api/system/adopt-email-config — 입양·임보 신청 알림 설정 저장 (단일 레코드 보장)
+router.put('/adopt-email-config', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { enabled, recipientUserIds, notifyTypes, subject, body } = req.body || {};
+    const saved = await saveAdoptEmailConfig({
+      ...(typeof enabled === 'boolean' ? { enabled } : {}),
+      ...(Array.isArray(recipientUserIds) ? { recipientUserIds } : {}),
+      ...(Array.isArray(notifyTypes) ? { notifyTypes } : {}),
+      ...(typeof subject === 'string' ? { subject } : {}),
+      ...(typeof body === 'string' ? { body } : {}),
+    });
+    res.json({ success: true, config: saved });
+  } catch (error) {
+    console.error('Save adopt email config error:', error);
+    res.status(500).json({ error: '알림 설정 저장에 실패했습니다.' });
+  }
+});
+
 // POST /api/system/test-adopt-email — 입양·임보 신청 알림 테스트 메일 발송
 router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -295,11 +329,19 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
       res.status(400).json({ error: 'SMTP 설정이 되어 있지 않습니다. 먼저 SMTP 탭에서 설정을 저장해 주세요.' });
       return;
     }
-    const { recipientUserIds, subject, body } = req.body || {};
+    const { enabled, recipientUserIds, notifyTypes, subject, body } = req.body || {};
     if (!Array.isArray(recipientUserIds) || recipientUserIds.length === 0) {
       res.status(400).json({ error: '테스트 메일을 받을 수신자를 1명 이상 선택해 주세요.' });
       return;
     }
+    // Persist the current settings so real form submissions immediately use the same recipients & template
+    const saved = await saveAdoptEmailConfig({
+      ...(typeof enabled === 'boolean' ? { enabled } : {}),
+      recipientUserIds,
+      ...(Array.isArray(notifyTypes) ? { notifyTypes } : {}),
+      ...(typeof subject === 'string' ? { subject } : {}),
+      ...(typeof body === 'string' ? { body } : {}),
+    });
     const result = await sendAdoptApplicationNotification({
       type: '입양',
       animalName: '찐빵 (테스트)',
@@ -312,16 +354,16 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
       ],
       overrideConfig: {
         enabled: true,
-        recipientUserIds,
-        ...(subject ? { subject } : {}),
-        ...(body ? { body } : {}),
+        recipientUserIds: saved.recipientUserIds,
+        subject: saved.subject,
+        body: saved.body,
       },
     });
     if (result.sentCount === 0) {
       res.status(400).json({ error: '선택한 사용자 중 유효한 이메일이 없습니다.' });
       return;
     }
-    res.json({ success: true, sentCount: result.sentCount, recipients: result.recipients });
+    res.json({ success: true, sentCount: result.sentCount, recipients: result.recipients, config: saved });
   } catch (error: any) {
     console.error('Test adopt email error:', error);
     res.status(500).json({ error: error?.message || '테스트 메일 발송에 실패했습니다.' });

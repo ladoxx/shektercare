@@ -71,6 +71,12 @@ export default function SystemPage() {
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [systemUsers, setSystemUsers] = useState<any[]>([]);
   const [recipientSearch, setRecipientSearch] = useState('');
+  const [lastAdoptMailStatus, setLastAdoptMailStatus] = useState<{
+    at: string;
+    status: 'sent' | 'skipped' | 'error';
+    detail: string;
+    recipients?: string[];
+  } | null>(null);
   const [resetTmpl, setResetTmpl] = useState<EmailTemplate>({
     id: null,
     subject: '[ShelterCare] 비밀번호 재설정',
@@ -160,34 +166,22 @@ export default function SystemPage() {
         setBackupTmpl(t => ({ ...t, id: created.data.id }));
       }
 
-      const adoptItem = all.find((c: any) => c.section === 'email_adopt_application');
-      if (adoptItem) {
-        try {
-          const d = JSON.parse(adoptItem.content || '{}');
+      // Load adopt notification config via dedicated endpoint (auto-deduplicates rows)
+      try {
+        const adoptCfgRes = await api.get('/system/adopt-email-config');
+        const cfg = adoptCfgRes.data?.config;
+        if (cfg) {
           setAdoptTmpl(prev => ({
-            id: adoptItem.id,
-            enabled: typeof d.enabled === 'boolean' ? d.enabled : true,
-            recipientUserIds: Array.isArray(d.recipientUserIds) ? d.recipientUserIds : [],
-            notifyTypes: Array.isArray(d.notifyTypes) ? d.notifyTypes : ['입양', '임시보호', '상담'],
-            subject: d.subject || prev.subject,
-            body: d.body || prev.body,
+            id: 'adopt-email-config',
+            enabled: typeof cfg.enabled === 'boolean' ? cfg.enabled : true,
+            recipientUserIds: Array.isArray(cfg.recipientUserIds) ? cfg.recipientUserIds : [],
+            notifyTypes: Array.isArray(cfg.notifyTypes) ? cfg.notifyTypes : ['입양', '임시보호', '상담'],
+            subject: cfg.subject || prev.subject,
+            body: cfg.body || prev.body,
           }));
-        } catch { setAdoptTmpl(t => ({ ...t, id: adoptItem.id })); }
-      } else {
-        const created = await api.post('/content', {
-          section: 'email_adopt_application',
-          title: '입양·임보 신청 알림 이메일',
-          content: JSON.stringify({
-            enabled: adoptTmpl.enabled,
-            recipientUserIds: adoptTmpl.recipientUserIds,
-            notifyTypes: adoptTmpl.notifyTypes,
-            subject: adoptTmpl.subject,
-            body: adoptTmpl.body,
-          }),
-          isVisible: false,
-        });
-        setAdoptTmpl(t => ({ ...t, id: created.data.id }));
-      }
+        }
+        setLastAdoptMailStatus(adoptCfgRes.data?.lastStatus || null);
+      } catch {}
 
       // Load users for recipient selection
       try {
@@ -281,24 +275,28 @@ export default function SystemPage() {
   };
 
   const handleSaveEmailTemplate = async (type: 'reset' | 'backup' | 'adopt') => {
-    const tmpl = type === 'reset' ? resetTmpl : type === 'backup' ? backupTmpl : adoptTmpl;
-    if (!tmpl.id) { toast.error('템플릿 ID를 찾을 수 없습니다.'); return; }
     setEmailSaving(true);
     try {
-      const payload =
-        type === 'adopt'
-          ? {
-              enabled: adoptTmpl.enabled,
-              recipientUserIds: adoptTmpl.recipientUserIds,
-              notifyTypes: adoptTmpl.notifyTypes,
-              subject: adoptTmpl.subject,
-              body: adoptTmpl.body,
-            }
-          : { subject: tmpl.subject, body: tmpl.body };
-      await api.put(`/content/${tmpl.id}`, {
-        content: JSON.stringify(payload),
-      });
-      toast.success('저장되었습니다.');
+      if (type === 'adopt') {
+        const res = await api.put('/system/adopt-email-config', {
+          enabled: adoptTmpl.enabled,
+          recipientUserIds: adoptTmpl.recipientUserIds,
+          notifyTypes: adoptTmpl.notifyTypes,
+          subject: adoptTmpl.subject,
+          body: adoptTmpl.body,
+        });
+        if (res.data?.config) {
+          setAdoptTmpl(prev => ({ ...prev, id: 'adopt-email-config', ...res.data.config }));
+        }
+        toast.success('입양·임보 알림 설정이 저장되었습니다.');
+      } else {
+        const tmpl = type === 'reset' ? resetTmpl : backupTmpl;
+        if (!tmpl.id) { toast.error('템플릿 ID를 찾을 수 없습니다.'); setEmailSaving(false); return; }
+        await api.put(`/content/${tmpl.id}`, {
+          content: JSON.stringify({ subject: tmpl.subject, body: tmpl.body }),
+        });
+        toast.success('저장되었습니다.');
+      }
     } catch { toast.error('저장에 실패했습니다.'); }
     finally { setEmailSaving(false); }
   };
@@ -311,11 +309,13 @@ export default function SystemPage() {
     setSendingTestEmail(true);
     try {
       const res = await api.post('/system/test-adopt-email', {
+        enabled: adoptTmpl.enabled,
         recipientUserIds: adoptTmpl.recipientUserIds,
+        notifyTypes: adoptTmpl.notifyTypes,
         subject: adoptTmpl.subject,
         body: adoptTmpl.body,
       });
-      toast.success(`테스트 메일을 ${res.data?.sentCount || 1}명에게 발송했습니다.`);
+      toast.success(`설정을 저장하고 테스트 메일을 ${res.data?.sentCount || 1}명에게 발송했습니다.`);
     } catch (e: any) {
       toast.error(e?.response?.data?.error || '테스트 메일 발송에 실패했습니다.');
     } finally {
@@ -745,6 +745,32 @@ export default function SystemPage() {
               </div>
               {activeEmailTab === 'adopt' ? (
                 <div className="space-y-5">
+                  {lastAdoptMailStatus && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                        lastAdoptMailStatus.status === 'sent'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : lastAdoptMailStatus.status === 'skipped'
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }`}
+                    >
+                      {lastAdoptMailStatus.status === 'sent' ? (
+                        <CheckCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <p className="font-semibold">
+                          최근 신청서 알림 발송 결과 ({new Date(lastAdoptMailStatus.at).toLocaleString('ko-KR')})
+                        </p>
+                        <p className="mt-0.5">{lastAdoptMailStatus.detail}</p>
+                        {lastAdoptMailStatus.recipients && lastAdoptMailStatus.recipients.length > 0 && (
+                          <p className="mt-0.5 opacity-80">수신: {lastAdoptMailStatus.recipients.join(', ')}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {/* Enable toggle */}
                   <div className="flex items-center justify-between p-3.5 rounded-xl bg-gray-50 border border-gray-200">
                     <div>

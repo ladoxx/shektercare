@@ -1,7 +1,10 @@
 import { PrismaClient } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
 import { sendMail } from './mailer.js';
 
 const prisma = new PrismaClient();
+
+const ADOPT_EMAIL_SECTION = 'email_adopt_application';
 
 export interface AdoptEmailConfig {
   enabled: boolean;
@@ -9,6 +12,19 @@ export interface AdoptEmailConfig {
   notifyTypes: string[];
   subject: string;
   body: string;
+}
+
+export interface LastAdoptMailStatus {
+  at: string;
+  status: 'sent' | 'skipped' | 'error';
+  detail: string;
+  recipients?: string[];
+}
+
+let lastAdoptMailStatus: LastAdoptMailStatus | null = null;
+
+export function getLastAdoptMailStatus(): LastAdoptMailStatus | null {
+  return lastAdoptMailStatus;
 }
 
 export const DEFAULT_ADOPT_EMAIL_CONFIG: AdoptEmailConfig = {
@@ -67,25 +83,101 @@ function renderTemplate(template: string, vars: Record<string, string>): string 
   return out;
 }
 
+function normalizeConfig(parsed: any): AdoptEmailConfig {
+  const allowedTypes = new Set(['입양', '임시보호', '상담']);
+  const rawTypes = Array.isArray(parsed?.notifyTypes)
+    ? parsed.notifyTypes.filter((t: unknown): t is string => typeof t === 'string' && allowedTypes.has(t))
+    : DEFAULT_ADOPT_EMAIL_CONFIG.notifyTypes;
+
+  const rawRecipients = Array.isArray(parsed?.recipientUserIds)
+    ? Array.from(
+        new Set(
+          parsed.recipientUserIds
+            .map((id: unknown) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  return {
+    enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : true,
+    recipientUserIds: rawRecipients as string[],
+    notifyTypes: rawTypes.length > 0 ? rawTypes : (Array.isArray(parsed?.notifyTypes) ? [] : DEFAULT_ADOPT_EMAIL_CONFIG.notifyTypes),
+    subject: typeof parsed?.subject === 'string' && parsed.subject.trim()
+      ? parsed.subject
+      : DEFAULT_ADOPT_EMAIL_CONFIG.subject,
+    body: typeof parsed?.body === 'string' && parsed.body.trim()
+      ? parsed.body
+      : DEFAULT_ADOPT_EMAIL_CONFIG.body,
+  };
+}
+
 export async function getAdoptEmailConfig(): Promise<AdoptEmailConfig> {
-  const row = await prisma.websiteContent.findFirst({
-    where: { section: 'email_adopt_application' },
+  // Fetch all rows (ordered by most recently updated) in case duplicate rows were created previously
+  const rows = await prisma.websiteContent.findMany({
+    where: { section: ADOPT_EMAIL_SECTION },
+    orderBy: { updatedAt: 'desc' },
   });
-  if (!row?.content) return { ...DEFAULT_ADOPT_EMAIL_CONFIG };
-  try {
-    const parsed = JSON.parse(row.content);
-    return {
-      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
-      recipientUserIds: Array.isArray(parsed.recipientUserIds) ? parsed.recipientUserIds : [],
-      notifyTypes: Array.isArray(parsed.notifyTypes)
-        ? parsed.notifyTypes
-        : DEFAULT_ADOPT_EMAIL_CONFIG.notifyTypes,
-      subject: parsed.subject || DEFAULT_ADOPT_EMAIL_CONFIG.subject,
-      body: parsed.body || DEFAULT_ADOPT_EMAIL_CONFIG.body,
-    };
-  } catch {
-    return { ...DEFAULT_ADOPT_EMAIL_CONFIG };
+
+  if (rows.length === 0) return { ...DEFAULT_ADOPT_EMAIL_CONFIG };
+
+  const parsedConfigs: AdoptEmailConfig[] = [];
+  for (const row of rows) {
+    if (!row.content) continue;
+    try {
+      parsedConfigs.push(normalizeConfig(JSON.parse(row.content)));
+    } catch {
+      // ignore corrupted row
+    }
   }
+
+  if (parsedConfigs.length === 0) return { ...DEFAULT_ADOPT_EMAIL_CONFIG };
+
+  // Prefer the most recently updated row that actually has recipients configured
+  const withRecipients = parsedConfigs.find((c) => c.recipientUserIds.length > 0);
+  return withRecipients || parsedConfigs[0];
+}
+
+export async function saveAdoptEmailConfig(input: Partial<AdoptEmailConfig>): Promise<AdoptEmailConfig> {
+  const current = await getAdoptEmailConfig();
+  const normalized = normalizeConfig({ ...current, ...input });
+  const serialized = JSON.stringify(normalized);
+
+  const existingRows = await prisma.websiteContent.findMany({
+    where: { section: ADOPT_EMAIL_SECTION },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  if (existingRows.length === 0) {
+    await prisma.websiteContent.create({
+      data: {
+        id: uuidv4(),
+        section: ADOPT_EMAIL_SECTION,
+        title: '입양·임보 신청 알림 이메일',
+        content: serialized,
+        order: 0,
+        isVisible: false,
+      },
+    });
+  } else {
+    // Update the primary row and remove any accidental duplicates
+    const [primary, ...duplicates] = existingRows;
+    await prisma.websiteContent.update({
+      where: { id: primary.id },
+      data: {
+        title: '입양·임보 신청 알림 이메일',
+        content: serialized,
+        isVisible: false,
+      },
+    });
+    if (duplicates.length > 0) {
+      await prisma.websiteContent.deleteMany({
+        where: { id: { in: duplicates.map((d) => d.id) } },
+      });
+    }
+  }
+
+  return normalized;
 }
 
 export async function sendAdoptApplicationNotification(params: {
@@ -96,18 +188,31 @@ export async function sendAdoptApplicationNotification(params: {
   answers: { label?: string; value?: string }[];
   createdAt?: Date;
   overrideConfig?: Partial<AdoptEmailConfig>;
-}): Promise<{ sentCount: number; recipients: string[] }> {
+}): Promise<{ sentCount: number; recipients: string[]; skippedReason?: string }> {
   const baseConfig = await getAdoptEmailConfig();
   const config: AdoptEmailConfig = { ...baseConfig, ...(params.overrideConfig || {}) };
+  const isTest = Boolean(params.overrideConfig);
 
-  if (!config.enabled && !params.overrideConfig) {
-    return { sentCount: 0, recipients: [] };
+  const recordSkip = (reason: string) => {
+    console.warn(`[AdoptNotificationMail] Skipped (${params.type} / ${params.person}): ${reason}`);
+    if (!isTest) {
+      lastAdoptMailStatus = {
+        at: new Date().toISOString(),
+        status: 'skipped',
+        detail: reason,
+      };
+    }
+    return { sentCount: 0, recipients: [] as string[], skippedReason: reason };
+  };
+
+  if (!config.enabled && !isTest) {
+    return recordSkip('자동 이메일 알림이 꺼져 있습니다.');
   }
-  if (!params.overrideConfig && !config.notifyTypes.includes(params.type)) {
-    return { sentCount: 0, recipients: [] };
+  if (!isTest && !config.notifyTypes.includes(params.type)) {
+    return recordSkip(`신청 유형("${params.type}")이 알림 대상(${config.notifyTypes.join(', ')})에 포함되지 않았습니다.`);
   }
   if (!config.recipientUserIds.length) {
-    return { sentCount: 0, recipients: [] };
+    return recordSkip('선택·저장된 수신자가 없습니다. 시스템 관리에서 수신자를 선택하고 저장해 주세요.');
   }
 
   const users = await prisma.user.findMany({
@@ -116,7 +221,7 @@ export async function sendAdoptApplicationNotification(params: {
   });
   const emails = Array.from(new Set(users.map((u) => u.email).filter(Boolean)));
   if (emails.length === 0) {
-    return { sentCount: 0, recipients: [] };
+    return recordSkip('선택된 수신자 중 활성화된 이메일 주소가 없습니다.');
   }
 
   const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
@@ -148,11 +253,33 @@ export async function sendAdoptApplicationNotification(params: {
   const subject = renderTemplate(config.subject, subjectVars).replace(/[\r\n]+/g, ' ').trim();
   const html = renderTemplate(config.body, bodyVars);
 
-  await sendMail({
-    to: emails.join(', '),
-    subject,
-    html,
-  });
-
-  return { sentCount: emails.length, recipients: emails };
+  try {
+    await sendMail({
+      to: emails.join(', '),
+      subject,
+      html,
+    });
+    console.log(`[AdoptNotificationMail] Sent (${params.type} / ${params.person}) -> ${emails.join(', ')}`);
+    if (!isTest) {
+      lastAdoptMailStatus = {
+        at: new Date().toISOString(),
+        status: 'sent',
+        detail: `${params.type} 신청(${params.person}) 알림 발송 완료`,
+        recipients: emails,
+      };
+    }
+    return { sentCount: emails.length, recipients: emails };
+  } catch (err: any) {
+    const errMsg = err?.message || String(err);
+    console.error(`[AdoptNotificationMail] SMTP error (${params.type} / ${params.person}):`, err);
+    if (!isTest) {
+      lastAdoptMailStatus = {
+        at: new Date().toISOString(),
+        status: 'error',
+        detail: `SMTP 발송 오류: ${errMsg}`,
+        recipients: emails,
+      };
+    }
+    throw err;
+  }
 }

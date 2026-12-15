@@ -52,6 +52,9 @@ export const sheltersApi = {
   create: (data: any) => api.post('/shelters', data).then(r => r.data),
   update: (id: string, data: any) => api.put(`/shelters/${id}`, data).then(r => r.data),
   delete: (id: string) => api.delete(`/shelters/${id}`).then(r => r.data),
+  getMedications: (id: string) => api.get(`/shelters/${encodeURIComponent(id)}/medications`).then(r => r.data),
+  saveMedications: (id: string, medications: any[]) =>
+    api.put(`/shelters/${encodeURIComponent(id)}/medications`, { medications }).then(r => r.data),
 };
 
 // Sections

@@ -36,6 +36,10 @@ const INTERNAL_ONLY_SECTIONS = new Set([
   'app_settings',
 ]);
 
+function isInternalSection(section: string): boolean {
+  return INTERNAL_ONLY_SECTIONS.has(section) || section.startsWith('shelter_medications_');
+}
+
 // GET /api/content/all (admin only; internal security settings restricted to SUPER_ADMIN)
 router.get('/all', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -45,7 +49,7 @@ router.get('/all', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     });
     const content = isSuperAdmin
       ? allContent
-      : allContent.filter((c) => !INTERNAL_ONLY_SECTIONS.has(c.section));
+      : allContent.filter((c) => !isInternalSection(c.section));
 
     const gallery = await prisma.galleryImage.findMany({
       orderBy: { order: 'asc' },
@@ -82,7 +86,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
-    if (INTERNAL_ONLY_SECTIONS.has(String(section)) && req.user?.role !== UserRole.SUPER_ADMIN) {
+    if (isInternalSection(String(section)) && req.user?.role !== UserRole.SUPER_ADMIN) {
       res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
       return;
     }
@@ -132,7 +136,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       return;
     }
     if (
-      (INTERNAL_ONLY_SECTIONS.has(existing.section) || (section && INTERNAL_ONLY_SECTIONS.has(String(section)))) &&
+      (isInternalSection(existing.section) || (section && isInternalSection(String(section)))) &&
       req.user?.role !== UserRole.SUPER_ADMIN
     ) {
       res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
@@ -165,7 +169,7 @@ router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserR
         res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
         return;
       }
-      if (INTERNAL_ONLY_SECTIONS.has(existing.section) && req.user?.role !== UserRole.SUPER_ADMIN) {
+      if (isInternalSection(existing.section) && req.user?.role !== UserRole.SUPER_ADMIN) {
         res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 삭제할 수 있습니다.' });
         return;
       }

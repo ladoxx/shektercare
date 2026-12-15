@@ -7,6 +7,7 @@ import { Shelter, Dog, UserRole } from '@/types';
 import DogModal from '@/components/shelter/DogModal';
 import DogForm from '@/components/shelter/DogForm';
 import DogBulkForm from '@/components/shelter/DogBulkForm';
+import ShelterMedicationBanner from '@/components/shelter/ShelterMedicationBanner';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -339,6 +340,13 @@ export default function ShelterDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Shelter Monthly & Yearly Medication Schedule Banner */}
+      <ShelterMedicationBanner
+        shelterId={id}
+        shelterName={shelter.name}
+        canManage={isAdmin}
+      />
 
       {/* Inline Quick Add Bar */}
       {canCreateDog && (

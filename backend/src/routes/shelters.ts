@@ -175,6 +175,88 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
   }
 });
 
+// GET /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 조회 (로그인한 모든 사용자 열람 가능)
+router.get('/:id/medications', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { role, shelterId } = req.user!;
+    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId && shelterId !== id) {
+      res.status(403).json({ error: '권한이 없습니다.' });
+      return;
+    }
+
+    const sectionKey = `shelter_medications_${id}`;
+    const record = await prisma.websiteContent.findFirst({ where: { section: sectionKey } });
+    let items: any[] = [];
+    if (record?.content) {
+      try {
+        const parsed = JSON.parse(record.content);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {}
+    }
+
+    res.json({ medications: items });
+  } catch (error) {
+    console.error('Get shelter medications error:', error);
+    res.status(500).json({ error: '투약 일정을 불러오지 못했습니다.' });
+  }
+});
+
+// PUT /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 저장 (관리자 전용: SUPER_ADMIN / SHELTER_ADMIN)
+router.put(
+  '/:id/medications',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { id } = req.params;
+      const shelter = await prisma.shelter.findUnique({ where: { id }, select: { id: true, name: true } });
+      if (!shelter) {
+        res.status(404).json({ error: '보호소를 찾을 수 없습니다.' });
+        return;
+      }
+
+      const rawItems = Array.isArray(req.body?.medications) ? req.body.medications : [];
+      const sanitized = rawItems
+        .slice(0, 50)
+        .map((m: any) => ({
+          id: typeof m?.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 64) : uuidv4(),
+          name: String(m?.name || '').trim().slice(0, 100),
+          cycle: m?.cycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+          nextDate: /^\d{4}-\d{2}-\d{2}$/.test(String(m?.nextDate || '')) ? String(m.nextDate) : '',
+          lastGivenDate: /^\d{4}-\d{2}-\d{2}$/.test(String(m?.lastGivenDate || '')) ? String(m.lastGivenDate) : '',
+          dosageNote: String(m?.dosageNote || '').trim().slice(0, 200),
+        }))
+        .filter((m: any) => m.name && m.nextDate);
+
+      const sectionKey = `shelter_medications_${id}`;
+      const existing = await prisma.websiteContent.findFirst({ where: { section: sectionKey } });
+      if (existing) {
+        await prisma.websiteContent.update({
+          where: { id: existing.id },
+          data: { content: JSON.stringify(sanitized), isVisible: false },
+        });
+      } else {
+        await prisma.websiteContent.create({
+          data: {
+            id: uuidv4(),
+            section: sectionKey,
+            title: `${shelter.name} 투약 일정`,
+            content: JSON.stringify(sanitized),
+            isVisible: false,
+            order: 0,
+          },
+        });
+      }
+
+      res.json({ medications: sanitized });
+    } catch (error) {
+      console.error('Save shelter medications error:', error);
+      res.status(500).json({ error: '투약 일정 저장에 실패했습니다.' });
+    }
+  }
+);
+
 // DELETE /api/shelters/:id
 router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {

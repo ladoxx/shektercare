@@ -23,41 +23,117 @@ function getProjectDir(): string {
   return process.env.PROJECT_DIR || path.join(__dirname, '..', '..', '..');
 }
 
-// ── 인메모리 업데이트 상태 ──────────────────────────────
+// ── 영구 저장 업데이트 상태 (백엔드 재시작 후에도 로그/완료 상태 유지) ──
 interface UpdateState {
   running: boolean;
   done: boolean;
   success: boolean;
   upToDate: boolean;
-  step: 'idle' | 'git_pull' | 'docker_build' | 'complete' | 'up_to_date' | 'error';
+  step: 'idle' | 'git_pull' | 'docker_build' | 'restarting' | 'complete' | 'up_to_date' | 'error';
   logs: string[];
+  startedAt?: string;
+  finishedAt?: string;
+  targetCommit?: string;
 }
 
-let updateState: UpdateState = {
-  running: false,
-  done: false,
-  success: false,
-  upToDate: false,
-  step: 'idle',
-  logs: [],
-};
+function getUpdateStateFile(): string {
+  const dataDir = process.env.PROJECT_DIR ? '/app/data' : path.join(__dirname, '..', '..', 'data');
+  try {
+    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+  } catch { /* ignore */ }
+  return path.join(dataDir, 'update-status.json');
+}
+
+function persistUpdateState(state: UpdateState) {
+  try {
+    fs.writeFileSync(getUpdateStateFile(), JSON.stringify(state), 'utf-8');
+  } catch { /* ignore */ }
+}
+
+function loadInitialUpdateState(): UpdateState {
+  const fallback: UpdateState = {
+    running: false,
+    done: false,
+    success: false,
+    upToDate: false,
+    step: 'idle',
+    logs: [],
+  };
+  try {
+    const file = getUpdateStateFile();
+    if (!fs.existsSync(file)) return fallback;
+    const saved = JSON.parse(fs.readFileSync(file, 'utf-8')) as UpdateState;
+    // If the container just came back up after 'restarting', mark update COMPLETE!
+    if (saved && saved.step === 'restarting') {
+      const now = new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false });
+      saved.logs = [
+        ...(Array.isArray(saved.logs) ? saved.logs : []),
+        `[${now}] 🎉 새 버전으로 서버 재시작 및 설치가 완료되었습니다!`,
+      ].slice(-500);
+      saved.running = false;
+      saved.done = true;
+      saved.success = true;
+      saved.step = 'complete';
+      saved.finishedAt = new Date().toISOString();
+      persistUpdateState(saved);
+      return saved;
+    }
+    // If container crashed/restarted while still running earlier, don't leave it stuck forever
+    if (saved && saved.running) {
+      saved.running = false;
+      saved.done = true;
+      saved.success = false;
+      saved.step = 'error';
+      saved.finishedAt = new Date().toISOString();
+      persistUpdateState(saved);
+    }
+    return saved || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+let updateState: UpdateState = loadInitialUpdateState();
+
+function nowTag(): string {
+  return new Date().toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false });
+}
 
 function appendLog(line: string) {
-  const trimmed = line.trim();
+  const trimmed = line.replace(/\r/g, '').trim();
   if (!trimmed) return;
-  updateState.logs.push(trimmed);
-  // 로그 최대 400줄 유지
-  if (updateState.logs.length > 400) {
-    updateState.logs = updateState.logs.slice(-400);
+  const entry = trimmed.startsWith('[') ? trimmed : `[${nowTag()}] ${trimmed}`;
+  updateState.logs.push(entry);
+  if (updateState.logs.length > 500) {
+    updateState.logs = updateState.logs.slice(-500);
   }
+  persistUpdateState(updateState);
   console.log('[Update]', trimmed);
+}
+
+function runCommandStreaming(
+  cmd: string,
+  args: string[],
+  cwd: string
+): Promise<{ code: number | null; error?: string }> {
+  return new Promise((resolve) => {
+    const proc = spawn(cmd, args, { cwd, env: { ...process.env, COMPOSE_ANSI: 'never' } });
+    proc.stdout.on('data', (data: Buffer) => {
+      data.toString().split('\n').forEach((l: string) => appendLog(l));
+    });
+    proc.stderr.on('data', (data: Buffer) => {
+      data.toString().split('\n').forEach((l: string) => appendLog(l));
+    });
+    proc.on('close', (code) => resolve({ code }));
+    proc.on('error', (err) => resolve({ code: -1, error: err.message }));
+  });
 }
 
 // GET /api/system/status
 router.get('/status', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   const projectDir = getProjectDir();
 
-  execFile('git', ['log', '-1', '--format=%H|%s|%ai'], { cwd: projectDir, timeout: 10000 }, (err, stdout) => {
+  execFile('git', ['-c', 'safe.directory=*', 'log', '-1', '--format=%H|%s|%ai'], { cwd: projectDir, timeout: 10000 }, (err, stdout) => {
     if (err) {
       res.json({ commit: null, message: 'Git 정보를 불러올 수 없습니다.', date: null });
       return;
@@ -73,12 +149,13 @@ router.get('/update-status', authenticateToken, requireRole(UserRole.SUPER_ADMIN
 });
 
 // POST /api/system/update
-router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_req: AuthRequest, res: Response): void => {
+router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (req: AuthRequest, res: Response): void => {
   if (updateState.running) {
     res.json({ status: 'already_running' });
     return;
   }
 
+  const forceRebuild = Boolean(req.body?.forceRebuild);
   const projectDir = getProjectDir();
 
   // 상태 초기화
@@ -89,87 +166,163 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (_r
     upToDate: false,
     step: 'git_pull',
     logs: [],
+    startedAt: new Date().toISOString(),
   };
-  appendLog('🔄 GitHub에서 최신 코드를 가져오는 중...');
+  persistUpdateState(updateState);
+  appendLog(forceRebuild ? '🔄 강제 재빌드 업데이트를 시작합니다...' : '🔄 GitHub에서 최신 코드를 가져오는 중...');
 
   // 즉시 응답 — 클라이언트는 폴링으로 진행 상황 확인
   res.json({ status: 'started' });
 
-  execFile('git', ['pull', 'origin', 'main'], { cwd: projectDir, timeout: 60000 }, (err, stdout, stderr) => {
-    if (err) {
-      appendLog(`❌ git pull 실패: ${err.message}`);
-      if (stderr) stderr.trim().split('\n').forEach(l => appendLog(l));
+  (async () => {
+    try {
+      // 1. Fetch & Pull from GitHub (with safe.directory=* so Docker root never fails ownership check)
+      const fetchRes = await runCommandStreaming('git', ['-c', 'safe.directory=*', 'fetch', 'origin', 'main'], projectDir);
+      if (fetchRes.code !== 0) {
+        appendLog(`❌ git fetch 실패: ${fetchRes.error || `종료 코드 ${fetchRes.code}`}`);
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = false;
+        updateState.step = 'error';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+
+      const getHead = (): Promise<string> =>
+        new Promise((resolve) => {
+          execFile('git', ['-c', 'safe.directory=*', 'rev-parse', '--short', 'HEAD'], { cwd: projectDir }, (_e, out) =>
+            resolve((out || '').trim())
+          );
+        });
+      const getOriginHead = (): Promise<string> =>
+        new Promise((resolve) => {
+          execFile('git', ['-c', 'safe.directory=*', 'rev-parse', '--short', 'origin/main'], { cwd: projectDir }, (_e, out) =>
+            resolve((out || '').trim())
+          );
+        });
+
+      const beforeCommit = await getHead();
+      const remoteCommit = await getOriginHead();
+      updateState.targetCommit = remoteCommit;
+      appendLog(`📌 현재 커밋: ${beforeCommit || 'unknown'} → 최신 커밋: ${remoteCommit || 'unknown'}`);
+
+      if (beforeCommit && remoteCommit && beforeCommit === remoteCommit && !forceRebuild) {
+        appendLog('✅ 이미 최신 버전입니다. (다시 빌드하려면 "강제 재빌드" 버튼을 사용하세요)');
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = true;
+        updateState.upToDate = true;
+        updateState.step = 'up_to_date';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+
+      if (beforeCommit !== remoteCommit) {
+        const pullRes = await runCommandStreaming('git', ['-c', 'safe.directory=*', 'pull', '--ff-only', 'origin', 'main'], projectDir);
+        if (pullRes.code !== 0) {
+          appendLog('⚠️ fast-forward 불가 — origin/main 기준으로 동기화합니다...');
+          const resetRes = await runCommandStreaming('git', ['-c', 'safe.directory=*', 'reset', '--hard', 'origin/main'], projectDir);
+          if (resetRes.code !== 0) {
+            appendLog(`❌ 코드 동기화 실패 (종료 코드: ${resetRes.code})`);
+            updateState.running = false;
+            updateState.done = true;
+            updateState.success = false;
+            updateState.step = 'error';
+            updateState.finishedAt = new Date().toISOString();
+            persistUpdateState(updateState);
+            return;
+          }
+        }
+        appendLog(`✅ GitHub 코드 다운로드 완료 (${beforeCommit} → ${remoteCommit})`);
+      } else {
+        appendLog('🔁 강제 재빌드 모드: 현재 최신 코드로 Docker 이미지를 다시 빌드합니다.');
+      }
+
+      if (!process.env.PROJECT_DIR) {
+        appendLog('✅ 로컬 환경: 코드 업데이트 완료. 서버를 수동으로 재시작하세요.');
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = true;
+        updateState.step = 'complete';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+
+      // 2. Verify docker compose is available
+      updateState.step = 'docker_build';
+      persistUpdateState(updateState);
+      const composeCheck = await runCommandStreaming('docker', ['compose', 'version'], projectDir);
+      if (composeCheck.code !== 0) {
+        appendLog('❌ 이 컨테이너에 docker compose 플러그인이 설치되어 있지 않습니다.');
+        appendLog('💡 서버 터미널에서 1회만 "docker compose up -d --build"를 실행하면 다음부터는 웹 버튼으로 자동 업데이트됩니다.');
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = false;
+        updateState.step = 'error';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+
+      // 3. Build backend & frontend images FIRST while backend stays alive to stream 100% of logs
+      appendLog('🐳 Docker 이미지 빌드 시작 (약 2~4분 소요)...');
+      const buildArgs = forceRebuild
+        ? ['compose', 'build', '--no-cache', '--progress=plain', 'backend', 'frontend']
+        : ['compose', 'build', '--progress=plain', 'backend', 'frontend'];
+      const buildRes = await runCommandStreaming('docker', buildArgs, projectDir);
+      if (buildRes.code !== 0) {
+        appendLog(`❌ Docker 빌드 실패 (종료 코드: ${buildRes.code})`);
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = false;
+        updateState.step = 'error';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+      appendLog('✅ Docker 이미지 빌드 완료!');
+
+      // 4. Recreate frontend & nginx first (backend stays alive so logs keep streaming)
+      appendLog('🚀 프론트엔드 컨테이너를 새 버전으로 교체 중...');
+      const feUp = await runCommandStreaming('docker', ['compose', 'up', '-d', '--no-deps', 'frontend'], projectDir);
+      if (feUp.code !== 0) {
+        appendLog(`❌ 프론트엔드 재시작 실패 (종료 코드: ${feUp.code})`);
+        updateState.running = false;
+        updateState.done = true;
+        updateState.success = false;
+        updateState.step = 'error';
+        updateState.finishedAt = new Date().toISOString();
+        persistUpdateState(updateState);
+        return;
+      }
+      appendLog('✅ 프론트엔드 업데이트 완료!');
+
+      // 5. Persist 'restarting' state BEFORE recreating backend so new backend marks 'complete' on boot
+      updateState.step = 'restarting';
+      appendLog('🔄 백엔드 서버를 새 버전으로 재시작합니다... (약 10~15초 후 완료 알림이 표시됩니다)');
+      persistUpdateState(updateState);
+
+      setTimeout(() => {
+        const bg = spawn('docker', ['compose', 'up', '-d', '--no-deps', 'backend'], {
+          cwd: projectDir,
+          detached: true,
+          stdio: 'ignore',
+        });
+        bg.unref();
+      }, 600);
+    } catch (err: any) {
+      appendLog(`❌ 예기치 않은 오류: ${err?.message || String(err)}`);
       updateState.running = false;
       updateState.done = true;
       updateState.success = false;
       updateState.step = 'error';
-      return;
+      updateState.finishedAt = new Date().toISOString();
+      persistUpdateState(updateState);
     }
-
-    const pullResult = stdout.trim();
-    pullResult.split('\n').forEach(l => appendLog(l));
-
-    if (pullResult.includes('Already up to date')) {
-      appendLog('✅ 이미 최신 버전입니다.');
-      updateState.running = false;
-      updateState.done = true;
-      updateState.success = true;
-      updateState.upToDate = true;
-      updateState.step = 'up_to_date';
-      return;
-    }
-
-    appendLog('✅ 코드 다운로드 완료');
-
-    if (process.env.PROJECT_DIR) {
-      // Docker 환경 — rebuild
-      updateState.step = 'docker_build';
-      appendLog('🐳 Docker 이미지 빌드 시작 (2~5분 소요될 수 있습니다)...');
-
-      setTimeout(() => {
-        const build = spawn('docker', ['compose', 'up', '-d', '--build'], {
-          cwd: projectDir,
-        });
-
-        build.stdout.on('data', (data: Buffer) => {
-          data.toString().split('\n').forEach((l: string) => appendLog(l));
-        });
-
-        build.stderr.on('data', (data: Buffer) => {
-          data.toString().split('\n').forEach((l: string) => appendLog(l));
-        });
-
-        build.on('close', (code: number | null) => {
-          if (code === 0) {
-            appendLog('');
-            appendLog('✅ 빌드 완료! 서버가 재시작됩니다...');
-            updateState.success = true;
-          } else {
-            appendLog(`❌ 빌드 실패 (종료 코드: ${code})`);
-            updateState.success = false;
-          }
-          updateState.running = false;
-          updateState.done = true;
-          updateState.step = 'complete';
-        });
-
-        build.on('error', (err: Error) => {
-          appendLog(`❌ 빌드 프로세스 오류: ${err.message}`);
-          updateState.running = false;
-          updateState.done = true;
-          updateState.success = false;
-          updateState.step = 'error';
-        });
-      }, 500);
-    } else {
-      // 로컬 환경
-      appendLog('✅ 로컬 환경: 코드 업데이트 완료. 서버를 수동으로 재시작하세요.');
-      updateState.running = false;
-      updateState.done = true;
-      updateState.success = true;
-      updateState.step = 'complete';
-    }
-  });
+  })();
 });
 
 // GET /api/system/server-config

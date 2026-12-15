@@ -128,6 +128,22 @@ export default function SystemPage() {
       loadEmailTemplates();
       loadBackupSchedule();
       loadServerConfig();
+      // Restore ongoing or recent update logs on page load
+      api.get('/system/update-status').then(r => {
+        const st: UpdateState = r.data;
+        if (st && Array.isArray(st.logs) && st.logs.length > 0) {
+          setUpdateLogs(st.logs);
+          setUpdateStep(st.step);
+          if (st.running || st.step === 'restarting') {
+            setUpdatePhase('running');
+            startPolling();
+          } else if (st.done) {
+            if (st.upToDate) setUpdatePhase('up_to_date');
+            else if (st.success) setUpdatePhase('done');
+            else setUpdatePhase('error');
+          }
+        }
+      }).catch(() => {});
     }
   }, [user?.role]);
 
@@ -356,34 +372,77 @@ export default function SystemPage() {
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
 
+  const notifyUpdateFinished = (success: boolean, upToDate: boolean) => {
+    if (upToDate) {
+      toast.success('이미 최신 버전입니다.', { duration: 4000 });
+      return;
+    }
+    if (success) {
+      toast.success('🎉 시스템 업데이트 및 설치가 완료되었습니다!', { duration: 8000 });
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification('CARE 시스템 업데이트 완료', {
+            body: '최신 버전으로 빌드 및 서버 재시작이 완료되었습니다.',
+            icon: '/icon-192.png',
+          });
+        } catch {}
+      }
+    } else {
+      toast.error('업데이트 중 오류가 발생했습니다. 아래 로그를 확인해 주세요.', { duration: 7000 });
+    }
+  };
+
   const startPolling = () => {
     if (pollRef.current) clearInterval(pollRef.current);
+    let reconnectTicks = 0;
     pollRef.current = setInterval(async () => {
       try {
         const res = await api.get('/system/update-status');
+        reconnectTicks = 0;
         const state: UpdateState = res.data;
-        setUpdateLogs([...state.logs]);
+        setUpdateLogs([...(state.logs || [])]);
         setUpdateStep(state.step);
         if (state.done) {
           clearInterval(pollRef.current!);
           pollRef.current = null;
-          if (state.upToDate) setUpdatePhase('up_to_date');
-          else if (state.success) { setUpdatePhase('done'); setTimeout(() => window.location.reload(), 5000); }
-          else setUpdatePhase('error');
+          if (state.upToDate) {
+            setUpdatePhase('up_to_date');
+            notifyUpdateFinished(true, true);
+          } else if (state.success) {
+            setUpdatePhase('done');
+            notifyUpdateFinished(true, false);
+          } else {
+            setUpdatePhase('error');
+            notifyUpdateFinished(false, false);
+          }
           api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
         } else {
           setUpdatePhase('running');
         }
-      } catch {}
-    }, 2000);
+      } catch {
+        // Backend briefly drops connection while restarting into the new container — keep waiting
+        reconnectTicks += 1;
+        setUpdateStep('restarting');
+        if (reconnectTicks > 45) {
+          clearInterval(pollRef.current!);
+          pollRef.current = null;
+          setUpdatePhase('error');
+          setUpdateLogs(prev => [...prev, '❌ 서버 재연결 시간이 초과되었습니다. 페이지를 새로고침해 주세요.']);
+        }
+      }
+    }, 1500);
   };
 
-  const handleUpdate = async () => {
+  const handleUpdate = async (forceRebuild = false) => {
+    // Request browser notification permission so we can alert the user when the build completes
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      try { Notification.requestPermission(); } catch {}
+    }
     setUpdatePhase('starting');
-    setUpdateLogs([]);
-    setUpdateStep('');
+    setUpdateLogs(['🔄 업데이트 요청을 서버로 전송하는 중...']);
+    setUpdateStep('git_pull');
     try {
-      const res = await api.post('/system/update');
+      const res = await api.post('/system/update', { forceRebuild });
       if (res.data.status === 'already_running') setUpdatePhase('running');
       startPolling();
     } catch (err: any) {
@@ -457,11 +516,12 @@ export default function SystemPage() {
 
   const isUpdating = updatePhase === 'starting' || updatePhase === 'running';
   const stepLabel: Record<string, string> = {
-    git_pull: 'GitHub에서 코드 다운로드 중...',
-    docker_build: 'Docker 이미지 빌드 중...',
-    complete: '빌드 완료',
-    up_to_date: '최신 버전',
-    error: '오류 발생',
+    git_pull: '1/3 · GitHub에서 최신 코드 가져오는 중...',
+    docker_build: '2/3 · Docker 이미지 빌드 및 설치 중 (2~4분 소요)...',
+    restarting: '3/3 · 새 버전으로 서버 재시작 중 (잠시만 기다려 주세요)...',
+    complete: '업데이트 및 설치 완료!',
+    up_to_date: '이미 최신 버전입니다',
+    error: '업데이트 오류 발생',
   };
 
   if (isLoading) return null;
@@ -496,74 +556,104 @@ export default function SystemPage() {
           </div>
         )}
 
-        {(isUpdating || updatePhase === 'done' || updatePhase === 'error') && (
+        {(isUpdating || updatePhase === 'done' || updatePhase === 'error' || updateLogs.length > 0) && (
           <div className="mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              {isUpdating ? (
-                <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
-              ) : updatePhase === 'done' ? (
-                <CheckCircle className="w-4 h-4 text-green-500" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-red-500" />
+            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                {isUpdating ? (
+                  <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
+                ) : updatePhase === 'done' ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-500" />
+                ) : updatePhase === 'up_to_date' ? (
+                  <CheckCircle className="w-4 h-4 text-green-500" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-red-500" />
+                )}
+                <span className={`text-sm font-semibold ${
+                  isUpdating ? 'text-blue-700' : (updatePhase === 'done' || updatePhase === 'up_to_date') ? 'text-emerald-700' : 'text-red-700'
+                }`}>
+                  {isUpdating
+                    ? (stepLabel[updateStep] || '업데이트 진행 중...')
+                    : updatePhase === 'done'
+                    ? '🎉 업데이트 및 설치가 완료되었습니다!'
+                    : updatePhase === 'up_to_date'
+                    ? '이미 최신 버전입니다.'
+                    : '업데이트 실패 (아래 로그 확인)'}
+                </span>
+              </div>
+              {updatePhase === 'done' && (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                >
+                  새 버전 적용 (새로고침)
+                </button>
               )}
-              <span className={`text-sm font-medium ${
-                isUpdating ? 'text-blue-700' : updatePhase === 'done' ? 'text-green-700' : 'text-red-700'
-              }`}>
-                {isUpdating
-                  ? (stepLabel[updateStep] || '업데이트 진행 중...')
-                  : updatePhase === 'done'
-                  ? '업데이트 완료! 5초 후 새로고침됩니다...'
-                  : '업데이트 실패'}
-              </span>
             </div>
 
             {isUpdating && (
-              <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden mb-3">
-                <div className={`h-full bg-blue-500 rounded-full transition-all duration-1000 ${
+              <div className="w-full h-2 bg-blue-100 rounded-full overflow-hidden mb-3">
+                <div className={`h-full bg-blue-600 rounded-full transition-all duration-1000 ${
                   updateStep === 'git_pull' ? 'w-1/4 animate-pulse' :
-                  updateStep === 'docker_build' ? 'w-3/4 animate-pulse' : 'w-1/2 animate-pulse'
+                  updateStep === 'docker_build' ? 'w-2/3 animate-pulse' :
+                  updateStep === 'restarting' ? 'w-[92%] animate-pulse' : 'w-1/2 animate-pulse'
                 }`} />
               </div>
             )}
 
             {updateLogs.length > 0 && (
-              <div ref={terminalRef} className="bg-gray-950 rounded-xl p-4 h-52 overflow-y-auto font-mono text-xs leading-relaxed">
-                {updateLogs.map((line, i) => (
-                  <div key={i} className={
-                    line.startsWith('✅') ? 'text-green-400' :
-                    line.startsWith('❌') ? 'text-red-400' :
-                    line.startsWith('🔄') || line.startsWith('🐳') ? 'text-blue-400' : 'text-gray-300'
-                  }>{line || '\u00A0'}</div>
-                ))}
-                {isUpdating && <div className="text-gray-500 animate-pulse">▋</div>}
+              <div className="rounded-xl overflow-hidden border border-gray-800 bg-gray-950">
+                <div className="flex items-center justify-between px-3.5 py-2 bg-gray-900 border-b border-gray-800 text-[11px] text-gray-400 font-mono">
+                  <span className="flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                    실시간 설치 로그 ({updateLogs.length}줄)
+                  </span>
+                  <span>{isUpdating ? '● 진행 중' : updatePhase === 'done' ? '● 완료' : updatePhase === 'error' ? '● 오류' : '● 대기'}</span>
+                </div>
+                <div ref={terminalRef} className="p-3.5 h-72 overflow-y-auto font-mono text-xs leading-relaxed space-y-0.5">
+                  {updateLogs.map((line, i) => (
+                    <div key={i} className={
+                      line.includes('✅') || line.includes('🎉') ? 'text-emerald-400 font-medium' :
+                      line.includes('❌') ? 'text-red-400 font-medium' :
+                      line.includes('⚠️') || line.includes('💡') ? 'text-amber-300' :
+                      line.includes('🔄') || line.includes('🐳') || line.includes('🚀') || line.includes('📌') ? 'text-sky-300' : 'text-gray-300'
+                    }>{line || '\u00A0'}</div>
+                  ))}
+                  {isUpdating && <div className="text-sky-400 animate-pulse pt-1">▋</div>}
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {updatePhase === 'up_to_date' && (
-          <div className="mb-4 p-4 bg-green-50 rounded-xl flex items-center gap-3">
-            <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-            <p className="text-sm text-green-700">이미 최신 버전입니다.</p>
-          </div>
-        )}
-
-        <button
-          onClick={handleUpdate}
-          disabled={isUpdating}
-          className="flex items-center gap-2 px-5 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-medium hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {updatePhase === 'starting' ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : isUpdating ? (
-            <Terminal className="w-4 h-4" />
-          ) : (
-            <RefreshCw className="w-4 h-4" />
-          )}
-          GitHub에서 업데이트
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            onClick={() => handleUpdate(false)}
+            disabled={isUpdating}
+            className="flex items-center gap-2 px-5 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-medium hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {updatePhase === 'starting' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isUpdating ? (
+              <Terminal className="w-4 h-4" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+            GitHub에서 업데이트
+          </button>
+          <button
+            type="button"
+            onClick={() => handleUpdate(true)}
+            disabled={isUpdating}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white text-gray-700 border border-gray-300 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <RotateCcw className="w-4 h-4" />
+            강제 재빌드
+          </button>
+        </div>
         <p className="text-xs text-gray-400 mt-2">
-          GitHub 저장소에서 최신 코드를 가져와 자동으로 재빌드합니다.
+          GitHub 저장소에서 최신 코드를 가져와 자동으로 재빌드하며, 완료 시 화면과 브라우저 알림으로 안내합니다.
         </p>
       </div>
 

@@ -56,6 +56,8 @@ export default function ApplicationModal({
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const [viewportStyle, setViewportStyle] = useState<{ height: string; top: string } | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   // Consult state
   const [consultName, setConsultName] = useState('');
@@ -331,6 +333,55 @@ export default function ApplicationModal({
     }
   };
 
+  // Track mobile visualViewport so the modal shrinks cleanly above the virtual keyboard
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const updateViewport = () => {
+      const isMobile = window.innerWidth < 640;
+      if (!isMobile) {
+        setViewportStyle(null);
+        setKeyboardOpen(false);
+        return;
+      }
+      const heightRatio = vv.height / window.innerHeight;
+      setKeyboardOpen(heightRatio < 0.78);
+      setViewportStyle({
+        height: `${Math.round(vv.height)}px`,
+        top: `${Math.round(vv.offsetTop)}px`,
+      });
+    };
+    updateViewport();
+    vv.addEventListener('resize', updateViewport);
+    vv.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      vv.removeEventListener('resize', updateViewport);
+      vv.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, []);
+
+  const handleFieldFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const tag = target.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+    if (tag === 'INPUT' && ['radio', 'checkbox', 'button', 'submit'].includes((target as HTMLInputElement).type)) {
+      return;
+    }
+    // Wait for virtual keyboard animation to settle, then scroll the field into view
+    const scrollTarget = () => {
+      try {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {
+        target.scrollIntoView(false);
+      }
+    };
+    setTimeout(scrollTarget, 160);
+    setTimeout(scrollTarget, 360);
+  };
+
   const modalTitle =
     mode === 'help'
       ? 'CARE 상담 안내'
@@ -350,14 +401,15 @@ export default function ApplicationModal({
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={handleRequestClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#1b1b35]/60 backdrop-blur-sm"
+      style={viewportStyle ? { height: viewportStyle.height, top: viewportStyle.top, bottom: 'auto' } : undefined}
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#1b1b35]/60 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className={`bg-white w-full sm:max-w-[580px] flex flex-col shadow-2xl overflow-hidden ${
           isMultiStep
-            ? 'h-[100dvh] rounded-none sm:h-auto sm:max-h-[90dvh] sm:rounded-[18px]'
-            : 'max-h-[90dvh] rounded-t-2xl sm:rounded-[18px]'
+            ? 'h-full rounded-none sm:h-auto sm:max-h-[90dvh] sm:rounded-[18px]'
+            : 'max-h-[92%] sm:max-h-[90dvh] rounded-t-2xl sm:rounded-[18px]'
         }`}
       >
         {/* Modal Header */}
@@ -397,30 +449,37 @@ export default function ApplicationModal({
                 style={{ width: `${((stepIdx + 1) / formGroups.length) * 100}%` }}
               />
             </div>
-            <div className="flex gap-1 overflow-x-auto pb-0.5">
-              {formGroups.map((g, i) => (
-                <button
-                  key={g.title}
-                  type="button"
-                  disabled={i > stepIdx}
-                  onClick={() => i <= stepIdx && setStepIdx(i)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition ${
-                    i === stepIdx
-                      ? 'bg-[#2d3082] text-white'
-                      : i < stepIdx
-                      ? 'bg-[#efedf8] text-[#2d3082] hover:brightness-95'
-                      : 'bg-white text-gray-400 border border-gray-200 cursor-not-allowed'
-                  }`}
-                >
-                  {i + 1}. {g.title}
-                </button>
-              ))}
-            </div>
+            {!keyboardOpen && (
+              <div className="flex gap-1 overflow-x-auto pb-0.5">
+                {formGroups.map((g, i) => (
+                  <button
+                    key={g.title}
+                    type="button"
+                    disabled={i > stepIdx}
+                    onClick={() => i <= stepIdx && setStepIdx(i)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition ${
+                      i === stepIdx
+                        ? 'bg-[#2d3082] text-white'
+                        : i < stepIdx
+                        ? 'bg-[#efedf8] text-[#2d3082] hover:brightness-95'
+                        : 'bg-white text-gray-400 border border-gray-200 cursor-not-allowed'
+                    }`}
+                  >
+                    {i + 1}. {g.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* Modal Body */}
-        <div ref={scrollRef} className="p-5 sm:p-6 overflow-y-auto flex-1">
+        <div
+          ref={scrollRef}
+          onFocusCapture={handleFieldFocusCapture}
+          style={{ scrollPaddingBottom: '140px' }}
+          className="p-5 sm:p-6 pb-28 sm:pb-6 overflow-y-auto flex-1 overscroll-contain"
+        >
           {mode === 'privacy' ? (
             <div className="space-y-4 text-xs sm:text-sm text-[#3b3c4d] leading-relaxed">
               <p>

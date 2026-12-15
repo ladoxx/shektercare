@@ -6,6 +6,9 @@ import PwaRegister from '@/components/PwaRegister';
 
 export const viewport: Viewport = {
   themeColor: '#2d3082',
+  width: 'device-width',
+  initialScale: 1,
+  interactiveWidget: 'resizes-content',
 };
 
 export const metadata: Metadata = {

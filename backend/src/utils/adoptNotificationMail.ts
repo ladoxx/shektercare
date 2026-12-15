@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { getTransporter } from './mailer.js';
+import { getFormattedFrom, getTransporter, htmlToPlainText, wrapHtmlDocument } from './mailer.js';
 
 const prisma = new PrismaClient();
 
@@ -302,8 +302,11 @@ export async function sendAdoptApplicationNotification(params: {
   };
 
   const subject = renderTemplate(config.subject, subjectVars).replace(/[\r\n]+/g, ' ').trim();
-  const html = renderTemplate(config.body, bodyVars);
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+  const rawHtml = renderTemplate(config.body, bodyVars);
+  const html = wrapHtmlDocument(rawHtml);
+  const text = htmlToPlainText(rawHtml);
+  const fromAddress = getFormattedFrom('동물권단체 케어 (CARE)');
+  const replyToAddress = (process.env.SMTP_USER || process.env.SMTP_FROM || '').trim() || undefined;
 
   // Send individually to each recipient so SMTP servers never drop secondary recipients
   // and one bad address cannot block delivery to the remaining recipients.
@@ -314,8 +317,10 @@ export async function sendAdoptApplicationNotification(params: {
     try {
       const info = await transporter.sendMail({
         from: fromAddress,
+        replyTo: replyToAddress,
         to: email,
         subject,
+        text,
         html,
       });
       if (Array.isArray(info.rejected) && info.rejected.length > 0 && (!info.accepted || info.accepted.length === 0)) {

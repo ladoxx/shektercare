@@ -84,12 +84,11 @@ function buildAnswersHtml(answers: { label?: string; value?: string }[]): string
   return `<table style="width: 100%; border-collapse: collapse; margin-top: 6px;">${rows}</table>`;
 }
 
+// Single-pass template replacement prevents second-order placeholder expansion
 function renderTemplate(template: string, vars: Record<string, string>): string {
-  let out = template;
-  for (const [k, v] of Object.entries(vars)) {
-    out = out.split(`{{${k}}}`).join(v);
-  }
-  return out;
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : match
+  );
 }
 
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -132,8 +131,8 @@ function normalizeConfig(parsed: any): AdoptEmailConfig {
 
   return {
     enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : true,
-    recipientUserIds: rawRecipients as string[],
-    extraEmails: normalizeEmailList(parsed?.extraEmails),
+    recipientUserIds: (rawRecipients as string[]).slice(0, 20),
+    extraEmails: normalizeEmailList(parsed?.extraEmails).slice(0, 20),
     notifyTypes: rawTypes.length > 0 ? rawTypes : (Array.isArray(parsed?.notifyTypes) ? [] : DEFAULT_ADOPT_EMAIL_CONFIG.notifyTypes),
     subject: typeof parsed?.subject === 'string' && parsed.subject.trim()
       ? parsed.subject

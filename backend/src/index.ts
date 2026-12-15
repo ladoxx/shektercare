@@ -116,20 +116,64 @@ app.use((err: any, _req: express.Request, res: express.Response, next: express.N
 });
 
 // 업로드 파일 정적 서빙
-// 민감한 의료 차트(/uploads/medical) 및 임보 서류(/uploads/foster)는 인증 필수
+// 민감한 의료 차트(/uploads/medical) 및 임보 서류(/uploads/foster)는 디코딩된 경로 기준으로 인증 필수
 const uploadsPath = path.join(__dirname, '..', 'uploads');
-app.use(['/uploads/medical', '/uploads/foster'], authenticateToken, (_req, res, next) => {
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  next();
+const BLOCKED_UPLOAD_EXTS = new Set(['.html', '.htm', '.svg', '.svgz', '.js', '.mjs', '.cjs', '.xhtml', '.xml', '.swf']);
+const uploadsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  message: { error: '파일 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
+  standardHeaders: false,
+  legacyHeaders: false,
 });
-app.use('/uploads', (_req, res, next) => {
+
+app.use('/uploads', uploadsLimiter, (req, res, next) => {
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(req.path);
+  } catch {
+    res.status(400).json({ error: '잘못된 파일 경로입니다.' });
+    return;
+  }
+
+  // Normalize path and reject traversal or dangerous active-content extensions
+  const normalized = path.posix.normalize(decodedPath.replace(/\\/g, '/'));
+  if (normalized.includes('..') || normalized.includes('\0')) {
+    res.status(400).json({ error: '잘못된 파일 경로입니다.' });
+    return;
+  }
+
+  const ext = path.extname(normalized).toLowerCase();
+  if (BLOCKED_UPLOAD_EXTS.has(ext)) {
+    res.status(403).json({ error: '허용되지 않는 파일 형식입니다.' });
+    return;
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+  const lower = normalized.toLowerCase();
+  const isProtectedDir =
+    lower === '/medical' ||
+    lower.startsWith('/medical/') ||
+    lower === '/foster' ||
+    lower.startsWith('/foster/');
+
+  if (isProtectedDir) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (ext === '.pdf') {
+      res.setHeader('Content-Disposition', 'inline');
+    }
+    authenticateToken(req as any, res, next);
+    return;
+  }
+
   if (!res.getHeader('Cache-Control')) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
   next();
-}, express.static(uploadsPath));
+}, express.static(uploadsPath, { dotfiles: 'deny' }));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });

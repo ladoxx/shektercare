@@ -1043,8 +1043,11 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
       return;
     }
 
-    // STAFF can only transfer dogs within their own shelter
-    if (req.user?.role === UserRole.STAFF) {
+    // Shelter-assigned STAFF / SHELTER_MANAGER can only transfer dogs within their own shelter
+    if (
+      (req.user?.role === UserRole.STAFF || req.user?.role === UserRole.SHELTER_MANAGER) &&
+      req.user.shelterId
+    ) {
       if (dog.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
         return;

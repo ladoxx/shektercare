@@ -124,10 +124,20 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
   // 3. Write restored DB
   fs.writeFileSync(DB_PATH, dbBuf);
 
-  // 4. Safely extract uploads/* entries (strict Zip-Slip protection)
+  // 4. Safely extract uploads/* entries (strict Zip-Slip, extension allowlist & ZIP-bomb protection)
+  const ALLOWED_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf']);
+  const MAX_ENTRIES = 10_000;
+  const MAX_TOTAL_UNCOMPRESSED = 1024 * 1024 * 1024; // 1GB
+  const MAX_SINGLE_FILE = 25 * 1024 * 1024; // 25MB
+
+  if (entries.length > MAX_ENTRIES) {
+    throw new Error('ZIP 파일 내 항목 수가 허용 한도를 초과했습니다.');
+  }
+
   if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   const realUploadsDir = fs.realpathSync(UPLOADS_DIR);
   let restoredFiles = 0;
+  let totalBytes = 0;
 
   for (const entry of entries) {
     if (entry.isDirectory) continue;
@@ -137,11 +147,25 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
     const relPath = normalized.slice('uploads/'.length);
     if (!relPath || relPath.includes('..') || path.isAbsolute(relPath)) continue;
 
+    const ext = path.extname(relPath).toLowerCase();
+    if (!ALLOWED_UPLOAD_EXTS.has(ext)) continue;
+
+    const declaredSize = entry.header?.size || 0;
+    if (declaredSize > MAX_SINGLE_FILE || totalBytes + declaredSize > MAX_TOTAL_UNCOMPRESSED) {
+      throw new Error('ZIP 압축 해제 크기가 허용 한도를 초과했습니다.');
+    }
+
     const destPath = path.resolve(realUploadsDir, relPath);
     if (!destPath.startsWith(realUploadsDir + path.sep)) continue;
 
+    const fileBuf = entry.getData();
+    totalBytes += fileBuf.length;
+    if (fileBuf.length > MAX_SINGLE_FILE || totalBytes > MAX_TOTAL_UNCOMPRESSED) {
+      throw new Error('ZIP 압축 해제 크기가 허용 한도를 초과했습니다.');
+    }
+
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.writeFileSync(destPath, entry.getData());
+    fs.writeFileSync(destPath, fileBuf);
     restoredFiles++;
   }
 

@@ -189,16 +189,17 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
       doc.y += 6;
 
       // ── 4. Answers Table ───────────────────────────────────────────
-      const answers = Array.isArray(input.answers) && input.answers.length > 0
+      const answers = (Array.isArray(input.answers) && input.answers.length > 0
         ? input.answers
         : input.reason
         ? [{ label: '신청 사유 / 문의 내용', value: input.reason }]
-        : [{ label: '안내', value: '기재된 답변이 없습니다.' }];
+        : [{ label: '안내', value: '기재된 답변이 없습니다.' }]).slice(0, 60);
 
       const labelColW = Math.round(pageWidth * 0.38);
       const valueColW = pageWidth - labelColW;
       const cellPadX = 9;
       const cellPadY = 7;
+      const MAX_PAGES = 20;
 
       const drawTableHeader = () => {
         const y = doc.y;
@@ -213,18 +214,19 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
       drawTableHeader();
 
       for (let i = 0; i < answers.length; i++) {
-        const label = String(answers[i]?.label || `항목 ${i + 1}`).trim();
-        const value = String(answers[i]?.value || '-').trim() || '-';
+        const label = String(answers[i]?.label || `항목 ${i + 1}`).trim().slice(0, 200);
+        const value = (String(answers[i]?.value || '-').trim() || '-').slice(0, 1000);
 
         doc.font(FONT_BOLD).fontSize(8.8);
         const labelH = doc.heightOfString(label, { width: labelColW - cellPadX * 2, lineGap: 2 });
         doc.font(FONT_REG).fontSize(9);
         const valueH = doc.heightOfString(value, { width: valueColW - cellPadX * 2, lineGap: 2 });
 
-        const rowH = Math.max(24, Math.max(labelH, valueH) + cellPadY * 2);
+        const rowH = Math.min(360, Math.max(24, Math.max(labelH, valueH) + cellPadY * 2));
 
-        // If row won't fit on current page, add new page and redraw table header
+        // If row won't fit on current page, add new page (up to MAX_PAGES) and redraw table header
         if (doc.y + rowH > bottomLimit) {
+          if (doc.bufferedPageRange().count >= MAX_PAGES) break;
           doc.addPage();
           drawTableHeader();
         }

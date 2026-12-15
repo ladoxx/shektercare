@@ -183,6 +183,7 @@ export default function DashboardPage() {
             <Link
               href="/adopt"
               target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-white border border-[#2d3082]/25 text-xs sm:text-sm font-bold text-[#2d3082] hover:bg-white/80 transition"
             >
               공개 페이지 <ExternalLink className="w-3.5 h-3.5" />

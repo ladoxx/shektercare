@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { authenticateToken, checkPermission } from '../middleware/auth.js';
-import { AuthRequest } from '../types/index.js';
+import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -203,13 +203,26 @@ function buildStyledReport(
   return wb;
 }
 
+// If a SHELTER_MANAGER or STAFF is assigned to a specific shelter, scope all reports to that shelter
+function getAssignedShelterId(req: AuthRequest): string | null {
+  if (
+    (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
+    req.user.shelterId
+  ) {
+    return req.user.shelterId;
+  }
+  return null;
+}
+
 // GET /api/reports/dogs
 router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, status, startDate, endDate } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
 
     const where: any = {};
-    if (shelterId) where.shelterId = shelterId as string;
+    if (scopedShelterId) where.shelterId = scopedShelterId;
+    else if (shelterId) where.shelterId = shelterId as string;
     if (status) where.status = status as string;
     if (startDate || endDate) {
       where.arrivalDate = {};
@@ -238,9 +251,12 @@ router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (r
 router.get('/cages', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
 
     const where: any = {};
-    if (shelterId) {
+    if (scopedShelterId) {
+      where.section = { shelterId: scopedShelterId };
+    } else if (shelterId) {
       where.section = { shelterId: shelterId as string };
     }
 
@@ -268,8 +284,10 @@ router.get('/cages', authenticateToken, checkPermission('report_excel'), async (
 router.get('/hospital', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { startDate, endDate } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
 
     const where: any = {};
+    if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
     if (startDate || endDate) {
       where.hospitalDate = {};
       if (startDate) where.hospitalDate.gte = new Date(startDate as string);
@@ -299,8 +317,10 @@ router.get('/hospital', authenticateToken, checkPermission('report_excel'), asyn
 router.get('/adoption', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { startDate, endDate } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
 
     const where: any = {};
+    if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
     if (startDate || endDate) {
       where.adoptionDate = {};
       if (startDate) where.adoptionDate.gte = new Date(startDate as string);
@@ -330,8 +350,10 @@ router.get('/adoption', authenticateToken, checkPermission('report_excel'), asyn
 router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId, status, startDate, endDate } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
     const where: any = {};
-    if (shelterId) where.shelterId = shelterId as string;
+    if (scopedShelterId) where.shelterId = scopedShelterId;
+    else if (shelterId) where.shelterId = shelterId as string;
     if (status) where.status = status as string;
     if (startDate || endDate) {
       where.arrivalDate = {};
@@ -411,8 +433,10 @@ router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), a
 router.get('/export/cages', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { shelterId } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
     const where: any = {};
-    if (shelterId) where.section = { shelterId: shelterId as string };
+    if (scopedShelterId) where.section = { shelterId: scopedShelterId };
+    else if (shelterId) where.section = { shelterId: shelterId as string };
 
     const cages = await prisma.cage.findMany({
       where,
@@ -479,7 +503,9 @@ router.get('/export/cages', authenticateToken, checkPermission('report_excel'), 
 router.get('/export/hospital', authenticateToken, checkPermission('report_excel'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { startDate, endDate } = req.query;
+    const scopedShelterId = getAssignedShelterId(req);
     const where: any = {};
+    if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
     if (startDate || endDate) {
       where.hospitalDate = {};
       if (startDate) where.hospitalDate.gte = new Date(startDate as string);

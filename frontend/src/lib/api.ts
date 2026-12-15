@@ -10,7 +10,10 @@ function getApiUrl(): string {
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api',
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  },
   withCredentials: true,
 });
 
@@ -275,6 +278,7 @@ export const backupApi = {
       form.append('backup', file);
       const res = await fetch(`${getApiUrl()}/backup/upload-restore`, {
         method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
         credentials: 'include',
         body: form,
       });
@@ -297,6 +301,7 @@ export const backupApi = {
       form.append('chunk', slice, `chunk_${i}`);
       const res = await fetch(`${getApiUrl()}/backup/upload-chunk`, {
         method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
         credentials: 'include',
         body: form,
       });
@@ -311,7 +316,10 @@ export const backupApi = {
     const completeRes = await fetch(`${getApiUrl()}/backup/upload-complete`, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
       body: JSON.stringify({ uploadId, filename: file.name, totalChunks }),
     });
     const text = await completeRes.text();

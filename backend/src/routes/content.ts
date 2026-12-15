@@ -7,13 +7,14 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
-// GET /api/content (public)
+// GET /api/content (public — always excludes internal settings/schedules)
 router.get('/', async (_req: Request, res: Response): Promise<void> => {
   try {
-    const content = await prisma.websiteContent.findMany({
+    const rawContent = await prisma.websiteContent.findMany({
       where: { isVisible: true },
       orderBy: [{ section: 'asc' }, { order: 'asc' }],
     });
+    const content = rawContent.filter((c) => !isInternalSection(c.section));
 
     const gallery = await prisma.galleryImage.findMany({
       where: { isVisible: true },
@@ -99,7 +100,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
         content,
         imageUrl,
         order: order || 0,
-        isVisible: isVisible !== false,
+        isVisible: isInternalSection(String(section)) ? false : isVisible !== false,
       },
     });
 
@@ -143,9 +144,17 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       return;
     }
 
+    const targetSection = section ? String(section) : existing.section;
     const item = await prisma.websiteContent.update({
       where: { id },
-      data: { section, title, content, imageUrl, order, isVisible },
+      data: {
+        section,
+        title,
+        content,
+        imageUrl,
+        order,
+        isVisible: isInternalSection(targetSection) ? false : isVisible,
+      },
     });
 
     res.json(item);

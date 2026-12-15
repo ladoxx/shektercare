@@ -8,6 +8,9 @@ export function getTransporter() {
     port: parseInt(SMTP_PORT || '587'),
     secure: parseInt(SMTP_PORT || '587') === 465,
     auth: { user: SMTP_USER, pass: SMTP_PASS },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
 }
 
@@ -16,11 +19,12 @@ export function getTransporter() {
  * Falls back to SMTP_USER if SMTP_FROM is empty so SPF/DMARC alignment is preserved.
  */
 export function getFormattedFrom(displayName = '동물권단체 케어 (CARE)'): string {
-  const raw = (process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
-  if (!raw) return displayName;
+  const safeName = displayName.replace(/[\r\n"]/g, '').trim();
+  const raw = (process.env.SMTP_FROM || process.env.SMTP_USER || '').replace(/[\r\n]/g, '').trim();
+  if (!raw) return safeName;
   // If user already configured "Name <email@domain>", keep it as-is
   if (raw.includes('<') && raw.includes('>')) return raw;
-  return `"${displayName}" <${raw}>`;
+  return `"${safeName}" <${raw}>`;
 }
 
 /**

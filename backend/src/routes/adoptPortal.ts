@@ -19,7 +19,7 @@ const WORKSPACE_ROLES = [
 
 const publicApplyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 10,
   message: { error: '신청 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
   standardHeaders: false,
   legacyHeaders: false,
@@ -178,10 +178,18 @@ router.post('/public/applications', publicApplyLimiter, async (req, res: Respons
       validAnimalId = target.id;
       resolvedAnimalName = target.name;
     } else if (values && typeof values === 'object' && values.animalName) {
-      resolvedAnimalName = String(values.animalName).trim();
+      resolvedAnimalName = String(values.animalName).trim().slice(0, 80);
     }
 
-    const serializedAnswers = JSON.stringify(Array.isArray(answers) ? answers.slice(0, 80) : []);
+    const sanitizedAnswers = (Array.isArray(answers) ? answers : [])
+      .slice(0, 60)
+      .map((item: any) => ({
+        label: String(item?.label || '').trim().slice(0, 200),
+        value: String(item?.value || '').trim().slice(0, 1000),
+      }))
+      .filter((item) => item.label || item.value);
+
+    const serializedAnswers = JSON.stringify(sanitizedAnswers);
     const serializedValues = JSON.stringify(values && typeof values === 'object' ? values : {});
     if (serializedAnswers.length > 32768 || serializedValues.length > 32768) {
       res.status(400).json({ error: '신청서 데이터 크기가 허용 한도를 초과했습니다.' });
@@ -214,7 +222,7 @@ router.post('/public/applications', publicApplyLimiter, async (req, res: Respons
       time: created.time || undefined,
       duration: created.duration || undefined,
       reason: created.reason || undefined,
-      answers: Array.isArray(answers) ? answers : [],
+      answers: sanitizedAnswers,
       createdAt: created.createdAt,
     }).catch((mailErr) => {
       console.error('[AdoptNotificationMail] Failed to send:', mailErr);
@@ -949,6 +957,8 @@ router.get(
       });
 
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="application.pdf"; filename*=UTF-8''${encodeURIComponent(filename)}`

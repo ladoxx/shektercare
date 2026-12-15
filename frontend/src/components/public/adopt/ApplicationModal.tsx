@@ -120,7 +120,9 @@ export default function ApplicationModal({
 
     if (isMultiStep && draftKey && typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem(draftKey);
+        // Clear any legacy localStorage draft so PII never lingers across browser sessions
+        localStorage.removeItem(draftKey);
+        const saved = sessionStorage.getItem(draftKey);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
@@ -136,12 +138,12 @@ export default function ApplicationModal({
     }
   }, [mode, activeAnimal?.id]);
 
-  // Auto-save draft to localStorage
+  // Auto-save draft to sessionStorage (auto-cleared when tab closes for privacy)
   useEffect(() => {
     if (!isMultiStep || !draftKey || submittedId || typeof window === 'undefined') return;
     if (Object.keys(formValues).length === 0) return;
     try {
-      localStorage.setItem(draftKey, JSON.stringify(formValues));
+      sessionStorage.setItem(draftKey, JSON.stringify(formValues));
     } catch {
       // Ignore storage quota errors
     }
@@ -198,6 +200,7 @@ export default function ApplicationModal({
 
   const handleResetDraft = () => {
     if (draftKey && typeof window !== 'undefined') {
+      sessionStorage.removeItem(draftKey);
       localStorage.removeItem(draftKey);
     }
     setFormValues(buildInitialValues());

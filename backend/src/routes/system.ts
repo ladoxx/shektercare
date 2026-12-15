@@ -376,14 +376,14 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
 
     let content = fs.readFileSync(envPath, 'utf-8');
 
-    const setOrReplace = (key: string, val: string) => {
-      // Strip newlines to prevent .env injection
-      const safeVal = val.replace(/[\r\n]/g, '');
-      // Escape key for safe use in RegExp (env keys are [A-Z_0-9] but be safe)
+    const setOrReplace = (key: string, val: unknown) => {
+      // Coerce to string, strip newlines to prevent .env injection, and use a replacer fn
+      // so special replacement tokens ($&, $', etc.) in passwords never corrupt .env
+      const safeVal = String(val ?? '').replace(/[\r\n]/g, '');
       const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(`^${escapedKey}=.*`, 'm');
       if (regex.test(content)) {
-        content = content.replace(regex, `${key}=${safeVal}`);
+        content = content.replace(regex, () => `${key}=${safeVal}`);
       } else {
         content = content.trimEnd() + `\n${key}=${safeVal}\n`;
       }
@@ -407,34 +407,42 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
     }
 
     // ── SMTP update ──────────────────────────────────────────────
-    if (smtp) {
-      if (smtp.host      !== undefined) setOrReplace('SMTP_HOST', smtp.host);
-      if (smtp.port      !== undefined) setOrReplace('SMTP_PORT', smtp.port);
-      if (smtp.user      !== undefined) setOrReplace('SMTP_USER', smtp.user);
-      if (smtp.pass                   ) setOrReplace('SMTP_PASS', smtp.pass); // only if non-empty
-      if (smtp.from      !== undefined) setOrReplace('SMTP_FROM', smtp.from);
+    if (smtp && typeof smtp === 'object') {
+      if (smtp.host !== undefined && smtp.host !== '') {
+        const hostStr = String(smtp.host).trim();
+        if (!/^[a-zA-Z0-9.-]+$/.test(hostStr) || /^(localhost|127\.|169\.254\.|0\.0\.0\.0)/i.test(hostStr)) {
+          res.status(400).json({ error: '유효하지 않은 SMTP 호스트입니다.' });
+          return;
+        }
+        setOrReplace('SMTP_HOST', hostStr);
+      } else if (smtp.host === '') {
+        setOrReplace('SMTP_HOST', '');
+      }
+      if (smtp.port !== undefined) {
+        const portNum = Number(smtp.port);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+          res.status(400).json({ error: 'SMTP 포트는 1~65535 사이여야 합니다.' });
+          return;
+        }
+        setOrReplace('SMTP_PORT', String(portNum));
+      }
+      if (smtp.user        !== undefined) setOrReplace('SMTP_USER', smtp.user);
+      if (smtp.pass                     ) setOrReplace('SMTP_PASS', smtp.pass); // only if non-empty
+      if (smtp.from        !== undefined) setOrReplace('SMTP_FROM', smtp.from);
       if (smtp.backupEmail !== undefined) setOrReplace('BACKUP_EMAIL', smtp.backupEmail);
     }
 
     fs.writeFileSync(envPath, content, 'utf-8');
 
-    // ── Nginx config rewrite (IP block) ─────────────────────────
-    if (domain !== undefined || blockIpAccess !== undefined) {
-      const nginxPath = path.join(projectDir, 'nginx.conf');
-      const ipBlockRule = blockIpAccess
-        ? `\n    # Block direct IP access (silent close)\n    if ($host ~* "^\\\\d{1,3}\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}(:\\\\d+)?$") {\n      return 444;\n    }\n`
-        : '';
-      const nginxConf = `events {\n  worker_connections 1024;\n}\n\nhttp {\n  include       /etc/nginx/mime.types;\n  default_type  application/octet-stream;\n\n  upstream frontend {\n    server frontend:3000;\n  }\n\n  upstream backend {\n    server backend:3001;\n  }\n\n  server {\n    listen 80;\n    server_name _;\n${ipBlockRule}\n    location /api/ {\n      proxy_pass         http://backend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Real-IP $remote_addr;\n      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;\n      proxy_set_header   X-Forwarded-Proto $scheme;\n      client_max_body_size 10m;\n    }\n\n    location /uploads/ {\n      proxy_pass         http://backend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Forwarded-Proto $scheme;\n    }\n\n    location / {\n      proxy_pass         http://frontend;\n      proxy_set_header   Host $host;\n      proxy_set_header   X-Real-IP $remote_addr;\n      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;\n      proxy_http_version 1.1;\n      proxy_set_header   Upgrade $http_upgrade;\n      proxy_set_header   Connection 'upgrade';\n      proxy_cache_bypass $http_upgrade;\n    }\n  }\n}\n`;
-      try { fs.writeFileSync(nginxPath, nginxConf, 'utf-8'); } catch { /* ignore if can't write */ }
-    }
+    // Note: Do NOT overwrite nginx.conf with an HTTP-only template,
+    // which would strip TLS/HTTPS (443), HSTS, and 512MB backup upload settings.
 
     // Respond before restart so client gets the response
     res.json({ success: true, message: '설정이 저장되었습니다. 서버가 재시작됩니다.' });
 
     // `up -d` (not restart) so docker re-reads .env and applies new env vars
-    // Also restart nginx to pick up new nginx.conf
     setTimeout(() => {
-      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend', 'nginx'], {
+      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend'], {
         cwd: projectDir,
         detached: true,
         stdio: 'ignore',

@@ -59,13 +59,15 @@ router.post('/image', authenticateToken, checkPermission('dog_photo'), upload.si
     const webpFilename = `${baseName}.webp`;
     const webpPath = path.join(uploadsDir, webpFilename);
 
-    await sharp(originalPath)
-      .rotate()
-      .resize({ width: 1200, withoutEnlargement: true })
-      .webp({ quality: 85 })
-      .toFile(webpPath);
-
-    fs.unlinkSync(originalPath);
+    try {
+      await sharp(originalPath, { limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize({ width: 1200, withoutEnlargement: true })
+        .webp({ quality: 85 })
+        .toFile(webpPath);
+    } finally {
+      try { if (fs.existsSync(originalPath)) fs.unlinkSync(originalPath); } catch { /* ignore */ }
+    }
 
     const url = `/uploads/${webpFilename}`;
     res.json({

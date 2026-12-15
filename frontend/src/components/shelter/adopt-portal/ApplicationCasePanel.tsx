@@ -129,7 +129,8 @@ export default function ApplicationCasePanel({
     setDownloadingPdf(true);
     try {
       const ymd = (application.createdAt || '').slice(0, 10).replace(/-/g, '') || todayStr().replace(/-/g, '');
-      const filename = `CARE_${application.type || '신청'}신청서_${animalName || '미지정'}_${application.person || '신청자'}_${ymd}.pdf`;
+      const safe = (v: string, fb: string) => (v || fb).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 30) || fb;
+      const filename = `CARE_${safe(application.type, '신청')}신청서_${safe(animalName, '미지정')}_${safe(application.person, '신청자')}_${ymd}.pdf`;
       await adoptPortalApi.downloadApplicationPdf(application.id, filename);
       toast.success('PDF 파일이 다운로드되었습니다.');
     } catch {

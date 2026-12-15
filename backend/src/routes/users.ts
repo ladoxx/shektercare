@@ -79,11 +79,11 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 
     // SUPER_ADMIN: can create any role
     // SHELTER_ADMIN: can only create roles with rank > 2 (not SUPER_ADMIN or SHELTER_ADMIN)
-    // SHELTER_MANAGER: can only create STAFF / ADOPTION_TEAM / READ_ONLY
-    const managerAllowedRoles = [UserRole.ADOPTION_TEAM, UserRole.READ_ONLY, UserRole.STAFF];
+    // SHELTER_MANAGER: can only create STAFF / READ_ONLY (ADOPTION_TEAM requires SUPER_ADMIN/SHELTER_ADMIN)
+    const managerAllowedRoles = [UserRole.READ_ONLY, UserRole.STAFF];
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
       if (role && !managerAllowedRoles.includes(role as UserRole)) {
-        res.status(403).json({ error: '입양팀, 읽기 전용, 케어 직원 역할만 생성할 수 있습니다.' });
+        res.status(403).json({ error: '보호소 담당자는 읽기 전용 또는 케어 직원 역할만 생성할 수 있습니다.' });
         return;
       }
     }

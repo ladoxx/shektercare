@@ -122,9 +122,12 @@ export default function SystemPage() {
   }, [isLoading, user]);
 
   useEffect(() => {
-    api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
+    if (!user) return;
+    const isAdminUser = user.role === UserRole.SUPER_ADMIN || user.role === UserRole.SHELTER_ADMIN;
+    if (!isAdminUser) return;
     loadBackups();
-    if (user?.role === UserRole.SUPER_ADMIN) {
+    if (user.role === UserRole.SUPER_ADMIN) {
+      api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
       loadEmailTemplates();
       loadBackupSchedule();
       loadServerConfig();
@@ -524,7 +527,9 @@ export default function SystemPage() {
     error: '업데이트 오류 발생',
   };
 
-  if (isLoading) return null;
+  if (isLoading || !user || (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.SHELTER_ADMIN)) {
+    return null;
+  }
 
   return (
     <div className="space-y-6 max-w-4xl">

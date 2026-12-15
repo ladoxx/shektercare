@@ -210,7 +210,7 @@ export interface ShelterSummary {
 
 export const PERMISSION_KEYS = [
   'dog_view', 'dog_create', 'dog_edit', 'dog_delete', 'dog_photo',
-  'cage_view', 'cage_status_change', 'cage_transfer',
+  'cage_view', 'cage_status_change', 'cage_transfer', 'shelter_medication_manage',
   'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
   'adoption_view', 'adoption_start', 'adoption_approve', 'foster_eligible_toggle',
   'adopt_portal_view', 'adopt_portal_manage',

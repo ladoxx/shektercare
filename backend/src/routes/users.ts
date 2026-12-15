@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole } from '../middleware/auth.js';
+import { authenticateToken, checkPermission, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
@@ -33,7 +33,7 @@ const USER_SELECT = {
 };
 
 // GET /api/users
-router.get('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', authenticateToken, checkPermission('user_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const where: any = {};
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
@@ -55,7 +55,7 @@ router.get('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SH
 });
 
 // POST /api/users
-router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/', authenticateToken, checkPermission('user_create'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { name, email, password, phone, role, shelterId } = req.body;
 
@@ -227,7 +227,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
 });
 
 // DELETE /api/users/:id (hard delete)
-router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
+router.delete('/:id', authenticateToken, checkPermission('user_delete'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 

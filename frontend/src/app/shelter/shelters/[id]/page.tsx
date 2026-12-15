@@ -345,7 +345,7 @@ export default function ShelterDetailPage() {
       <ShelterMedicationBanner
         shelterId={id}
         shelterName={shelter.name}
-        canManage={isAdmin}
+        canManage={Boolean(perms.shelter_medication_manage) || user?.role === UserRole.SUPER_ADMIN}
       />
 
       {/* Inline Quick Add Bar */}

@@ -202,14 +202,19 @@ router.get('/:id/medications', authenticateToken, async (req: AuthRequest, res: 
   }
 });
 
-// PUT /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 저장 (관리자 전용: SUPER_ADMIN / SHELTER_ADMIN)
+// PUT /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 저장 (권한 관리: shelter_medication_manage)
 router.put(
   '/:id/medications',
   authenticateToken,
-  requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN),
+  checkPermission('shelter_medication_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
       const { id } = req.params;
+      const { role, shelterId } = req.user!;
+      if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId && shelterId !== id) {
+        res.status(403).json({ error: '해당 보호소의 투약 일정을 수정할 권한이 없습니다.' });
+        return;
+      }
       const shelter = await prisma.shelter.findUnique({ where: { id }, select: { id: true, name: true } });
       if (!shelter) {
         res.status(404).json({ error: '보호소를 찾을 수 없습니다.' });

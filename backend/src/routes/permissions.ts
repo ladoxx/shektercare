@@ -40,13 +40,43 @@ router.get('/role-defaults', authenticateToken, requireRole(UserRole.SUPER_ADMIN
 // PUT /api/permissions/role-defaults
 router.put('/role-defaults', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { rolePermissions } = req.body as { rolePermissions: Record<string, any> };
-    const existing = await prisma.websiteContent.findFirst({ where: { section: 'role_permissions' } });
-    if (existing) {
-      await prisma.websiteContent.update({ where: { id: existing.id }, data: { content: JSON.stringify(rolePermissions) } });
+    const raw = req.body?.rolePermissions;
+    if (!raw || typeof raw !== 'object') {
+      res.status(400).json({ error: '유효하지 않은 권한 데이터입니다.' });
+      return;
+    }
+
+    // Sanitize: allow only known roles & known PERMISSION_KEYS, and keep SUPER_ADMIN locked to true
+    const sanitized: Record<string, Record<string, boolean>> = {};
+    for (const role of Object.keys(ROLE_DEFAULT_PERMISSIONS)) {
+      const roleObj: Record<string, boolean> = {};
+      for (const key of PERMISSION_KEYS) {
+        if (role === UserRole.SUPER_ADMIN) {
+          roleObj[key] = true;
+        } else {
+          const incoming = raw[role]?.[key];
+          roleObj[key] = typeof incoming === 'boolean' ? incoming : ROLE_DEFAULT_PERMISSIONS[role][key];
+        }
+      }
+      sanitized[role] = roleObj;
+    }
+
+    const existingRows = await prisma.websiteContent.findMany({
+      where: { section: 'role_permissions' },
+      orderBy: { updatedAt: 'desc' },
+    });
+    if (existingRows.length > 0) {
+      const [primary, ...duplicates] = existingRows;
+      await prisma.websiteContent.update({
+        where: { id: primary.id },
+        data: { content: JSON.stringify(sanitized), isVisible: false },
+      });
+      if (duplicates.length > 0) {
+        await prisma.websiteContent.deleteMany({ where: { id: { in: duplicates.map((d) => d.id) } } });
+      }
     } else {
       await prisma.websiteContent.create({
-        data: { id: uuidv4(), section: 'role_permissions', title: 'Role Permissions', content: JSON.stringify(rolePermissions), isVisible: false },
+        data: { id: uuidv4(), section: 'role_permissions', title: 'Role Permissions', content: JSON.stringify(sanitized), isVisible: false },
       });
     }
     invalidateRoleDefaultsCache();
@@ -122,6 +152,10 @@ router.post('/templates/:id/apply-bulk', authenticateToken, requireRole(UserRole
 router.get('/me', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id, role } = req.user!;
+    if (role === UserRole.SUPER_ADMIN) {
+      res.json({ permissions: { ...ROLE_DEFAULT_PERMISSIONS.SUPER_ADMIN } });
+      return;
+    }
     const overrides = await prisma.userPermission.findMany({ where: { userId: id } });
     const roleDefaults = await getDynamicRoleDefaults();
     const defaultsForRole = roleDefaults[role] || {};

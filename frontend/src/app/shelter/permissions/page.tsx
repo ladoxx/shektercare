@@ -10,7 +10,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
-import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck } from 'lucide-react';
+import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck, PawPrint, Building2, Stethoscope, Heart, Globe, FileBarChart2, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
@@ -18,7 +18,7 @@ import { useRouter } from 'next/navigation';
 // ── Permission categories ─────────────────────────────────────────
 const PERMISSION_CATEGORIES = [
   {
-    key: 'dog', label: '강아지 관리', icon: '🐕',
+    key: 'dog', label: '강아지 관리', icon: PawPrint, iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100',
     permissions: [
       { key: 'dog_view', label: '조회' },
       { key: 'dog_create', label: '등록' },
@@ -28,24 +28,25 @@ const PERMISSION_CATEGORIES = [
     ],
   },
   {
-    key: 'cage', label: '케이지 관리', icon: '🏠',
+    key: 'cage', label: '보호소 · 케이지 관리', icon: Building2, iconTone: 'bg-blue-50 text-blue-600 border-blue-100',
     permissions: [
       { key: 'cage_view', label: '조회' },
-      { key: 'cage_status_change', label: '상태 변경' },
-      { key: 'cage_transfer', label: '이송' },
+      { key: 'cage_status_change', label: '케이지 상태 변경' },
+      { key: 'cage_transfer', label: '보호소 · 케이지 이송' },
+      { key: 'shelter_medication_manage', label: '정기 투약 일정 관리' },
     ],
   },
   {
-    key: 'hospital', label: '병원 관리', icon: '🏥',
+    key: 'hospital', label: '병원 관리', icon: Stethoscope, iconTone: 'bg-orange-50 text-orange-600 border-orange-100',
     permissions: [
       { key: 'hospital_view', label: '조회' },
       { key: 'hospital_admit', label: '입원 처리' },
       { key: 'hospital_discharge', label: '퇴원 처리' },
-      { key: 'hospital_notes', label: '메모 작성' },
+      { key: 'hospital_notes', label: '진료 · 메모 작성' },
     ],
   },
   {
-    key: 'adoption', label: '입양 관리', icon: '❤️',
+    key: 'adoption', label: '입양 관리', icon: Heart, iconTone: 'bg-rose-50 text-rose-600 border-rose-100',
     permissions: [
       { key: 'adoption_view', label: '조회' },
       { key: 'adoption_start', label: '입양 신청' },
@@ -54,25 +55,25 @@ const PERMISSION_CATEGORIES = [
     ],
   },
   {
-    key: 'adopt_portal', label: '입양 포털 관리', icon: '🌐',
+    key: 'adopt_portal', label: '입양 포털 관리', icon: Globe, iconTone: 'bg-indigo-50 text-indigo-600 border-indigo-100',
     permissions: [
       { key: 'adopt_portal_view', label: '포털 접근 · 조회' },
       { key: 'adopt_portal_manage', label: '프로필 · 신청 심사 관리' },
     ],
   },
   {
-    key: 'report', label: '보고서', icon: '📊',
+    key: 'report', label: '보고서', icon: FileBarChart2, iconTone: 'bg-purple-50 text-purple-600 border-purple-100',
     permissions: [
       { key: 'report_excel', label: 'Excel 다운로드' },
       { key: 'report_system', label: '시스템 보고서' },
     ],
   },
   {
-    key: 'user', label: '사용자 관리', icon: '👥',
+    key: 'user', label: '사용자 관리', icon: Users, iconTone: 'bg-slate-100 text-slate-700 border-slate-200',
     permissions: [
       { key: 'user_view', label: '조회' },
-      { key: 'user_create', label: '생성' },
-      { key: 'user_delete', label: '삭제' },
+      { key: 'user_create', label: '사용자 생성' },
+      { key: 'user_delete', label: '사용자 삭제' },
     ],
   },
 ] as const;
@@ -98,21 +99,31 @@ export default function PermissionsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header — Modern Shelter Standard */}
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">권한 관리</h1>
-          <p className="text-gray-500 text-sm mt-1">
-            입양 포털 관리 포함 사용자별·역할별 접근 권한을 세밀하게 제어합니다
-          </p>
-        </div>
-        <div className="w-12 h-12 bg-korean-50 border border-korean-100 rounded-2xl flex items-center justify-center flex-shrink-0">
-          <Shield className="w-6 h-6 text-korean-600" />
+      {/* Premium CARE Indigo Header Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#23266d] via-[#2d3082] to-[#3f44a6] p-5 sm:p-6 text-white shadow-sm">
+        <div aria-hidden="true" className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-white/10 blur-2xl" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 ring-1 ring-white/25 backdrop-blur-sm flex items-center justify-center flex-shrink-0">
+              <Shield className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">권한 관리</h1>
+              <p className="text-indigo-100/85 text-xs sm:text-sm mt-1">
+                입양 포털 · 정기 투약 일정 · 사용자 관리를 포함해 역할별·개인별 접근 권한을 세밀하게 설정합니다
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-3 py-1.5 rounded-xl bg-white/15 border border-white/15 text-xs font-semibold whitespace-nowrap">
+              {PERMISSION_CATEGORIES.length}개 영역 · {PERMISSION_KEYS.length}개 세부 권한
+            </span>
+          </div>
         </div>
       </div>
 
       {/* Modern Segmented Tabs (2x2 Mobile, inline-flex Desktop — ZERO overflow) */}
-      <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-gray-100 rounded-xl p-1">
+      <div className="grid grid-cols-2 sm:inline-flex gap-1.5 bg-white border border-gray-200/80 shadow-sm rounded-2xl p-1.5">
         {[
           { key: 'users', label: '사용자 권한', icon: Users },
           { key: 'roles', label: '역할 기본 권한', icon: Shield },
@@ -123,10 +134,10 @@ export default function PermissionsPage() {
             key={tab.key}
             onClick={() => setActiveTab(tab.key as Tab)}
             className={cn(
-              'px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5',
+              'px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 whitespace-nowrap',
               activeTab === tab.key
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
+                ? 'bg-[#2d3082] text-white shadow-sm'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
             )}
           >
             <tab.icon className="w-4 h-4 flex-shrink-0" />
@@ -285,6 +296,17 @@ function PermissionDetail({ userId, userName, userRole, onUpdated }: {
     setLocalPerms(p => p ? { ...p, [key]: !p[key] } : p);
   };
 
+  const handleToggleCategory = (keys: readonly { readonly key: string }[], enableAll: boolean) => {
+    setLocalPerms(p => {
+      if (!p) return p;
+      const next = { ...p };
+      for (const item of keys) {
+        next[item.key as PermissionKey] = enableAll;
+      }
+      return next;
+    });
+  };
+
   const hasChanges = localPerms && data
     ? PERMISSION_KEYS.some(k => localPerms[k] !== data.permissions[k])
     : false;
@@ -323,102 +345,169 @@ function PermissionDetail({ userId, userName, userRole, onUpdated }: {
   if (isLoading) return <div className="bg-white rounded-2xl shadow-sm border border-gray-100 flex items-center justify-center py-20"><LoadingSpinner /></div>;
   if (!localPerms || !data) return null;
 
+  const totalEnabled = PERMISSION_KEYS.filter(k => localPerms[k]).length;
+  const overrideCount = Object.keys(data.overrides || {}).length;
+  const isSuperTarget = userRole === UserRole.SUPER_ADMIN;
+
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
       {/* Header */}
-      <div className="px-5 py-4 border-b border-gray-100">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-korean-100 text-korean-700 flex items-center justify-center text-sm font-bold">
+      <div className="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-slate-50/80 to-white">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#2d3082] text-white flex items-center justify-center text-sm font-bold shadow-sm flex-shrink-0">
               {userName[0]}
             </div>
-            <div>
-              <p className="font-semibold text-gray-900">{userName}</p>
-              <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', getRoleColor(userRole))}>
-                {getRoleText(userRole)}
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="font-bold text-gray-900 truncate">{userName}</p>
+                <span className={cn('text-[11px] px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap', getRoleColor(userRole))}>
+                  {getRoleText(userRole)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 mt-1 text-[11px] text-gray-500">
+                <span className="font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                  활성 {totalEnabled}/{PERMISSION_KEYS.length}
+                </span>
+                {overrideCount > 0 && (
+                  <span className="font-medium text-korean-700 bg-korean-50 px-2 py-0.5 rounded-full">
+                    개별 설정 {overrideCount}개
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-          <button
-            onClick={() => setShowTemplateModal(true)}
-            className="text-xs text-korean-600 hover:text-korean-700 font-medium flex items-center gap-1"
-          >
-            <BookTemplate className="w-3.5 h-3.5" />
-            템플릿 적용
-          </button>
+          {!isSuperTarget && (
+            <button
+              onClick={() => setShowTemplateModal(true)}
+              className="px-3 py-1.5 rounded-xl border border-korean-200 bg-korean-50 hover:bg-korean-100 text-xs text-korean-700 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <BookTemplate className="w-3.5 h-3.5" />
+              템플릿 적용
+            </button>
+          )}
         </div>
+        {isSuperTarget && (
+          <div className="mt-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>최고 관리자(SUPER_ADMIN)는 항상 모든 권한을 보유하며 제한할 수 없습니다.</span>
+          </div>
+        )}
       </div>
 
       {/* Permission Categories */}
-      <div className="flex-1 overflow-y-auto max-h-[400px]">
-        {PERMISSION_CATEGORIES.map(cat => (
-          <div key={cat.key} className="border-b border-gray-50 last:border-0">
-            <button
-              onClick={() => setExpanded(p => ({ ...p, [cat.key]: !p[cat.key] }))}
-              className="w-full flex items-center gap-2 px-5 py-3 hover:bg-gray-50 transition-colors"
-            >
-              <span>{cat.icon}</span>
-              <span className="text-sm font-medium text-gray-800 flex-1 text-left">{cat.label}</span>
-              {expanded[cat.key] ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-            </button>
-            {expanded[cat.key] && (
-              <div className="px-4 sm:px-5 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {cat.permissions.map(perm => {
-                  const k = perm.key as PermissionKey;
-                  const isOn = localPerms[k];
-                  const isOverridden = k in data.overrides;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(isOn)}
-                      onClick={() => handleToggle(k)}
-                      className={cn(
-                        'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left cursor-pointer transition-colors text-sm min-h-[44px]',
-                        isOn ? 'bg-green-50 text-green-800' : 'bg-gray-50 text-gray-500 hover:bg-gray-100',
-                        isOverridden && 'ring-1 ring-korean-300'
-                      )}
-                    >
-                      <span
+      <div className="flex-1 overflow-y-auto max-h-[460px] divide-y divide-gray-100">
+        {PERMISSION_CATEGORIES.map(cat => {
+          const CatIcon = cat.icon;
+          const catEnabledCount = cat.permissions.filter(p => localPerms[p.key as PermissionKey]).length;
+          const allOn = catEnabledCount === cat.permissions.length;
+          return (
+            <div key={cat.key}>
+              <div className="flex items-center gap-2.5 px-4 sm:px-5 py-3 hover:bg-gray-50/70 transition-colors">
+                <button
+                  type="button"
+                  onClick={() => setExpanded(p => ({ ...p, [cat.key]: !p[cat.key] }))}
+                  className="flex items-center gap-2.5 flex-1 text-left min-w-0"
+                >
+                  <span className={cn('w-7 h-7 rounded-lg border flex items-center justify-center flex-shrink-0', cat.iconTone)}>
+                    <CatIcon className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="text-sm font-semibold text-gray-800 truncate">{cat.label}</span>
+                  <span className={cn(
+                    'text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap',
+                    catEnabledCount === cat.permissions.length
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : catEnabledCount > 0
+                      ? 'bg-korean-50 text-korean-700'
+                      : 'bg-gray-100 text-gray-500'
+                  )}>
+                    {catEnabledCount}/{cat.permissions.length}
+                  </span>
+                  <span className="ml-auto text-gray-400">
+                    {expanded[cat.key] ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                  </span>
+                </button>
+                {!isSuperTarget && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCategory(cat.permissions, !allOn)}
+                    className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 whitespace-nowrap transition-colors"
+                  >
+                    {allOn ? '전체 끄기' : '전체 켜기'}
+                  </button>
+                )}
+              </div>
+              {expanded[cat.key] && (
+                <div className="px-4 sm:px-5 pb-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {cat.permissions.map(perm => {
+                    const k = perm.key as PermissionKey;
+                    const isOn = isSuperTarget ? true : localPerms[k];
+                    const isOverridden = !isSuperTarget && k in data.overrides;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(isOn)}
+                        disabled={isSuperTarget}
+                        onClick={() => !isSuperTarget && handleToggle(k)}
                         className={cn(
-                          'w-9 h-5 rounded-full transition-all flex-shrink-0 relative',
-                          isOn ? 'bg-green-500' : 'bg-gray-300'
+                          'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left border transition-all text-sm min-h-[44px]',
+                          isOn
+                            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                            : 'bg-gray-50/70 border-gray-200/70 text-gray-500 hover:bg-gray-100/80',
+                          isOverridden && 'ring-2 ring-korean-400/50 border-korean-300',
+                          isSuperTarget && 'opacity-70 cursor-not-allowed'
                         )}
                       >
-                        <span className={cn(
-                          'absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all',
-                          isOn ? 'right-0.5' : 'left-0.5'
-                        )} />
-                      </span>
-                      <span className="flex-1 font-medium">{perm.label}</span>
-                      {isOverridden && (
-                        <span className="text-xs text-korean-500 font-bold" title="역할 기본값과 다름">*</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ))}
+                        <span
+                          className={cn(
+                            'w-9 h-5 rounded-full transition-all flex-shrink-0 relative',
+                            isOn ? 'bg-emerald-500' : 'bg-gray-300'
+                          )}
+                        >
+                          <span className={cn(
+                            'absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all',
+                            isOn ? 'right-0.5' : 'left-0.5'
+                          )} />
+                        </span>
+                        <span className="flex-1 font-medium leading-snug">{perm.label}</span>
+                        {isOverridden && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-korean-100 text-korean-700 whitespace-nowrap" title="역할 기본값과 다름">
+                            개별
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Footer */}
-      <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between bg-gray-50">
+      <div className={cn(
+        'px-5 py-3.5 border-t flex items-center justify-between gap-2 flex-wrap transition-colors',
+        hasChanges ? 'bg-korean-50/80 border-korean-200' : 'bg-gray-50 border-gray-100'
+      )}>
         <button
           onClick={handleReset}
-          disabled={isResetting}
-          className="text-xs text-gray-500 hover:text-gray-700 flex items-center gap-1 disabled:opacity-50"
+          disabled={isResetting || isSuperTarget}
+          className="text-xs text-gray-500 hover:text-gray-800 flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           역할 기본값으로 초기화
         </button>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2.5">
           {hasChanges && (
-            <button onClick={() => setLocalPerms({ ...data.permissions })} className="text-xs text-gray-500 hover:text-gray-700">취소</button>
+            <>
+              <span className="text-xs font-semibold text-korean-700 hidden sm:inline">변경사항 있음</span>
+              <button onClick={() => setLocalPerms({ ...data.permissions })} className="text-xs text-gray-500 hover:text-gray-800 font-medium">취소</button>
+            </>
           )}
-          <Button size="sm" loading={isSaving} onClick={handleSave} disabled={!hasChanges}>
+          <Button size="sm" loading={isSaving} onClick={handleSave} disabled={!hasChanges || isSuperTarget}>
             <Save className="w-3.5 h-3.5" />
             저장
           </Button>
@@ -517,9 +606,12 @@ function RoleDefaultsTab() {
             <tbody>
               {PERMISSION_CATEGORIES.map(cat => (
                 <React.Fragment key={cat.key}>
-                  <tr className="bg-gray-50/50 border-y border-gray-100">
-                    <td colSpan={ROLE_ORDER.length + 1} className="px-4 py-2 text-xs font-semibold text-gray-600">
-                      {cat.icon} {cat.label}
+                  <tr className="bg-slate-50/80 border-y border-gray-100">
+                    <td colSpan={ROLE_ORDER.length + 1} className="px-4 py-2 text-xs font-bold text-gray-700">
+                      <span className="inline-flex items-center gap-2">
+                        <cat.icon className="w-3.5 h-3.5 text-korean-600" />
+                        {cat.label}
+                      </span>
                     </td>
                   </tr>
                   {cat.permissions.map(perm => (
@@ -684,9 +776,11 @@ function TemplatesTab() {
               {PERMISSION_CATEGORIES.map(cat => {
                 const onCount = cat.permissions.filter(p => (t.permissions as any)[p.key]).length;
                 if (onCount === 0) return null;
+                const CatIcon = cat.icon;
                 return (
-                  <span key={cat.key} className="text-xs bg-green-50 text-green-700 border border-green-200 px-2 py-0.5 rounded-full">
-                    {cat.icon} {cat.label} {`${onCount}/${cat.permissions.length}`}
+                  <span key={cat.key} className="inline-flex items-center gap-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    <CatIcon className="w-3 h-3 flex-shrink-0" />
+                    {cat.label} {`${onCount}/${cat.permissions.length}`}
                   </span>
                 );
               })}
@@ -725,7 +819,10 @@ function TemplatesTab() {
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {PERMISSION_CATEGORIES.map(cat => (
                 <div key={cat.key} className="border border-gray-100 rounded-lg p-3">
-                  <p className="text-xs font-semibold text-gray-600 mb-2">{cat.icon} {cat.label}</p>
+                  <p className="text-xs font-bold text-gray-700 mb-2 flex items-center gap-1.5">
+                    <cat.icon className="w-3.5 h-3.5 text-korean-600" />
+                    {cat.label}
+                  </p>
                   <div className="grid grid-cols-2 gap-1.5">
                     {cat.permissions.map(perm => (
                       <label key={perm.key} className="flex items-center gap-2 cursor-pointer">

@@ -171,6 +171,36 @@ export default function ApplicationModal({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [stepIdx, mode]);
 
+  // Track mobile visualViewport so the modal shrinks cleanly above the virtual keyboard
+  // (Must be declared BEFORE early `if (!mode) return null;` to obey React Rules of Hooks)
+  useEffect(() => {
+    if (!mode || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const updateViewport = () => {
+      const isMobile = window.innerWidth < 640;
+      if (!isMobile) {
+        setViewportStyle(null);
+        setKeyboardOpen(false);
+        return;
+      }
+      const heightRatio = vv.height / window.innerHeight;
+      setKeyboardOpen(heightRatio < 0.78);
+      setViewportStyle({
+        height: `${Math.round(vv.height)}px`,
+        top: `${Math.round(vv.offsetTop)}px`,
+      });
+    };
+    updateViewport();
+    vv.addEventListener('resize', updateViewport);
+    vv.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      vv.removeEventListener('resize', updateViewport);
+      vv.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, [mode]);
+
   if (!mode) return null;
 
   const hasTypedProgress = () => {
@@ -336,35 +366,6 @@ export default function ApplicationModal({
       setSubmitting(false);
     }
   };
-
-  // Track mobile visualViewport so the modal shrinks cleanly above the virtual keyboard
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const updateViewport = () => {
-      const isMobile = window.innerWidth < 640;
-      if (!isMobile) {
-        setViewportStyle(null);
-        setKeyboardOpen(false);
-        return;
-      }
-      const heightRatio = vv.height / window.innerHeight;
-      setKeyboardOpen(heightRatio < 0.78);
-      setViewportStyle({
-        height: `${Math.round(vv.height)}px`,
-        top: `${Math.round(vv.offsetTop)}px`,
-      });
-    };
-    updateViewport();
-    vv.addEventListener('resize', updateViewport);
-    vv.addEventListener('scroll', updateViewport);
-    window.addEventListener('resize', updateViewport);
-    return () => {
-      vv.removeEventListener('resize', updateViewport);
-      vv.removeEventListener('scroll', updateViewport);
-      window.removeEventListener('resize', updateViewport);
-    };
-  }, []);
 
   const handleFieldFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;

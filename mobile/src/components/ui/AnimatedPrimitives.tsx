@@ -25,6 +25,8 @@ export function hapticTap(type: 'light' | 'medium' | 'success' | 'warning' = 'li
   }
 }
 
+const NativeAnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 interface SpringPressableProps {
   children: React.ReactNode;
   onPress?: () => void;
@@ -35,7 +37,7 @@ interface SpringPressableProps {
 }
 
 /**
- * 60fps Native-Driver tactile pressable (zero Reanimated worklet overhead on Android lists)
+ * 60fps Native-Driver tactile pressable (single view so flex: 1 / row layouts always work cleanly)
  */
 export function SpringPressable({
   children,
@@ -66,7 +68,7 @@ export function SpringPressable({
   };
 
   return (
-    <Pressable
+    <NativeAnimatedPressable
       disabled={disabled}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
@@ -74,11 +76,10 @@ export function SpringPressable({
         if (haptic !== 'none') hapticTap(haptic);
         onPress?.();
       }}
+      style={[style, { transform: [{ scale }] }]}
     >
-      <Animated.View style={[{ transform: [{ scale }] }, style]}>
-        {children}
-      </Animated.View>
-    </Pressable>
+      {children}
+    </NativeAnimatedPressable>
   );
 }
 

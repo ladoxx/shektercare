@@ -2,7 +2,7 @@
   "expo": {
     "name": "CARE 보호소 관리",
     "slug": "care-shelter",
-    "version": "2.2.4",
+    "version": "2.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -30,7 +30,8 @@
       "permissions": [
         "CAMERA",
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "REQUEST_INSTALL_PACKAGES"
       ],
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "resize",

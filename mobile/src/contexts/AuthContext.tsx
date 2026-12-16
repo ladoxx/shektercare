@@ -36,12 +36,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     initAuth();
   }, []);
 
-  // Live-sync permissions whenever app returns to foreground so web 권한 관리 changes apply immediately
+  const syncSessionFromServer = async () => {
+    const [meRes, permsData] = await Promise.all([
+      authApi.getMe().catch(() => null),
+      authApi.getPermissions(),
+    ]);
+    if (meRes && meRes.id) {
+      setUser(meRes);
+      await secureStorage.setItem('auth_user', JSON.stringify(meRes));
+    }
+    if (permsData?.permissions) {
+      setPermissions(permsData.permissions);
+    }
+  };
+
+  // Live-sync user role + permissions whenever app returns to foreground so web 권한 관리 / 역할 변경 changes apply immediately
   useEffect(() => {
     if (!token) return;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        authApi.getPermissions().then((d) => setPermissions(d.permissions)).catch(() => {});
+        syncSessionFromServer().catch(() => {});
       }
     });
     return () => sub.remove();
@@ -61,8 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (savedToken && savedUser) {
         setToken(savedToken);
         setUser(JSON.parse(savedUser));
-        const permsData = await authApi.getPermissions();
-        setPermissions(permsData.permissions);
+        await syncSessionFromServer();
       }
     } catch {
       await secureStorage.removeItem('auth_token');
@@ -118,8 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshPermissions = async () => {
-    const permsData = await authApi.getPermissions();
-    setPermissions(permsData.permissions);
+    await syncSessionFromServer();
   };
 
   return (

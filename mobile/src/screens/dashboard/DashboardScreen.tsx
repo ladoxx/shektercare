@@ -104,7 +104,7 @@ export default function DashboardScreen() {
   const goShelter = () =>
     isAdoptionTeam
       ? navigation.navigate('Management', { screen: 'ShelterQuick', initial: false })
-      : navigation.navigate('Tab2');
+      : navigation.navigate('Shelter', { screen: 'ShelterList' });
 
   const statCards = stats
     ? [

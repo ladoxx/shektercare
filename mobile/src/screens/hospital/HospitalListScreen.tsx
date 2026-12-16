@@ -11,7 +11,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Stethoscope, CheckCircle2, PawPrint } from 'lucide-react-native';
+import { Stethoscope, CheckCircle2, PawPrint, ArrowLeft } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
 import { resolveMediaUrl } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -85,9 +85,26 @@ export default function HospitalListScreen() {
         style={[styles.header, { paddingTop: Math.max(insets.top + 14, 46) }]}
       >
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.title}>병원 관리</Text>
-            <Text style={styles.sub}>현재 입원 · 치료 중인 강아지 {dogs.length}마리</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {navigation.canGoBack() && (
+              <SpringPressable
+                onPress={() => navigation.goBack()}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ArrowLeft size={18} color="#fff" />
+              </SpringPressable>
+            )}
+            <View>
+              <Text style={styles.title}>병원 관리</Text>
+              <Text style={styles.sub}>현재 입원 · 치료 중인 강아지 {dogs.length}마리</Text>
+            </View>
           </View>
           <View style={styles.iconPill}>
             <Stethoscope size={18} color="#fed7aa" />

@@ -19,6 +19,8 @@ import ManagementStackNavigator from './stacks/ManagementStackNavigator';
 const Tab = createBottomTabNavigator();
 
 const TAB_ROOT_SCREENS: Record<string, string> = {
+  Shelter: 'ShelterList',
+  Adoption: 'AdoptionList',
   Dogs: 'DogList',
   Hospital: 'HospitalList',
   Management: 'ManagementHome',
@@ -119,10 +121,10 @@ function TabItemButton({
   const IconComp =
     routeName === 'Dashboard'
       ? LayoutDashboard
-      : routeName === 'Tab2'
-      ? label === '입양 관리'
-        ? HeartHandshake
-        : Building2
+      : routeName === 'Shelter'
+      ? Building2
+      : routeName === 'Adoption'
+      ? HeartHandshake
       : routeName === 'Dogs'
       ? PawPrint
       : routeName === 'Hospital'
@@ -160,25 +162,55 @@ export default function AppNavigator() {
   const { user, permissions } = useAuth();
   const role = user?.role || '';
   const isSuper = role === UserRole.SUPER_ADMIN;
+  const isAdmin = isSuper || role === UserRole.SHELTER_ADMIN;
   const isAdoptionTeam = role === UserRole.ADOPTION_TEAM;
-  const canViewHospital = Boolean(permissions?.hospital_view) || isSuper;
 
-  const tab2Component = isAdoptionTeam ? AdoptionStackNavigator : ShelterStackNavigator;
-  const tab2Label = isAdoptionTeam ? '입양 관리' : '보호소';
+  const canViewShelter =
+    isAdmin ||
+    Boolean(permissions?.cage_view) ||
+    Boolean(permissions?.cage_transfer) ||
+    Boolean(permissions?.cage_status_change);
+  const canViewDogs = isAdmin || Boolean(permissions?.dog_view);
+  const canViewHospital = isAdmin || Boolean(permissions?.hospital_view);
+  const canViewAdoption =
+    isAdmin || Boolean(permissions?.adoption_view) || Boolean(permissions?.adopt_portal_view);
+
+  // 하단 탭은 최대 5개 유지:
+  // 대시보드(고정) + 역할/권한별 핵심 탭 최대 3개 + 전체/관리(고정)
+  const showAdoptionTab = isAdoptionTeam || (canViewAdoption && !canViewHospital) || (canViewAdoption && !canViewShelter);
+  const showShelterTab = canViewShelter && !isAdoptionTeam;
+  const showDogsTab = canViewDogs;
+  const showHospitalTab = canViewHospital && !(showAdoptionTab && showShelterTab && showDogsTab);
+
+  // 관리자(SUPER_ADMIN / SHELTER_ADMIN / SHELTER_MANAGER)는 마지막 탭을 '관리자' / '전체'로 구분
+  const managementLabel = isSuper
+    ? '최고관리'
+    : isAdmin
+    ? '관리자'
+    : '전체메뉴';
+
+  const navKey = `${role}_${showShelterTab}_${showAdoptionTab}_${showDogsTab}_${showHospitalTab}`;
 
   return (
     <Tab.Navigator
-      key={`${role}_${canViewHospital}`}
+      key={navKey}
       tabBar={renderFloatingTabBar}
       screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: '대시보드' }} />
-      <Tab.Screen name="Tab2" component={tab2Component} options={{ tabBarLabel: tab2Label }} />
-      <Tab.Screen name="Dogs" component={DogStackNavigator} options={{ tabBarLabel: '강아지' }} />
-      {canViewHospital && (
+      {showShelterTab && (
+        <Tab.Screen name="Shelter" component={ShelterStackNavigator} options={{ tabBarLabel: '보호소' }} />
+      )}
+      {showAdoptionTab && (
+        <Tab.Screen name="Adoption" component={AdoptionStackNavigator} options={{ tabBarLabel: '입양' }} />
+      )}
+      {showDogsTab && (
+        <Tab.Screen name="Dogs" component={DogStackNavigator} options={{ tabBarLabel: '강아지' }} />
+      )}
+      {showHospitalTab && (
         <Tab.Screen name="Hospital" component={HospitalStackNavigator} options={{ tabBarLabel: '병원' }} />
       )}
-      <Tab.Screen name="Management" component={ManagementStackNavigator} options={{ tabBarLabel: '관리' }} />
+      <Tab.Screen name="Management" component={ManagementStackNavigator} options={{ tabBarLabel: managementLabel }} />
     </Tab.Navigator>
   );
 }

@@ -140,6 +140,13 @@ export default function HospitalListScreen() {
                     <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
                       {item.shelter?.name || '보호소'} · {item.breed || '품종 미상'}
                     </Text>
+                    {item.hospitalRecords?.[0] && (
+                      <Text numberOfLines={1} style={{ fontSize: 11, color: colors.amber, fontWeight: '600', marginTop: 3 }}>
+                        {[item.hospitalRecords[0].hospitalName, item.hospitalRecords[0].reason, item.hospitalRecords[0].hospitalDate?.slice(0, 10)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    )}
                   </View>
                   {canDischarge && (
                     <SpringPressable onPress={() => handleDischarge(item)} style={styles.dischargeBtn}>

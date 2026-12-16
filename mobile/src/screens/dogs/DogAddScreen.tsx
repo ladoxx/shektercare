@@ -8,10 +8,11 @@ import {
   Alert,
   Image,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Camera } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
@@ -19,6 +20,7 @@ import { sheltersApi } from '../../api/shelters';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Shelter } from '../../types';
 import { SpringPressable, hapticTap } from '../../components/ui/AnimatedPrimitives';
+import { pickImageWithChoice } from '../../utils/pickImage';
 
 export default function DogAddScreen() {
   const navigation = useNavigation<any>();
@@ -44,15 +46,11 @@ export default function DogAddScreen() {
     }).catch(() => {});
   }, []);
 
-  const handlePickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (!res.canceled && res.assets[0]) {
-      setPhotoUri(res.assets[0].uri);
+  const handlePickPhoto = () => {
+    pickImageWithChoice((uri) => {
+      setPhotoUri(uri);
       hapticTap('light');
-    }
+    });
   };
 
   const handleSave = async () => {
@@ -115,7 +113,8 @@ export default function DogAddScreen() {
         </View>
       </LinearGradient>
 
-      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110, gap: 14 }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110, gap: 14 }} keyboardShouldPersistTaps="handled">
         <SpringPressable
           onPress={handlePickPhoto}
           style={[styles.photoPicker, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -248,6 +247,7 @@ export default function DogAddScreen() {
           </LinearGradient>
         </SpringPressable>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

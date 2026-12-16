@@ -9,6 +9,8 @@ import {
   TextInput,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -70,6 +72,7 @@ export default function ShelterListScreen() {
   const [selectedShelterId, setSelectedShelterId] = useState<string | null>(null);
   const [medications, setMedications] = useState<ShelterMedicationItem[]>([]);
   const [shelterDogs, setShelterDogs] = useState<Dog[]>([]);
+  const [dogSearch, setDogSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -373,10 +376,19 @@ export default function ShelterListScreen() {
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
                 {selectedShelter?.name || '보호소'} 강아지 ({shelterDogs.length}마리)
               </Text>
+              <TextInput
+                value={dogSearch}
+                onChangeText={setDogSearch}
+                placeholder="보호소 내 강아지 이름 검색..."
+                placeholderTextColor={colors.textMuted}
+                style={[styles.mInput, { marginTop: 8, marginBottom: 4, color: colors.text, borderColor: colors.border, backgroundColor: colors.surface }]}
+              />
             </View>
 
             <View style={{ gap: 10 }}>
-              {shelterDogs.map((dog, idx) => {
+              {shelterDogs
+                .filter((d) => !dogSearch.trim() || d.name.toLowerCase().includes(dogSearch.trim().toLowerCase()))
+                .map((dog, idx) => {
                 const photo = resolveMediaUrl(dog.photo || dog.photoUrl);
                 return (
                   <FadeSlideIn key={dog.id} index={Math.min(idx + 1, 8)}>
@@ -404,6 +416,11 @@ export default function ShelterListScreen() {
                   </FadeSlideIn>
                 );
               })}
+              {shelterDogs.length === 0 && (
+                <Text style={{ textAlign: 'center', color: colors.textMuted, paddingVertical: 24, fontSize: 13 }}>
+                  등록된 강아지가 없습니다.
+                </Text>
+              )}
             </View>
           </>
         )}
@@ -411,7 +428,7 @@ export default function ShelterListScreen() {
 
       {/* Admin Add Medication Modal */}
       <Modal visible={showAddMed} transparent animationType="fade" onRequestClose={() => setShowAddMed(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={[styles.modalBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>정기 투약 일정 추가</Text>
@@ -476,7 +493,7 @@ export default function ShelterListScreen() {
               <Text style={styles.saveMedBtnText}>{savingMed ? '저장 중...' : '일정 저장'}</Text>
             </SpringPressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

@@ -325,6 +325,7 @@ export default function ApplicationModal({
         values: formValues,
       });
       if (draftKey && typeof window !== 'undefined') {
+        sessionStorage.removeItem(draftKey);
         localStorage.removeItem(draftKey);
       }
       setSubmittedId(res.application?.id?.slice(0, 8) || '완료');

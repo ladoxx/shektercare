@@ -14,10 +14,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Search, QrCode, Plus, PawPrint, ChevronRight, X } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
+import { sheltersApi } from '../../api/shelters';
 import { resolveMediaUrl } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Dog } from '../../types';
+import { Dog, Shelter } from '../../types';
 import {
   FadeSlideIn,
   PulseDot,
@@ -48,6 +49,8 @@ export default function DogListScreen() {
   const navigation = useNavigation<any>();
 
   const [dogs, setDogs] = useState<Dog[]>([]);
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+  const [shelterFilter, setShelterFilter] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -57,16 +60,23 @@ export default function DogListScreen() {
 
   const loadDogs = useCallback(async () => {
     try {
-      const params: any = { limit: 100 };
+      const params: any = { limit: 150 };
       if (statusFilter) params.status = statusFilter;
+      if (shelterFilter) params.shelterId = shelterFilter;
       if (search.trim()) params.search = search.trim();
-      const res = await dogsApi.getAll(params);
+      const [res, shelterList] = await Promise.all([
+        dogsApi.getAll(params),
+        shelters.length > 0 ? Promise.resolve(shelters) : sheltersApi.getAll().catch(() => []),
+      ]);
       setDogs(res.dogs || res || []);
+      if (Array.isArray(shelterList) && shelterList.length > 0 && shelters.length === 0) {
+        setShelters(shelterList);
+      }
     } catch {} finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [statusFilter, search]);
+  }, [statusFilter, shelterFilter, search]);
 
   useFocusEffect(
     useCallback(() => {
@@ -146,6 +156,43 @@ export default function DogListScreen() {
             );
           })}
         </ScrollView>
+        {/* Shelter Filter Pills */}
+        {shelters.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, marginTop: 8 }}
+          >
+            <SpringPressable
+              onPress={() => setShelterFilter('')}
+              style={[
+                styles.filterPill,
+                { backgroundColor: shelterFilter === '' ? '#2dd4bf' : 'rgba(255,255,255,0.10)' },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: shelterFilter === '' ? '#0f172a' : '#c7d2fe' }}>
+                전체 보호소
+              </Text>
+            </SpringPressable>
+            {shelters.map((s) => {
+              const active = shelterFilter === s.id;
+              return (
+                <SpringPressable
+                  key={s.id}
+                  onPress={() => setShelterFilter(s.id)}
+                  style={[
+                    styles.filterPill,
+                    { backgroundColor: active ? '#2dd4bf' : 'rgba(255,255,255,0.10)' },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#0f172a' : '#c7d2fe' }}>
+                    {s.name}
+                  </Text>
+                </SpringPressable>
+              );
+            })}
+          </ScrollView>
+        )}
       </LinearGradient>
 
       {loading ? (

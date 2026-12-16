@@ -47,7 +47,7 @@ const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' 
 export default function ShelterDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
-  const perms = usePermissions(['dog_create', 'report_excel']);
+  const perms = usePermissions(['dog_create', 'report_excel', 'shelter_medication_manage']);
 
   const [shelter, setShelter] = useState<Shelter | null>(null);
   const [isLoadingShelter, setIsLoadingShelter] = useState(true);

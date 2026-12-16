@@ -28,11 +28,11 @@ const PERMISSION_CATEGORIES = [
     ],
   },
   {
-    key: 'cage', label: '보호소 · 케이지 관리', icon: Building2, iconTone: 'bg-blue-50 text-blue-600 border-blue-100',
+    key: 'cage', label: '보호소 관리', icon: Building2, iconTone: 'bg-blue-50 text-blue-600 border-blue-100',
     permissions: [
-      { key: 'cage_view', label: '조회' },
-      { key: 'cage_status_change', label: '케이지 상태 변경' },
-      { key: 'cage_transfer', label: '보호소 · 케이지 이송' },
+      { key: 'cage_view', label: '보호소 조회' },
+      { key: 'cage_status_change', label: '보호소 상태 관리' },
+      { key: 'cage_transfer', label: '보호소 이동' },
       { key: 'shelter_medication_manage', label: '정기 투약 일정 관리' },
     ],
   },

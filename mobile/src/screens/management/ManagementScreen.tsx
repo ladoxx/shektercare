@@ -8,8 +8,9 @@ import {
   Alert,
   Linking,
   RefreshControl,
+  Modal,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system';
@@ -24,6 +25,10 @@ import {
   Globe,
   FileDown,
   ExternalLink,
+  HeartHandshake,
+  Building2,
+  ChevronRight,
+  X,
 } from 'lucide-react-native';
 import { adoptPortalApi } from '../../api/dogs';
 import { API_BASE_URL, WEB_BASE_URL } from '../../api/client';
@@ -45,9 +50,13 @@ export default function ManagementScreen() {
   } = useAuth();
   const { colors, mode, setMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
 
   const canViewPortal = Boolean(permissions?.adopt_portal_view) || user?.role === 'SUPER_ADMIN';
+  const canManagePortal = Boolean(permissions?.adopt_portal_manage) || user?.role === 'SUPER_ADMIN';
   const [applications, setApplications] = useState<AdoptApplication[]>([]);
+  const [selectedApp, setSelectedApp] = useState<AdoptApplication | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
@@ -55,11 +64,26 @@ export default function ManagementScreen() {
     if (!canViewPortal) return;
     try {
       const ws = await adoptPortalApi.getWorkspace();
-      setApplications((ws.applications || []).slice(0, 8));
+      setApplications((ws.applications || []).slice(0, 20));
     } catch {} finally {
       setRefreshing(false);
     }
   }, [canViewPortal]);
+
+  const handleUpdateAppStatus = async (appId: string, newStatus: string) => {
+    setUpdatingStatus(true);
+    try {
+      await adoptPortalApi.updateApplication(appId, { status: newStatus });
+      hapticTap('success');
+      setSelectedApp((prev) => (prev ? { ...prev, status: newStatus } : prev));
+      await loadPortal();
+    } catch {
+      hapticTap('warning');
+      Alert.alert('오류', '신청 상태를 변경하지 못했습니다.');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -151,9 +175,31 @@ export default function ManagementScreen() {
           />
         }
       >
+        {/* Quick Navigation Shortcuts (Fixes Adoption <-> Shelter Access for All Roles) */}
+        <FadeSlideIn index={0}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <SpringPressable
+              onPress={() => navigation.navigate('AdoptionList')}
+              style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <HeartHandshake size={18} color={colors.purple} />
+              <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>입양·임보 관리</Text>
+              <ChevronRight size={16} color={colors.textMuted} />
+            </SpringPressable>
+            <SpringPressable
+              onPress={() => navigation.navigate('ShelterQuick')}
+              style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Building2 size={18} color={colors.teal} />
+              <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>보호소·투약</Text>
+              <ChevronRight size={16} color={colors.textMuted} />
+            </SpringPressable>
+          </View>
+        </FadeSlideIn>
+
         {/* Adopt Portal Applications (for authorized staff) */}
         {canViewPortal && (
-          <FadeSlideIn index={0}>
+          <FadeSlideIn index={1}>
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={styles.cardHead}>
                 <Globe size={17} color={colors.brandLight} />
@@ -168,8 +214,9 @@ export default function ManagementScreen() {
               ) : (
                 <View style={{ gap: 8, marginTop: 10 }}>
                   {applications.map((app) => (
-                    <View
+                    <SpringPressable
                       key={app.id}
+                      onPress={() => setSelectedApp(app)}
                       style={[
                         styles.appRow,
                         { backgroundColor: colors.surface2, borderColor: colors.border },
@@ -193,7 +240,7 @@ export default function ManagementScreen() {
                           {downloadingId === app.id ? '...' : 'PDF'}
                         </Text>
                       </SpringPressable>
-                    </View>
+                    </SpringPressable>
                   ))}
                 </View>
               )}
@@ -301,6 +348,79 @@ export default function ManagementScreen() {
           </Text>
         </FadeSlideIn>
       </ScrollView>
+
+      {/* Application Detail & Status Review Modal */}
+      <Modal visible={Boolean(selectedApp)} transparent animationType="fade" onRequestClose={() => setSelectedApp(null)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
+                  {selectedApp?.person} · {selectedApp?.type} 신청서
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                  {selectedApp?.phone} · {selectedApp?.createdAt?.slice(0, 10)}
+                </Text>
+              </View>
+              <SpringPressable onPress={() => setSelectedApp(null)}>
+                <X size={20} color={colors.textMuted} />
+              </SpringPressable>
+            </View>
+
+            {canManagePortal && selectedApp && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 12 }}>
+                {['신규 접수', '검토 중', '승인', '반려'].map((st) => {
+                  const active = selectedApp.status === st;
+                  return (
+                    <SpringPressable
+                      key={st}
+                      disabled={updatingStatus}
+                      onPress={() => handleUpdateAppStatus(selectedApp.id, st)}
+                      style={[
+                        styles.statusChoice,
+                        {
+                          backgroundColor: active ? colors.brand : colors.surface2,
+                          borderColor: active ? colors.brand : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : colors.text }}>
+                        {st}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              {(selectedApp?.answers || []).length === 0 ? (
+                <Text style={{ color: colors.textMuted, fontSize: 13, paddingVertical: 12 }}>
+                  {selectedApp?.reason || '기재된 답변이 없습니다.'}
+                </Text>
+              ) : (
+                (selectedApp?.answers || []).map((a, idx) => (
+                  <View key={idx} style={[styles.ansRow, idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted }}>{a.label}</Text>
+                    <Text style={{ fontSize: 13, color: colors.text, marginTop: 3 }}>{a.value || '-'}</Text>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+
+            {selectedApp && (
+              <SpringPressable
+                onPress={() => handleSharePdf(selectedApp)}
+                disabled={downloadingId === selectedApp.id}
+                style={[styles.modalPdfBtn, { backgroundColor: colors.brand }]}
+              >
+                <FileDown size={15} color="#fff" />
+                <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>PDF 저장 · 공유</Text>
+              </SpringPressable>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -412,5 +532,43 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 16,
     borderWidth: 1,
+  },
+  shortcutCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  modalBg: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  modalCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 18,
+  },
+  statusChoice: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  ansRow: {
+    paddingVertical: 10,
+  },
+  modalPdfBtn: {
+    marginTop: 12,
+    height: 46,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
 });

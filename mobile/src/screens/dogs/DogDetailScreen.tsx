@@ -11,6 +11,9 @@ import {
   Dimensions,
   ScrollView,
   ActivityIndicator,
+  RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +24,6 @@ import Animated, {
   useSharedValue,
   Extrapolation,
 } from 'react-native-reanimated';
-import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -35,6 +37,10 @@ import {
   X,
   FileImage,
   Calendar,
+  Pencil,
+  Trash2,
+  QrCode,
+  CheckCircle2,
 } from 'lucide-react-native';
 import { dogsApi, adoptPortalApi } from '../../api/dogs';
 import { sheltersApi } from '../../api/shelters';
@@ -43,9 +49,19 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Dog, HospitalRecord, Shelter } from '../../types';
 import { SpringPressable, ShimmerBlock, hapticTap } from '../../components/ui/AnimatedPrimitives';
+import { pickImageWithChoice } from '../../utils/pickImage';
+import DogQRCode from '../../components/DogQRCode';
 
 const HERO_HEIGHT = 300;
 const { width: SCREEN_W } = Dimensions.get('window');
+
+const STATUS_KR: Record<string, string> = {
+  IN_SHELTER: '보호 중',
+  HOSPITAL: '병원 입원 중',
+  FOSTER: '임시보호 중',
+  ADOPTED: '입양 완료',
+  DECEASED: '사망',
+};
 
 function parseAttachments(raw: any): { url: string; name?: string }[] {
   if (!raw) return [];
@@ -71,10 +87,22 @@ export default function DogDetailScreen() {
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [tab, setTab] = useState<'info' | 'medical'>('info');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   // Modals
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [showQR, setShowQR] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editBreed, setEditBreed] = useState('');
+  const [editAge, setEditAge] = useState('');
+  const [editWeight, setEditWeight] = useState('');
+  const [editHealth, setEditHealth] = useState('');
+  const [editVaccine, setEditVaccine] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editNeutered, setEditNeutered] = useState(false);
+
   const [showTransfer, setShowTransfer] = useState(false);
   const [showHospital, setShowHospital] = useState(false);
   const [hospName, setHospName] = useState('');
@@ -113,6 +141,7 @@ export default function DogDetailScreen() {
       Alert.alert('오류', '강아지 정보를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [dogId]);
 
@@ -122,23 +151,61 @@ export default function DogDetailScreen() {
     }, [loadAll])
   );
 
-  const handleChangePhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (res.canceled || !res.assets[0]) return;
-    setUploadingPhoto(true);
+  const openEditModal = () => {
+    if (!dog) return;
+    setEditName(dog.name || '');
+    setEditBreed(dog.breed || '');
+    setEditAge(dog.age != null ? String(dog.age) : '');
+    setEditWeight(dog.weight != null ? String(dog.weight) : '');
+    setEditHealth(dog.healthStatus || '');
+    setEditVaccine(dog.vaccineStatus || '');
+    setEditNotes(dog.notes || '');
+    setEditNeutered(Boolean(dog.neutered));
+    setShowEdit(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editName.trim()) {
+      Alert.alert('입력 확인', '강아지 이름은 필수입니다.');
+      return;
+    }
+    setSavingAction(true);
     try {
-      await dogsApi.uploadPhoto(dogId, res.assets[0].uri);
+      await dogsApi.update(dogId, {
+        name: editName.trim(),
+        breed: editBreed.trim() || null,
+        age: editAge ? Number(editAge) : null,
+        weight: editWeight ? Number(editWeight) : null,
+        healthStatus: editHealth.trim() || null,
+        vaccineStatus: editVaccine.trim() || null,
+        notes: editNotes.trim() || null,
+        neutered: editNeutered,
+      });
       hapticTap('success');
+      setShowEdit(false);
       await loadAll();
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('업로드 실패', e?.message || '사진을 업로드하지 못했습니다.');
+      Alert.alert('저장 실패', e?.response?.data?.error || '정보 수정에 실패했습니다.');
     } finally {
-      setUploadingPhoto(false);
+      setSavingAction(false);
     }
+  };
+
+  const handleChangePhoto = () => {
+    pickImageWithChoice(async (uri) => {
+      setUploadingPhoto(true);
+      try {
+        await dogsApi.uploadPhoto(dogId, uri);
+        hapticTap('success');
+        await loadAll();
+      } catch (e: any) {
+        hapticTap('warning');
+        Alert.alert('업로드 실패', e?.message || '사진을 업로드하지 못했습니다.');
+      } finally {
+        setUploadingPhoto(false);
+      }
+    });
   };
 
   const handleTransferShelter = async (newShelterId: string) => {
@@ -179,6 +246,25 @@ export default function DogDetailScreen() {
     } finally {
       setSavingAction(false);
     }
+  };
+
+  const handleDischarge = () => {
+    if (!dog) return;
+    Alert.alert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '퇴원 처리',
+        onPress: async () => {
+          try {
+            await dogsApi.returnFromHospital(dogId);
+            hapticTap('success');
+            await loadAll();
+          } catch {
+            Alert.alert('오류', '퇴원 처리에 실패했습니다.');
+          }
+        },
+      },
+    ]);
   };
 
   const handleToggleFoster = async (val: boolean) => {
@@ -226,22 +312,19 @@ export default function DogDetailScreen() {
     }
   };
 
-  const handlePickMedicalPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
+  const handlePickMedicalPhoto = () => {
+    pickImageWithChoice(async (uri) => {
+      setSavingAction(true);
+      try {
+        const uploaded = await dogsApi.uploadMedicalPhoto(dogId, uri);
+        setMedAttachments((prev) => [...prev, uploaded]);
+        hapticTap('success');
+      } catch (e: any) {
+        Alert.alert('업로드 실패', e?.message || '사진 업로드 실패');
+      } finally {
+        setSavingAction(false);
+      }
     });
-    if (res.canceled || !res.assets[0]) return;
-    setSavingAction(true);
-    try {
-      const uploaded = await dogsApi.uploadMedicalPhoto(dogId, res.assets[0].uri);
-      setMedAttachments((prev) => [...prev, uploaded]);
-      hapticTap('success');
-    } catch (e: any) {
-      Alert.alert('업로드 실패', e?.message || '사진 업로드 실패');
-    } finally {
-      setSavingAction(false);
-    }
   };
 
   const handleSaveMedicalRecord = async () => {
@@ -272,6 +355,25 @@ export default function DogDetailScreen() {
     }
   };
 
+  const handleDeleteMedicalRecord = (rec: HospitalRecord) => {
+    Alert.alert('진료 기록 삭제', `"${rec.hospitalName || '동물병원'}" 기록을 삭제하시겠습니까?`, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '삭제',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await dogsApi.deleteHospitalRecord(dogId, rec.id);
+            hapticTap('medium');
+            await loadAll();
+          } catch {
+            Alert.alert('오류', '기록을 삭제하지 못했습니다.');
+          }
+        },
+      },
+    ]);
+  };
+
   if (loading || !dog) {
     return (
       <View style={[styles.root, { backgroundColor: colors.bg, padding: 20, paddingTop: insets.top + 20, gap: 14 }]}>
@@ -283,10 +385,14 @@ export default function DogDetailScreen() {
   }
 
   const photoUrl = resolveMediaUrl(dog.photo || dog.photoUrl);
-  const canTransfer = Boolean(permissions?.cage_transfer) || user?.role === 'SUPER_ADMIN';
-  const canHospital = Boolean(permissions?.hospital_admit) || user?.role === 'SUPER_ADMIN';
-  const canPortal = Boolean(permissions?.adopt_portal_manage) || user?.role === 'SUPER_ADMIN';
-  const canPhoto = Boolean(permissions?.dog_photo) || user?.role === 'SUPER_ADMIN';
+  const isSuper = user?.role === 'SUPER_ADMIN';
+  const canEdit = Boolean(permissions?.dog_edit) || isSuper;
+  const canTransfer = Boolean(permissions?.cage_transfer) || isSuper;
+  const canHospital = Boolean(permissions?.hospital_admit) || isSuper;
+  const canDischarge = Boolean(permissions?.hospital_discharge) || isSuper;
+  const canMedicalNotes = Boolean(permissions?.hospital_notes) || isSuper;
+  const canPortal = Boolean(permissions?.adopt_portal_manage) || isSuper;
+  const canPhoto = Boolean(permissions?.dog_photo) || isSuper;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -295,6 +401,16 @@ export default function DogDetailScreen() {
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: 115 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadAll();
+            }}
+            tintColor={colors.brandLight}
+          />
+        }
       >
         {/* Parallax Hero Photo */}
         <View style={styles.heroWrap}>
@@ -320,11 +436,16 @@ export default function DogDetailScreen() {
             <SpringPressable onPress={() => navigation.goBack()} style={styles.circleBtn}>
               <ArrowLeft size={20} color="#fff" />
             </SpringPressable>
-            {canPhoto && (
-              <SpringPressable onPress={handleChangePhoto} disabled={uploadingPhoto} style={styles.circleBtn}>
-                {uploadingPhoto ? <ActivityIndicator size="small" color="#fff" /> : <Camera size={19} color="#fff" />}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <SpringPressable onPress={() => setShowQR(true)} style={styles.circleBtn}>
+                <QrCode size={18} color="#fff" />
               </SpringPressable>
-            )}
+              {canPhoto && (
+                <SpringPressable onPress={handleChangePhoto} disabled={uploadingPhoto} style={styles.circleBtn}>
+                  {uploadingPhoto ? <ActivityIndicator size="small" color="#fff" /> : <Camera size={19} color="#fff" />}
+                </SpringPressable>
+              )}
+            </View>
           </View>
 
           {/* Name & Shelter Overlay */}
@@ -339,37 +460,48 @@ export default function DogDetailScreen() {
         </View>
 
         <View style={styles.content}>
-          {/* Quick Action Strip (No Cages — Shelter Transfer, Hospital, Portal, Deceased) */}
+          {/* Quick Action Strip (Light/Dark safe colors) */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
+            {canEdit && (
+              <SpringPressable onPress={openEditModal} style={[styles.actionChip, { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}44` }]}>
+                <Pencil size={14} color={colors.brandLight} />
+                <Text style={{ color: isDark ? colors.brandLight : colors.brand, fontSize: 12, fontWeight: '700' }}>정보 수정</Text>
+              </SpringPressable>
+            )}
             {canTransfer && (
-              <SpringPressable onPress={() => setShowTransfer(true)} style={[styles.actionChip, { backgroundColor: '#3b82f622', borderColor: '#3b82f655' }]}>
-                <ArrowRightLeft size={14} color="#60a5fa" />
-                <Text style={{ color: '#60a5fa', fontSize: 12, fontWeight: '700' }}>보호소 이동</Text>
+              <SpringPressable onPress={() => setShowTransfer(true)} style={[styles.actionChip, { backgroundColor: `${colors.blue}18`, borderColor: `${colors.blue}44` }]}>
+                <ArrowRightLeft size={14} color={colors.blue} />
+                <Text style={{ color: colors.blue, fontSize: 12, fontWeight: '700' }}>보호소 이동</Text>
               </SpringPressable>
             )}
-            {canHospital && (
-              <SpringPressable onPress={() => setShowHospital(true)} style={[styles.actionChip, { backgroundColor: '#f59e0b22', borderColor: '#f59e0b55' }]}>
-                <Stethoscope size={14} color="#fbbf24" />
-                <Text style={{ color: '#fbbf24', fontSize: 12, fontWeight: '700' }}>병원 이동</Text>
+            {dog.status === 'HOSPITAL' && canDischarge ? (
+              <SpringPressable onPress={handleDischarge} style={[styles.actionChip, { backgroundColor: `${colors.green}18`, borderColor: `${colors.green}44` }]}>
+                <CheckCircle2 size={14} color={colors.green} />
+                <Text style={{ color: colors.green, fontSize: 12, fontWeight: '700' }}>퇴원 처리</Text>
               </SpringPressable>
-            )}
+            ) : canHospital ? (
+              <SpringPressable onPress={() => setShowHospital(true)} style={[styles.actionChip, { backgroundColor: `${colors.amber}18`, borderColor: `${colors.amber}44` }]}>
+                <Stethoscope size={14} color={colors.amber} />
+                <Text style={{ color: colors.amber, fontSize: 12, fontWeight: '700' }}>병원 이동</Text>
+              </SpringPressable>
+            ) : null}
             {canPortal && (
-              <SpringPressable onPress={handleSendToPortal} style={[styles.actionChip, { backgroundColor: '#818cf822', borderColor: '#818cf855' }]}>
-                <Globe size={14} color="#a5b4fc" />
-                <Text style={{ color: '#a5b4fc', fontSize: 12, fontWeight: '700' }}>입양 포털 전송</Text>
+              <SpringPressable onPress={handleSendToPortal} style={[styles.actionChip, { backgroundColor: `${colors.purple}18`, borderColor: `${colors.purple}44` }]}>
+                <Globe size={14} color={colors.purple} />
+                <Text style={{ color: colors.purple, fontSize: 12, fontWeight: '700' }}>입양 포털 전송</Text>
               </SpringPressable>
             )}
             {dog.status !== 'DECEASED' && (
-              <SpringPressable onPress={handleDeceased} style={[styles.actionChip, { backgroundColor: '#f43f5e1c', borderColor: '#f43f5e44' }]}>
-                <Skull size={14} color="#fb7185" />
-                <Text style={{ color: '#fb7185', fontSize: 12, fontWeight: '700' }}>사망 처리</Text>
+              <SpringPressable onPress={handleDeceased} style={[styles.actionChip, { backgroundColor: `${colors.red}16`, borderColor: `${colors.red}40` }]}>
+                <Skull size={14} color={colors.red} />
+                <Text style={{ color: colors.red, fontSize: 12, fontWeight: '700' }}>사망 처리</Text>
               </SpringPressable>
             )}
           </ScrollView>
 
           {/* Foster Eligible Switch */}
           <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>임시 보호 가능</Text>
               <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 1 }}>
                 임시보호 모집 가능 대상으로 표시합니다
@@ -403,7 +535,7 @@ export default function DogDetailScreen() {
               {[
                 ['등록번호', dog.registrationNumber || '-'],
                 ['보호소', dog.shelter?.name || '-'],
-                ['상태', dog.status],
+                ['상태', STATUS_KR[dog.status] || dog.status],
                 ['중성화', dog.neutered ? '완료' : '미완료'],
                 ['건강 상태', dog.healthStatus || '-'],
                 ['예방접종', dog.vaccineStatus || '-'],
@@ -418,13 +550,15 @@ export default function DogDetailScreen() {
             </View>
           ) : (
             <View style={{ gap: 12 }}>
-              <SpringPressable
-                onPress={() => setShowAddMedical(true)}
-                style={[styles.addRecordBtn, { backgroundColor: colors.brand }]}
-              >
-                <Plus size={16} color="#fff" />
-                <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>진료 · 검사 기록 추가</Text>
-              </SpringPressable>
+              {canMedicalNotes && (
+                <SpringPressable
+                  onPress={() => setShowAddMedical(true)}
+                  style={[styles.addRecordBtn, { backgroundColor: colors.brand }]}
+                >
+                  <Plus size={16} color="#fff" />
+                  <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>진료 · 검사 기록 추가</Text>
+                </SpringPressable>
+              )}
 
               {records.length === 0 ? (
                 <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border, alignItems: 'center', paddingVertical: 28 }]}>
@@ -435,15 +569,22 @@ export default function DogDetailScreen() {
                   const files = parseAttachments(rec.attachments);
                   return (
                     <View key={rec.id} style={[styles.medRecCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, flex: 1 }}>
                           {rec.hospitalName || '동물병원'}
                         </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Calendar size={12} color={colors.textMuted} />
-                          <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                            {rec.hospitalDate?.slice(0, 10)}
-                          </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            <Calendar size={12} color={colors.textMuted} />
+                            <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                              {rec.hospitalDate?.slice(0, 10)}
+                            </Text>
+                          </View>
+                          {canMedicalNotes && (
+                            <SpringPressable onPress={() => handleDeleteMedicalRecord(rec)}>
+                              <Trash2 size={15} color={colors.red} />
+                            </SpringPressable>
+                          )}
                         </View>
                       </View>
                       {rec.diagnosis ? (
@@ -486,6 +627,46 @@ export default function DogDetailScreen() {
         </View>
       </Modal>
 
+      {/* QR Code Modal */}
+      <DogQRCode
+        visible={showQR}
+        onClose={() => setShowQR(false)}
+        dogId={dog.id}
+        dogName={dog.name}
+      />
+
+      {/* Edit Dog Modal */}
+      <Modal visible={showEdit} transparent animationType="fade" onRequestClose={() => setShowEdit(false)}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border, maxHeight: '85%' }]}>
+            <View style={styles.modalHead}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>강아지 정보 수정</Text>
+              <SpringPressable onPress={() => setShowEdit(false)}>
+                <X size={20} color={colors.textMuted} />
+              </SpringPressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <TextInput value={editName} onChangeText={setEditName} placeholder="이름 *" placeholderTextColor={colors.textMuted} style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              <TextInput value={editBreed} onChangeText={setEditBreed} placeholder="품종" placeholderTextColor={colors.textMuted} style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput value={editAge} onChangeText={setEditAge} keyboardType="numeric" placeholder="나이" placeholderTextColor={colors.textMuted} style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+                <TextInput value={editWeight} onChangeText={setEditWeight} keyboardType="decimal-pad" placeholder="체중(kg)" placeholderTextColor={colors.textMuted} style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              </View>
+              <TextInput value={editHealth} onChangeText={setEditHealth} placeholder="건강 상태" placeholderTextColor={colors.textMuted} style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              <TextInput value={editVaccine} onChangeText={setEditVaccine} placeholder="예방접종 상태" placeholderTextColor={colors.textMuted} style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingHorizontal: 4 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>중성화 완료</Text>
+                <Switch value={editNeutered} onValueChange={setEditNeutered} trackColor={{ false: colors.surface2, true: '#14b8a6' }} thumbColor="#fff" />
+              </View>
+              <TextInput value={editNotes} onChangeText={setEditNotes} multiline placeholder="메모" placeholderTextColor={colors.textMuted} style={[styles.input, { height: 76, paddingTop: 10, textAlignVertical: 'top', color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]} />
+              <SpringPressable onPress={handleSaveEdit} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
+                <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '저장 중...' : '수정 저장'}</Text>
+              </SpringPressable>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* Shelter Transfer Modal (No Cages) */}
       <Modal visible={showTransfer} transparent animationType="fade" onRequestClose={() => setShowTransfer(false)}>
         <View style={styles.modalBg}>
@@ -522,7 +703,7 @@ export default function DogDetailScreen() {
 
       {/* Send to Hospital Modal */}
       <Modal visible={showHospital} transparent animationType="fade" onRequestClose={() => setShowHospital(false)}>
-        <View style={styles.modalBg}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>병원 이동</Text>
@@ -548,12 +729,12 @@ export default function DogDetailScreen() {
               <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '처리 중...' : '병원 이동 확정'}</Text>
             </SpringPressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Add Medical Record Modal */}
       <Modal visible={showAddMedical} transparent animationType="fade" onRequestClose={() => setShowAddMedical(false)}>
-        <View style={styles.modalBg}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>진료 · 검사 기록 추가</Text>
@@ -589,14 +770,14 @@ export default function DogDetailScreen() {
             >
               <FileImage size={16} color={colors.brandLight} />
               <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
-                검사서 · 엑스레이 사진 첨부 ({medAttachments.length}장)
+                카메라 촬영 / 사진 첨부 ({medAttachments.length}장)
               </Text>
             </SpringPressable>
             <SpringPressable onPress={handleSaveMedicalRecord} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
               <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '저장 중...' : '기록 저장'}</Text>
             </SpringPressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

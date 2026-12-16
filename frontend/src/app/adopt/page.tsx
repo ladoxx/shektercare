@@ -514,6 +514,7 @@ export default function CareAdoptPublicPage() {
                             <img
                               src={slide.photos[0]}
                               alt={slide.name}
+                              loading={isCurrent ? 'eager' : 'lazy'}
                               onError={() =>
                                 setBrokenImages((prev) => ({ ...prev, [slide.id]: true }))
                               }

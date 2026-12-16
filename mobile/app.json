@@ -1,33 +1,36 @@
 {
   "expo": {
-    "name": "ShelterCare",
-    "slug": "sheltercare",
-    "version": "1.0.0",
+    "name": "CARE 보호소 관리",
+    "slug": "care-shelter",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0f172a"
+      "backgroundColor": "#1e2163"
     },
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "kr.or.animalrights.care",
       "infoPlist": {
-        "NSCameraUsageDescription": "강아지 사진 촬영 및 QR 코드 스캔에 사용됩니다.",
-        "NSPhotoLibraryUsageDescription": "강아지 사진을 갤러리에서 선택하는 데 사용됩니다."
+        "NSCameraUsageDescription": "강아지 사진 촬영, 병원 검사서 등록 및 QR 코드 스캔에 사용됩니다.",
+        "NSPhotoLibraryUsageDescription": "강아지 및 병원 검사서 사진을 갤러리에서 선택하는 데 사용됩니다.",
+        "NSFaceIDUsageDescription": "빠르고 안전한 생체 인증 로그인에 사용됩니다."
       }
     },
     "android": {
+      "package": "kr.or.animalrights.care",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0f172a"
+        "backgroundColor": "#1e2163"
       },
       "permissions": [
         "CAMERA",
-        "READ_EXTERNAL_STORAGE",
-        "WRITE_EXTERNAL_STORAGE"
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
       ],
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false
@@ -36,14 +39,21 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "강아지 사진을 갤러리에서 선택하는 데 사용됩니다.",
-          "cameraPermission": "강아지 사진 촬영에 사용됩니다."
+          "photosPermission": "강아지 및 병원 검사서 사진을 갤러리에서 선택하는 데 사용됩니다.",
+          "cameraPermission": "강아지 및 병원 검사서 사진 촬영에 사용됩니다."
         }
       ],
       [
         "expo-camera",
         {
           "cameraPermission": "QR 코드 스캔 및 사진 촬영에 사용됩니다."
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "빠르고 안전한 생체 인증 로그인에 사용됩니다."
         }
       ]
     ],

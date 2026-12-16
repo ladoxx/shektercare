@@ -1,357 +1,317 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, Alert, ActivityIndicator, Image, FlatList,
-  Modal, Pressable,
+  View,
+  Text,
+  TextInput,
+  ScrollView,
+  StyleSheet,
+  Alert,
+  Image,
+  Switch,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowLeft, Camera } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
-import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
-import { useColors } from '../../contexts/ThemeContext';
-
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    header: {
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      padding: 16, backgroundColor: c.surface,
-      borderBottomWidth: 1, borderBottomColor: c.border,
-    },
-    cancelText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
-    title: { fontSize: 17, fontWeight: '900', color: c.text },
-    saveText: { fontSize: 15, color: c.tealLight, fontWeight: '900' },
-    scroll: { flex: 1, paddingHorizontal: 16 },
-    sectionTitle: {
-      fontSize: 12, fontWeight: '700', color: c.tealLight,
-      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10, marginTop: 8,
-    },
-    photoSection: { alignItems: 'center', paddingVertical: 20 },
-    photoBox: {
-      width: 110, height: 110, borderRadius: 20,
-      backgroundColor: c.surface, borderWidth: 2, borderColor: c.surface2,
-      borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-    },
-    photoPreview: { width: 110, height: 110 },
-    photoHint: { fontSize: 11, color: c.textMuted, marginTop: 6 },
-    fieldBox: { marginBottom: 12 },
-    fieldLabel: { fontSize: 13, color: c.textMuted, fontWeight: '700', marginBottom: 6 },
-    fieldInput: {
-      backgroundColor: c.surface, borderRadius: 12,
-      padding: 14, fontSize: 15, color: c.text,
-      borderWidth: 1, borderColor: c.surface2,
-    },
-    selectBtn: {
-      backgroundColor: c.surface, borderRadius: 12,
-      padding: 14, borderWidth: 1, borderColor: c.surface2,
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    },
-    selectBtnDisabled: { opacity: 0.4 },
-    selectText: { fontSize: 15, color: c.text, fontWeight: '600' },
-    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-      padding: 20, paddingBottom: 36, gap: 10,
-    },
-    sheetHandle: { width: 36, height: 4, backgroundColor: c.surface2, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
-    sheetTitle: { fontSize: 18, fontWeight: '900', color: c.text, marginBottom: 6 },
-    sheetOption: { backgroundColor: c.surface2, borderRadius: 12, padding: 16, marginBottom: 6 },
-    sheetOptionText: { fontSize: 15, fontWeight: '700', color: c.text },
-    optionRow: { padding: 14, borderBottomWidth: 1, borderBottomColor: c.border, flexDirection: 'row', justifyContent: 'space-between' },
-    optionActive: { backgroundColor: c.teal + '15' },
-    optionText: { fontSize: 15, color: c.text },
-    optionTextActive: { color: c.tealLight, fontWeight: '700' },
-    genderRow: { flexDirection: 'row', gap: 10 },
-    genderBtn: {
-      flex: 1, padding: 14, backgroundColor: c.surface, borderRadius: 12,
-      alignItems: 'center', borderWidth: 1, borderColor: c.surface2,
-    },
-    genderActive: { backgroundColor: c.teal + '25', borderColor: c.teal },
-    genderText: { color: c.textMuted, fontWeight: '700', fontSize: 15 },
-    genderActiveText: { color: c.tealLight },
-    checkRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-    checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: c.surface, borderRadius: 12, borderWidth: 1, borderColor: c.surface2 },
-    checkMark: { fontSize: 22, color: c.tealLight },
-    checkLabel: { fontSize: 14, color: c.text, fontWeight: '600' },
-    warnText: { fontSize: 13, color: c.amber, marginBottom: 12 },
-  });
-}
-
-function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboardType, required }: any) {
-  const c = useColors();
-  const S = createStyles(c);
-  return (
-    <View style={S.fieldBox}>
-      <Text style={S.fieldLabel}>{label}{required ? ' *' : ''}</Text>
-      <TextInput
-        style={[S.fieldInput, multiline && { height: 80, textAlignVertical: 'top' }]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={c.textMuted}
-        multiline={multiline}
-        keyboardType={keyboardType}
-      />
-    </View>
-  );
-}
-
-function SelectPicker({ label, value, options, onSelect, disabled, required }: any) {
-  const c = useColors();
-  const S = createStyles(c);
-  const [open, setOpen] = useState(false);
-  const selected = options.find((o: any) => o.id === value);
-  return (
-    <View style={S.fieldBox}>
-      <Text style={S.fieldLabel}>{label}{required ? ' *' : ''}</Text>
-      <TouchableOpacity
-        style={[S.selectBtn, disabled && S.selectBtnDisabled]}
-        onPress={() => !disabled && setOpen(true)}
-      >
-        <Text style={[S.selectText, !selected && { color: c.textMuted }]}>
-          {selected ? selected.label : '선택하세요'}
-        </Text>
-        <Text style={{ color: c.textMuted }}>›</Text>
-      </TouchableOpacity>
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={S.overlay} onPress={() => setOpen(false)}>
-          <View style={[S.sheet, { maxHeight: '60%' }]}>
-            <View style={S.sheetHandle} />
-            <Text style={S.sheetTitle}>{label}</Text>
-            <FlatList
-              data={options}
-              keyExtractor={(o: any) => o.id}
-              renderItem={({ item }: any) => (
-                <TouchableOpacity
-                  style={[S.optionRow, item.id === value && S.optionActive]}
-                  onPress={() => { onSelect(item.id); setOpen(false); }}
-                >
-                  <Text style={[S.optionText, item.id === value && S.optionTextActive]}>{item.label}</Text>
-                  {item.id === value && <Text style={{ color: c.tealLight }}>✓</Text>}
-                </TouchableOpacity>
-              )}
-            />
-          </View>
-        </Pressable>
-      </Modal>
-    </View>
-  );
-}
+import { sheltersApi } from '../../api/shelters';
+import { useTheme } from '../../contexts/ThemeContext';
+import { Shelter } from '../../types';
+import { SpringPressable, hapticTap } from '../../components/ui/AnimatedPrimitives';
 
 export default function DogAddScreen() {
   const navigation = useNavigation<any>();
-  const c = useColors();
-  const S = useMemo(() => createStyles(c), [c]);
-  const [loading, setLoading] = useState(false);
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+  const [shelterId, setShelterId] = useState('');
+  const [name, setName] = useState('');
+  const [breed, setBreed] = useState('');
+  const [gender, setGender] = useState<'MALE' | 'FEMALE'>('MALE');
+  const [age, setAge] = useState('');
+  const [weight, setWeight] = useState('');
+  const [neutered, setNeutered] = useState(false);
+  const [notes, setNotes] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [photoModal, setPhotoModal] = useState(false);
-
-  const [shelters, setShelters] = useState<any[]>([]);
-  const [sections, setSections] = useState<any[]>([]);
-  const [cages, setCages] = useState<any[]>([]);
-
-  const today = new Date().toISOString().split('T')[0];
-
-  const [form, setForm] = useState({
-    name: '',
-    registrationNumber: '',
-    breed: '',
-    gender: 'MALE' as 'MALE' | 'FEMALE',
-    age: '',
-    weight: '',
-    color: '',
-    arrivalDate: today,
-    healthStatus: '',
-    vaccineStatus: '',
-    neutered: false,
-    specialCare: false,
-    shelterId: '',
-    sectionId: '',
-    cageId: '',
-    character: '',
-    notes: '',
-  });
-
-  const set = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }));
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    sheltersApi.getAll().then(data => {
-      setShelters(data);
-      if (data.length === 1) set('shelterId', data[0].id);
-    });
+    sheltersApi.getAll().then((list: Shelter[]) => {
+      setShelters(list || []);
+      if (list?.[0]?.id) setShelterId(list[0].id);
+    }).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (!form.shelterId) { setSections([]); set('sectionId', ''); setCages([]); set('cageId', ''); return; }
-    sectionsApi.getByShelter(form.shelterId).then(data => {
-      setSections(data);
-      set('sectionId', '');
-      setCages([]);
-      set('cageId', '');
+  const handlePickPhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
     });
-  }, [form.shelterId]);
-
-  useEffect(() => {
-    if (!form.sectionId) { setCages([]); set('cageId', ''); return; }
-    cagesApi.getBySection(form.sectionId).then(data => {
-      const empty = data.filter((c: any) => c.status === 'EMPTY');
-      setCages(empty);
-      set('cageId', '');
-    });
-  }, [form.sectionId]);
-
-  const pickPhoto = async (source: 'camera' | 'gallery') => {
-    setPhotoModal(false);
-    const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.9 })
-      : await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.9 });
-    if (!result.canceled) {
-      const m = await ImageManipulator.manipulateAsync(
-        result.assets[0].uri,
-        [{ resize: { width: 800 } }],
-        { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
-      );
-      setPhotoUri(m.uri);
+    if (!res.canceled && res.assets[0]) {
+      setPhotoUri(res.assets[0].uri);
+      hapticTap('light');
     }
   };
 
-  const handleSubmit = async () => {
-    if (!form.name.trim()) { Alert.alert('오류', '이름을 입력하세요.'); return; }
-    if (!form.shelterId) { Alert.alert('오류', '보호소를 선택하세요.'); return; }
-    setLoading(true);
-    try {
-      const payload: any = {
-        name: form.name.trim(),
-        gender: form.gender,
-        shelterId: form.shelterId,
-        neutered: form.neutered,
-        specialCare: form.specialCare,
-        arrivalDate: form.arrivalDate || today,
-      };
-      if (form.registrationNumber) payload.registrationNumber = form.registrationNumber;
-      if (form.breed) payload.breed = form.breed;
-      if (form.age) payload.age = parseInt(form.age);
-      if (form.weight) payload.weight = parseFloat(form.weight);
-      if (form.color) payload.color = form.color;
-      if (form.healthStatus) payload.healthStatus = form.healthStatus;
-      if (form.vaccineStatus) payload.vaccineStatus = form.vaccineStatus;
-      if (form.sectionId) payload.sectionId = form.sectionId;
-      if (form.cageId) payload.cageId = form.cageId;
-      if (form.character) payload.character = form.character;
-      if (form.notes) payload.notes = form.notes;
+  const handleSave = async () => {
+    if (!name.trim()) {
+      hapticTap('warning');
+      Alert.alert('입력 오류', '강아지 이름을 입력해 주세요.');
+      return;
+    }
+    if (!shelterId) {
+      hapticTap('warning');
+      Alert.alert('입력 오류', '보호소를 선택해 주세요.');
+      return;
+    }
 
-      const created = await dogsApi.create(payload);
-      if (photoUri) await dogsApi.uploadPhoto(created.id, photoUri);
+    setSaving(true);
+    try {
+      const created = await dogsApi.create({
+        name: name.trim(),
+        breed: breed.trim() || undefined,
+        gender,
+        age: age ? Number(age) : undefined,
+        weight: weight ? Number(weight) : undefined,
+        neutered,
+        notes: notes.trim() || undefined,
+        shelterId,
+        status: 'IN_SHELTER',
+      });
+
+      if (photoUri && created?.id) {
+        try {
+          await dogsApi.uploadPhoto(created.id, photoUri);
+        } catch {}
+      }
+
+      hapticTap('success');
+      Alert.alert('등록 완료', `"${name.trim()}" 강아지가 등록되었습니다.`);
       navigation.goBack();
     } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '등록에 실패했습니다.');
+      hapticTap('warning');
+      Alert.alert('등록 실패', e?.response?.data?.error || '등록 중 오류가 발생했습니다.');
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
-  const shelterOptions = shelters.map(s => ({ id: s.id, label: s.name }));
-  const sectionOptions = sections.map(s => ({ id: s.id, label: s.name }));
-  const cageOptions = cages.map(c => ({ id: c.id, label: `${c.number}번 케이지` }));
-
   return (
-    <SafeAreaView style={S.safe} edges={['top']}>
-      {/* Header */}
-      <View style={S.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={S.cancelText}>취소</Text>
-        </TouchableOpacity>
-        <Text style={S.title}>강아지 등록</Text>
-        <TouchableOpacity onPress={handleSubmit} disabled={loading}>
-          {loading
-            ? <ActivityIndicator color={c.tealLight} size="small" />
-            : <Text style={S.saveText}>저장</Text>
-          }
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView style={S.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-
-        {/* 사진 */}
-        <View style={S.photoSection}>
-          <TouchableOpacity style={S.photoBox} onPress={() => setPhotoModal(true)}>
-            {photoUri
-              ? <Image source={{ uri: photoUri }} style={S.photoPreview} />
-              : <><Text style={{ fontSize: 36 }}>📷</Text><Text style={S.photoHint}>사진 추가 (선택)</Text></>
-            }
-          </TouchableOpacity>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <LinearGradient
+        colors={['#15184c', '#2d3082']}
+        style={[styles.header, { paddingTop: Math.max(insets.top + 12, 44) }]}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <SpringPressable onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <ArrowLeft size={20} color="#fff" />
+          </SpringPressable>
+          <View>
+            <Text style={styles.title}>새 강아지 등록</Text>
+            <Text style={styles.sub}>보호소 및 기본 정보를 입력하세요</Text>
+          </View>
         </View>
+      </LinearGradient>
 
-        {/* 기본 정보 */}
-        <Text style={S.sectionTitle}>기본 정보</Text>
-        <FieldInput required label="이름" value={form.name} onChangeText={(v: string) => set('name', v)} placeholder="강아지 이름" />
-        <FieldInput label="등록번호" value={form.registrationNumber} onChangeText={(v: string) => set('registrationNumber', v)} placeholder="등록번호" />
-        <FieldInput label="품종" value={form.breed} onChangeText={(v: string) => set('breed', v)} placeholder="골든 리트리버, 믹스 등" />
-        <FieldInput label="색상" value={form.color} onChangeText={(v: string) => set('color', v)} placeholder="갈색, 흰색 등" />
-        <FieldInput label="나이 (살)" value={form.age} onChangeText={(v: string) => set('age', v)} placeholder="2" keyboardType="numeric" />
-        <FieldInput label="체중 (kg)" value={form.weight} onChangeText={(v: string) => set('weight', v)} placeholder="24.5" keyboardType="decimal-pad" />
-        <FieldInput label="입소일" value={form.arrivalDate} onChangeText={(v: string) => set('arrivalDate', v)} placeholder="YYYY-MM-DD" />
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110, gap: 14 }}>
+        <SpringPressable
+          onPress={handlePickPhoto}
+          style={[styles.photoPicker, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          {photoUri ? (
+            <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%', borderRadius: 20 }} />
+          ) : (
+            <View style={{ alignItems: 'center', gap: 6 }}>
+              <Camera size={28} color={colors.brandLight} />
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textMuted }}>
+                사진 선택 (선택사항)
+              </Text>
+            </View>
+          )}
+        </SpringPressable>
 
-        {/* 성별 */}
-        <View style={S.fieldBox}>
-          <Text style={S.fieldLabel}>성별</Text>
-          <View style={S.genderRow}>
-            {(['MALE', 'FEMALE'] as const).map(g => (
-              <TouchableOpacity key={g} style={[S.genderBtn, form.gender === g && S.genderActive]}
-                onPress={() => set('gender', g)}>
-                <Text style={[S.genderText, form.gender === g && S.genderActiveText]}>{g === 'MALE' ? '수컷' : '암컷'}</Text>
-              </TouchableOpacity>
+        <View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>보호소 선택 *</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {shelters.map((s) => (
+              <SpringPressable
+                key={s.id}
+                onPress={() => setShelterId(s.id)}
+                style={[
+                  styles.pill,
+                  {
+                    backgroundColor: shelterId === s.id ? colors.brand : colors.surface,
+                    borderColor: shelterId === s.id ? colors.brand : colors.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: shelterId === s.id ? '#fff' : colors.text, fontWeight: '700', fontSize: 13 }}>
+                  {s.name}
+                </Text>
+              </SpringPressable>
             ))}
+          </ScrollView>
+        </View>
+
+        <View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>이름 *</Text>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder="예: 보리"
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+          />
+        </View>
+
+        <View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>품종</Text>
+          <TextInput
+            value={breed}
+            onChangeText={setBreed}
+            placeholder="예: 진도 믹스"
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+          />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {(['MALE', 'FEMALE'] as const).map((g) => (
+            <SpringPressable
+              key={g}
+              onPress={() => setGender(g)}
+              style={[
+                styles.genderBtn,
+                {
+                  backgroundColor: gender === g ? colors.brand : colors.surface,
+                  borderColor: gender === g ? colors.brand : colors.border,
+                },
+              ]}
+            >
+              <Text style={{ color: gender === g ? '#fff' : colors.text, fontWeight: '800' }}>
+                {g === 'MALE' ? '수컷' : '암컷'}
+              </Text>
+            </SpringPressable>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.label, { color: colors.textMuted }]}>나이 (살)</Text>
+            <TextInput
+              value={age}
+              onChangeText={setAge}
+              keyboardType="numeric"
+              placeholder="2"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.label, { color: colors.textMuted }]}>체중 (kg)</Text>
+            <TextInput
+              value={weight}
+              onChangeText={setWeight}
+              keyboardType="decimal-pad"
+              placeholder="12.5"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+            />
           </View>
         </View>
 
-        {/* 건강 정보 */}
-        <Text style={[S.sectionTitle, { marginTop: 16 }]}>건강 정보</Text>
-        <FieldInput label="건강 상태" value={form.healthStatus} onChangeText={(v: string) => set('healthStatus', v)} placeholder="예: 건강, 치료 중" />
-        <FieldInput label="백신 상태" value={form.vaccineStatus} onChangeText={(v: string) => set('vaccineStatus', v)} placeholder="예: 완료, 부분 접종" />
-        <View style={S.checkRow}>
-          <TouchableOpacity style={S.checkBox} onPress={() => set('neutered', !form.neutered)}>
-            <Text style={S.checkMark}>{form.neutered ? '☑' : '☐'}</Text>
-            <Text style={S.checkLabel}>중성화 완료</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={S.checkBox} onPress={() => set('specialCare', !form.specialCare)}>
-            <Text style={S.checkMark}>{form.specialCare ? '☑' : '☐'}</Text>
-            <Text style={S.checkLabel}>특별 관리 필요</Text>
-          </TouchableOpacity>
+        <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>중성화 완료</Text>
+          <Switch value={neutered} onValueChange={setNeutered} trackColor={{ false: colors.surface2, true: '#14b8a6' }} thumbColor="#fff" />
         </View>
 
-        {/* 보호소 / 구역 / 케이지 */}
-        <Text style={[S.sectionTitle, { marginTop: 16 }]}>배치 정보</Text>
-        <SelectPicker required label="보호소" value={form.shelterId} options={shelterOptions} onSelect={(v: string) => set('shelterId', v)} />
-        <SelectPicker label="구역" value={form.sectionId} options={sectionOptions} onSelect={(v: string) => set('sectionId', v)} disabled={!form.shelterId || sections.length === 0} />
-        {form.sectionId && cages.length === 0
-          ? <Text style={S.warnText}>⚠️ 선택한 구역에 빈 케이지가 없습니다</Text>
-          : <SelectPicker label="케이지 (빈 케이지만)" value={form.cageId} options={cageOptions} onSelect={(v: string) => set('cageId', v)} disabled={!form.sectionId || cages.length === 0} />
-        }
+        <View>
+          <Text style={[styles.label, { color: colors.textMuted }]}>특이사항 / 메모</Text>
+          <TextInput
+            value={notes}
+            onChangeText={setNotes}
+            multiline
+            numberOfLines={3}
+            placeholder="성격, 건강 상태 등 메모..."
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, { height: 92, paddingTop: 12, textAlignVertical: 'top', color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+          />
+        </View>
 
-        {/* 성격 / 비고 */}
-        <Text style={[S.sectionTitle, { marginTop: 16 }]}>추가 정보</Text>
-        <FieldInput label="성격" value={form.character} onChangeText={(v: string) => set('character', v)} placeholder="성격 설명을 입력하세요" multiline />
-        <FieldInput label="비고" value={form.notes} onChangeText={(v: string) => set('notes', v)} placeholder="특이사항을 입력하세요" multiline />
+        <SpringPressable onPress={handleSave} disabled={saving} haptic="medium">
+          <LinearGradient colors={['#4f56e8', '#14b8a6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.submitBtn}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>
+              {saving ? '등록 중...' : '강아지 등록하기'}
+            </Text>
+          </LinearGradient>
+        </SpringPressable>
       </ScrollView>
-
-      {/* 사진 모달 */}
-      <Modal visible={photoModal} transparent animationType="slide" onRequestClose={() => setPhotoModal(false)}>
-        <Pressable style={S.overlay} onPress={() => setPhotoModal(false)}>
-          <View style={S.sheet}>
-            <View style={S.sheetHandle} />
-            <Text style={S.sheetTitle}>사진 추가</Text>
-            <TouchableOpacity style={S.sheetOption} onPress={() => pickPhoto('camera')}>
-              <Text style={S.sheetOptionText}>📷  카메라로 찍기</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={S.sheetOption} onPress={() => pickPhoto('gallery')}>
-              <Text style={S.sheetOptionText}>🖼️  갤러리에서 선택</Text>
-            </TouchableOpacity>
-          </View>
-        </Pressable>
-      </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { fontSize: 20, fontWeight: '800', color: '#fff' },
+  sub: { fontSize: 12, color: 'rgba(199,210,254,0.8)', marginTop: 2 },
+  photoPicker: {
+    height: 150,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  label: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  pill: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    fontSize: 14,
+  },
+  genderBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  submitBtn: {
+    height: 54,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

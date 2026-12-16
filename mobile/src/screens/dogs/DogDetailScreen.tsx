@@ -1,981 +1,756 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert, Image, Modal, Pressable,
-  TextInput, FlatList,
+  View,
+  Text,
+  StyleSheet,
+  Image,
+  Alert,
+  Modal,
+  TextInput,
+  Switch,
+  Dimensions,
+  ScrollView,
+  ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  Extrapolation,
+} from 'react-native-reanimated';
 import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
-import { dogsApi } from '../../api/dogs';
-import { sheltersApi, sectionsApi, cagesApi } from '../../api/shelters';
-import { useColors } from '../../contexts/ThemeContext';
-import { getDogPhotoUrl } from '../../utils/photo';
-import { DogStatusBadge } from '../../components/ui/Badge';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ArrowLeft,
+  Camera,
+  Stethoscope,
+  ArrowRightLeft,
+  Skull,
+  Globe,
+  PawPrint,
+  Plus,
+  X,
+  FileImage,
+  Calendar,
+} from 'lucide-react-native';
+import { dogsApi, adoptPortalApi } from '../../api/dogs';
+import { sheltersApi } from '../../api/shelters';
+import { resolveMediaUrl } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
-import { useFontSize } from '../../contexts/FontSizeContext';
-import DogQRCode from '../../components/DogQRCode';
-import { Dog, Shelter, Section, Cage, StatusLog } from '../../types';
+import { useTheme } from '../../contexts/ThemeContext';
+import { Dog, HospitalRecord, Shelter } from '../../types';
+import { SpringPressable, ShimmerBlock, hapticTap } from '../../components/ui/AnimatedPrimitives';
 
-// ─── 유틸 ────────────────────────────────────────────────────────────────────
-function formatDate(d?: string) {
-  if (!d) return '-';
-  return new Date(d).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
+const HERO_HEIGHT = 300;
+const { width: SCREEN_W } = Dimensions.get('window');
+
+function parseAttachments(raw: any): { url: string; name?: string }[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
-// ─── 작은 컴포넌트 ────────────────────────────────────────────────────────────
-function InfoRow({ label, value }: { label: string; value: string }) {
-  const c = useColors();
-  const S = createStyles(c);
-  return (
-    <View style={S.infoRow}>
-      <Text style={S.infoKey}>{label}</Text>
-      <Text style={S.infoVal}>{value}</Text>
-    </View>
-  );
-}
-
-function SectionHeader({ title }: { title: string }) {
-  const c = useColors();
-  const S = createStyles(c);
-  return <Text style={S.sectionHeader}>{title}</Text>;
-}
-
-// ─── 모달 컴포넌트 ────────────────────────────────────────────────────────────
-function BottomModal({ visible, onClose, title, children }: any) {
-  const c = useColors();
-  const S = createStyles(c);
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={S.overlay} onPress={onClose}>
-        <Pressable style={S.sheet} onPress={e => e.stopPropagation()}>
-          <View style={S.sheetHandle} />
-          <Text style={S.sheetTitle}>{title}</Text>
-          {children}
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
-
-function FieldInput({ label, value, onChangeText, placeholder, multiline, keyboardType }: any) {
-  const c = useColors();
-  const S = createStyles(c);
-  return (
-    <View style={S.fieldBox}>
-      <Text style={S.fieldLabel}>{label}</Text>
-      <TextInput
-        style={[S.fieldInput, multiline && { height: 80, textAlignVertical: 'top' }]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={c.textMuted}
-        multiline={multiline}
-        keyboardType={keyboardType}
-      />
-    </View>
-  );
-}
-
-function SelectPicker({ label, value, options, onSelect }: {
-  label: string;
-  value: string;
-  options: { id: string; label: string }[];
-  onSelect: (id: string) => void;
-}) {
-  const c = useColors();
-  const S = createStyles(c);
-  const [open, setOpen] = useState(false);
-  const selected = options.find(o => o.id === value);
-  return (
-    <View style={S.fieldBox}>
-      <Text style={S.fieldLabel}>{label}</Text>
-      <TouchableOpacity style={S.selectBtn} onPress={() => setOpen(true)}>
-        <Text style={[S.selectText, !selected && { color: c.textMuted }]}>
-          {selected ? selected.label : '선택하세요'}
-        </Text>
-        <Text style={{ color: c.textMuted }}>›</Text>
-      </TouchableOpacity>
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={S.overlay} onPress={() => setOpen(false)}>
-          <View style={[S.sheet, { maxHeight: '60%' }]}>
-            <View style={S.sheetHandle} />
-            <Text style={S.sheetTitle}>{label}</Text>
-            <FlatList
-              data={options}
-              keyExtractor={o => o.id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[S.optionRow, item.id === value && S.optionRowActive]}
-                  onPress={() => { onSelect(item.id); setOpen(false); }}
-                >
-                  <Text style={[S.optionText, item.id === value && S.optionTextActive]}>
-                    {item.label}
-                  </Text>
-                  {item.id === value && <Text style={{ color: c.tealLight }}>✓</Text>}
-                </TouchableOpacity>
-              )}
-            />
-          </View>
-        </Pressable>
-      </Modal>
-    </View>
-  );
-}
-
-// ─── ANA EKRAN ────────────────────────────────────────────────────────────────
 export default function DogDetailScreen() {
-  const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { permissions, user } = useAuth();
-  const { dogId } = route.params;
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const { user, permissions } = useAuth();
+  const { colors, isDark } = useTheme();
+  const dogId: string = route.params?.dogId;
 
   const [dog, setDog] = useState<Dog | null>(null);
+  const [records, setRecords] = useState<HospitalRecord[]>([]);
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+  const [tab, setTab] = useState<'info' | 'medical'>('info');
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'info' | 'health' | 'history'>('info');
-  const [photoLoading, setPhotoLoading] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   // Modals
-  const [qrModal, setQrModal] = useState(false);
-  const [photoModal, setPhotoModal] = useState(false);
-  const [hospitalModal, setHospitalModal] = useState(false);
-  const [transferModal, setTransferModal] = useState(false);
-  const [cageModal, setCageModal] = useState(false);
-  const [adoptionModal, setAdoptionModal] = useState(false);
-  const [deceasedModal, setDeceasedModal] = useState(false);
-  const [editModal, setEditModal] = useState(false);
-
-  // Hospital form
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [showHospital, setShowHospital] = useState(false);
   const [hospName, setHospName] = useState('');
-  const [hospDept, setHospDept] = useState('');
   const [hospReason, setHospReason] = useState('');
-  const [hospLoading, setHospLoading] = useState(false);
+  const [showAddMedical, setShowAddMedical] = useState(false);
+  const [medHospital, setMedHospital] = useState('');
+  const [medDiag, setMedDiag] = useState('');
+  const [medTreat, setMedTreat] = useState('');
+  const [medAttachments, setMedAttachments] = useState<{ url: string; name: string }[]>([]);
+  const [savingAction, setSavingAction] = useState(false);
 
-  // Transfer form
-  const [shelters, setShelters] = useState<Shelter[]>([]);
-  const [transferShelterId, setTransferShelterId] = useState('');
-  const [transferSections, setTransferSections] = useState<Section[]>([]);
-  const [transferSectionId, setTransferSectionId] = useState('');
-  const [transferCages, setTransferCages] = useState<Cage[]>([]);
-  const [transferCageId, setTransferCageId] = useState('');
-  const [transferLoading, setTransferLoading] = useState(false);
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollY.value = e.contentOffset.y;
+    },
+  });
 
-  // Cage change form
-  const [cageSections, setCageSections] = useState<Section[]>([]);
-  const [cageSectionId, setCageSectionId] = useState('');
-  const [cageCages, setCageCages] = useState<Cage[]>([]);
-  const [cageCageId, setCageCageId] = useState('');
+  const heroImageStyle = useAnimatedStyle(() => {
+    const translateY = interpolate(scrollY.value, [-100, 0, HERO_HEIGHT], [-50, 0, HERO_HEIGHT * 0.45], Extrapolation.CLAMP);
+    const scale = interpolate(scrollY.value, [-120, 0], [1.3, 1], Extrapolation.CLAMP);
+    return { transform: [{ translateY }, { scale }] };
+  });
 
-  // Adoption form
-  const [adopterName, setAdopterName] = useState('');
-  const [adopterContact, setAdopterContact] = useState('');
-
-  // Deceased form
-  const [deceasedDate, setDeceasedDate] = useState(new Date().toISOString().split('T')[0]);
-  const [deceasedReason, setDeceasedReason] = useState('');
-  const [deceasedNotes, setDeceasedNotes] = useState('');
-
-  // Edit form
-  const [editForm, setEditForm] = useState<any>({});
-
-  const c = useColors();
-  const S = useMemo(() => createStyles(c), [c]);
-
-  // 권한 계산
-  const perms = (permissions || {}) as Record<string, boolean>;
-  const canDeceased = ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'].includes(user?.role || '');
-  const { fs } = useFontSize();
-
-  const load = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     try {
-      const data = await dogsApi.getById(dogId);
-      setDog(data);
-      setEditForm({
-        name: data.name || '',
-        registrationNumber: data.registrationNumber || '',
-        breed: data.breed || '',
-        gender: data.gender || 'MALE',
-        age: data.age?.toString() || '',
-        weight: data.weight?.toString() || '',
-        color: data.color || '',
-        arrivalDate: data.arrivalDate ? data.arrivalDate.split('T')[0] : '',
-        healthStatus: data.healthStatus || '',
-        vaccineStatus: data.vaccineStatus || '',
-        neutered: data.neutered || false,
-        specialCare: data.specialCare || false,
-        notes: data.notes || '',
-      });
+      const [dogData, medData, shelterList] = await Promise.all([
+        dogsApi.getById(dogId),
+        dogsApi.getHospitalRecords(dogId).catch(() => []),
+        sheltersApi.getAll().catch(() => []),
+      ]);
+      setDog(dogData);
+      setRecords(Array.isArray(medData) ? medData : medData?.records || []);
+      setShelters(Array.isArray(shelterList) ? shelterList : []);
     } catch {
-      Alert.alert('오류', '강아지 정보를 불러올 수 없습니다.');
+      Alert.alert('오류', '강아지 정보를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
     }
   }, [dogId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      loadAll();
+    }, [loadAll])
+  );
 
-  // 보호소 목록 로드 (transfer/cage 모달용)
-  useEffect(() => {
-    sheltersApi.getAll().then(setShelters).catch(() => {});
-  }, []);
-
-  // Transfer: 보호소 선택 → 구역 로드
-  useEffect(() => {
-    if (!transferShelterId) { setTransferSections([]); setTransferSectionId(''); setTransferCages([]); setTransferCageId(''); return; }
-    sectionsApi.getByShelter(transferShelterId).then(data => {
-      setTransferSections(data);
-      setTransferSectionId('');
-      setTransferCages([]);
-      setTransferCageId('');
+  const handleChangePhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
     });
-  }, [transferShelterId]);
-
-  // Transfer: 구역 선택 → 빈 케이지 로드
-  useEffect(() => {
-    if (!transferSectionId) { setTransferCages([]); setTransferCageId(''); return; }
-    cagesApi.getBySection(transferSectionId).then(data => {
-      const empty = data.filter((c: Cage) => c.status === 'EMPTY');
-      setTransferCages(empty);
-      setTransferCageId('');
-    });
-  }, [transferSectionId]);
-
-  // Cage change: 현재 보호소 구역 로드
-  useEffect(() => {
-    if (!cageModal || !dog?.shelterId) return;
-    sectionsApi.getByShelter(dog.shelterId).then(data => {
-      setCageSections(data);
-      setCageSectionId(dog.sectionId || '');
-    });
-  }, [cageModal, dog?.shelterId]);
-
-  useEffect(() => {
-    if (!cageSectionId) { setCageCages([]); setCageCageId(''); return; }
-    cagesApi.getBySection(cageSectionId).then(data => {
-      const empty = data.filter((c: Cage) => c.status === 'EMPTY' || c.id === dog?.cageId);
-      setCageCages(empty);
-      setCageCageId(dog?.cageId || '');
-    });
-  }, [cageSectionId]);
-
-  // ─── 액션 핸들러 ──────────────────────────────────────────────────────────
-
-  const handleHospitalSubmit = async () => {
-    if (!hospReason.trim()) { Alert.alert('오류', '입원 사유를 입력하세요.'); return; }
-    setHospLoading(true);
+    if (res.canceled || !res.assets[0]) return;
+    setUploadingPhoto(true);
     try {
-      await dogsApi.sendToHospital(dogId, { reason: hospReason, hospitalName: hospName, department: hospDept });
-      setHospitalModal(false);
-      setHospName(''); setHospDept(''); setHospReason('');
-      await load();
-      Alert.alert('완료', '병원으로 이동했습니다.');
+      await dogsApi.uploadPhoto(dogId, res.assets[0].uri);
+      hapticTap('success');
+      await loadAll();
     } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
+      hapticTap('warning');
+      Alert.alert('업로드 실패', e?.message || '사진을 업로드하지 못했습니다.');
     } finally {
-      setHospLoading(false);
+      setUploadingPhoto(false);
     }
   };
 
-  const handleReturn = () => {
-    Alert.alert('보호소로 복귀', '정말 복귀 처리하시겠습니까?', [
-      { text: '취소', style: 'cancel' },
-      { text: '확인', onPress: async () => {
-        try {
-          await dogsApi.returnFromHospital(dogId);
-          await load();
-          Alert.alert('완료', '보호소로 복귀했습니다.');
-        } catch (e: any) {
-          Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
-        }
-      }},
-    ]);
+  const handleTransferShelter = async (newShelterId: string) => {
+    setSavingAction(true);
+    try {
+      await dogsApi.transfer(dogId, { newShelterId });
+      hapticTap('success');
+      setShowTransfer(false);
+      await loadAll();
+      Alert.alert('이동 완료', '보호소 이동이 완료되었습니다.');
+    } catch (e: any) {
+      hapticTap('warning');
+      Alert.alert('오류', e?.response?.data?.error || '이동에 실패했습니다.');
+    } finally {
+      setSavingAction(false);
+    }
   };
 
-  const handleTransferSubmit = async () => {
-    if (!transferShelterId) { Alert.alert('오류', '이동할 보호소를 선택하세요.'); return; }
-    if (transferSections.length > 0 && !transferSectionId) { Alert.alert('오류', '구역을 선택하세요.'); return; }
-    if (transferCages.length > 0 && !transferCageId) {
-      Alert.alert('오류', '선택한 구역에 빈 케이지가 없습니다.');
+  const handleSendToHospital = async () => {
+    if (!hospReason.trim()) {
+      Alert.alert('입력 확인', '입원/진료 사유를 입력해 주세요.');
       return;
     }
-    setTransferLoading(true);
+    setSavingAction(true);
     try {
-      await dogsApi.transfer(dogId, {
-        newShelterId: transferShelterId,
-        newSectionId: transferSectionId || undefined,
-        newCageId: transferCageId || undefined,
+      await dogsApi.sendToHospital(dogId, {
+        hospitalName: hospName.trim() || undefined,
+        reason: hospReason.trim(),
       });
-      setTransferModal(false);
-      setTransferShelterId(''); setTransferSectionId(''); setTransferCageId('');
-      await load();
-      Alert.alert('완료', '보호소 이동이 완료됐습니다.');
+      hapticTap('success');
+      setShowHospital(false);
+      setHospName('');
+      setHospReason('');
+      await loadAll();
     } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
+      hapticTap('warning');
+      Alert.alert('오류', e?.response?.data?.error || '병원 이동 실패');
     } finally {
-      setTransferLoading(false);
+      setSavingAction(false);
     }
   };
 
-  const handleCageSubmit = async () => {
+  const handleToggleFoster = async (val: boolean) => {
     try {
-      if (transferCageId) {
-        await cagesApi.assignDog(cageCageId, dogId);
-      }
-      setCageModal(false);
-      await load();
-      Alert.alert('완료', '케이지가 변경됐습니다.');
-    } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
+      await dogsApi.toggleFosterEligible(dogId, val);
+      hapticTap('light');
+      setDog((prev) => (prev ? { ...prev, fosterEligible: val } : prev));
+    } catch {
+      Alert.alert('오류', '상태 변경 권한이 없습니다.');
     }
   };
 
-  const handleAdoptionSubmit = async () => {
-    if (!adopterName.trim()) { Alert.alert('오류', '입양자 이름을 입력하세요.'); return; }
-    try {
-      await dogsApi.adopt(dogId, { adopterName, adopterContact });
-      setAdoptionModal(false);
-      setAdopterName(''); setAdopterContact('');
-      await load();
-      Alert.alert('완료', '입양 처리가 완료됐습니다.');
-    } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
-    }
-  };
-
-  const handleDeceasedSubmit = async () => {
-    if (!deceasedDate) { Alert.alert('오류', '사망일을 입력하세요.'); return; }
-    try {
-      await dogsApi.deceased(dogId, { reason: deceasedReason, notes: deceasedNotes, deceasedDate });
-      setDeceasedModal(false);
-      await load();
-      Alert.alert('완료', '사망 처리가 완료됐습니다.');
-    } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
-    }
-  };
-
-  const handleToggleFoster = async () => {
-    try {
-      await dogsApi.toggleFosterEligible(dogId, !dog?.fosterEligible);
-      await load();
-    } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '처리에 실패했습니다.');
-    }
-  };
-
-  const handleDelete = () => {
-    Alert.alert('삭제 확인', `정말 "${dog?.name}"을(를) 삭제하시겠습니까?`, [
-      { text: '취소', style: 'cancel' },
-      { text: '삭제', style: 'destructive', onPress: async () => {
-        try {
-          await dogsApi.delete(dogId);
-          navigation.goBack();
-        } catch (e: any) {
-          Alert.alert('오류', e.response?.data?.error || '삭제에 실패했습니다.');
-        }
-      }},
-    ]);
-  };
-
-  const handleEditSubmit = async () => {
-    try {
-      await dogsApi.update(dogId, {
-        ...editForm,
-        age: editForm.age ? parseInt(editForm.age) : undefined,
-        weight: editForm.weight ? parseFloat(editForm.weight) : undefined,
-      });
-      setEditModal(false);
-      await load();
-      Alert.alert('완료', '정보가 업데이트됐습니다.');
-    } catch (e: any) {
-      Alert.alert('오류', e.response?.data?.error || '저장에 실패했습니다.');
-    }
-  };
-
-  const pickPhoto = async (source: 'camera' | 'gallery') => {
-    setPhotoModal(false);
-    const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.9 })
-      : await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.9 });
-    if (result.canceled) return;
-    const m = await ImageManipulator.manipulateAsync(
-      result.assets[0].uri,
-      [{ resize: { width: 800 } }],
-      { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
+  const handleDeceased = () => {
+    if (!dog) return;
+    Alert.alert(
+      '사망 처리 확인',
+      `"${dog.name}" 개체를 사망 처리하시겠습니까?\n잘못 누르셨다면 취소를 눌러주세요.`,
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '사망 처리 확인',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await dogsApi.deceased(dogId, { reason: '모바일 앱에서 사망 처리' });
+              hapticTap('warning');
+              await loadAll();
+            } catch {
+              Alert.alert('오류', '사망 처리에 실패했습니다.');
+            }
+          },
+        },
+      ]
     );
-    setPhotoLoading(true);
-    try {
-      const updated = await dogsApi.uploadPhoto(dogId, m.uri);
-      setDog(updated);
-    } catch { Alert.alert('오류', '사진 업로드에 실패했습니다.'); }
-    finally { setPhotoLoading(false); }
   };
 
-  // ─── 렌더 ──────────────────────────────────────────────────────────────────
-  if (loading) return <View style={S.center}><ActivityIndicator color={c.tealLight} size="large" /></View>;
-  if (!dog) return null;
+  const handleSendToPortal = async () => {
+    try {
+      await adoptPortalApi.importDog(dogId);
+      hapticTap('success');
+      Alert.alert('등록 완료', '공개 입양 포털(/adopt)에 등록되었습니다.');
+    } catch (e: any) {
+      hapticTap('warning');
+      Alert.alert('안내', e?.response?.data?.error || '이미 등록되었거나 권한이 없습니다.');
+    }
+  };
 
-  const isHospital = dog.status === 'HOSPITAL' || dog.status === 'TREATMENT';
-  const isAdopted = dog.status === 'ADOPTED';
-  const isDeceased = dog.status === 'DECEASED';
+  const handlePickMedicalPhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+    });
+    if (res.canceled || !res.assets[0]) return;
+    setSavingAction(true);
+    try {
+      const uploaded = await dogsApi.uploadMedicalPhoto(dogId, res.assets[0].uri);
+      setMedAttachments((prev) => [...prev, uploaded]);
+      hapticTap('success');
+    } catch (e: any) {
+      Alert.alert('업로드 실패', e?.message || '사진 업로드 실패');
+    } finally {
+      setSavingAction(false);
+    }
+  };
 
-  const shelterOptions = shelters.map(s => ({ id: s.id, label: s.name }));
-  const transferSectionOptions = transferSections.map(s => ({ id: s.id, label: s.name }));
-  const transferCageOptions = transferCages.map(c => ({ id: c.id, label: `${(c as any).number}번 케이지` }));
-  const cageSectionOptions = cageSections.map(s => ({ id: s.id, label: s.name }));
-  const cageCageOptions = cageCages.map(c => ({ id: c.id, label: `${(c as any).number}번 케이지` }));
+  const handleSaveMedicalRecord = async () => {
+    if (!medHospital.trim() && !medDiag.trim() && !medTreat.trim()) {
+      Alert.alert('입력 확인', '병원명, 진단 또는 처치 내용을 입력해 주세요.');
+      return;
+    }
+    setSavingAction(true);
+    try {
+      await dogsApi.addHospitalRecord(dogId, {
+        hospitalName: medHospital.trim() || '동물병원',
+        diagnosis: medDiag.trim(),
+        treatment: medTreat.trim(),
+        reason: medDiag.trim() || '정기 진료 · 검사',
+        attachments: medAttachments,
+      });
+      hapticTap('success');
+      setShowAddMedical(false);
+      setMedHospital('');
+      setMedDiag('');
+      setMedTreat('');
+      setMedAttachments([]);
+      await loadAll();
+    } catch (e: any) {
+      Alert.alert('오류', e?.response?.data?.error || '저장 실패');
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  if (loading || !dog) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.bg, padding: 20, paddingTop: insets.top + 20, gap: 14 }]}>
+        <ShimmerBlock height={240} borderRadius={24} isDark={isDark} />
+        <ShimmerBlock height={90} borderRadius={20} isDark={isDark} />
+        <ShimmerBlock height={140} borderRadius={20} isDark={isDark} />
+      </View>
+    );
+  }
+
+  const photoUrl = resolveMediaUrl(dog.photo || dog.photoUrl);
+  const canTransfer = Boolean(permissions?.cage_transfer) || user?.role === 'SUPER_ADMIN';
+  const canHospital = Boolean(permissions?.hospital_admit) || user?.role === 'SUPER_ADMIN';
+  const canPortal = Boolean(permissions?.adopt_portal_manage) || user?.role === 'SUPER_ADMIN';
+  const canPhoto = Boolean(permissions?.dog_photo) || user?.role === 'SUPER_ADMIN';
 
   return (
-    <SafeAreaView style={S.safe} edges={['top']}>
-      {/* ── 헤더 ── */}
-      <View style={S.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={S.backBtn}>
-          <Text style={S.backText}>‹ 목록</Text>
-        </TouchableOpacity>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity onPress={() => setQrModal(true)} style={S.qrBtn}>
-            <Text style={S.qrBtnText}>QR</Text>
-          </TouchableOpacity>
-          {perms.dog_edit && (
-            <TouchableOpacity onPress={() => setEditModal(true)} style={S.editBtn}>
-              <Text style={S.editBtnText}>편집</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-
-      {/* ── 프로필 ── */}
-      <View style={S.profileCard}>
-        <TouchableOpacity
-          style={S.photoBox}
-          onPress={() => perms.dog_edit && setPhotoModal(true)}
-          disabled={!perms.dog_edit}
-        >
-          {photoLoading
-            ? <ActivityIndicator color={c.tealLight} />
-            : (() => { const photoUri = getDogPhotoUrl(dog); return photoUri
-              ? <Image source={{ uri: photoUri }} style={S.dogPhoto} />
-              : <Text style={{ fontSize: 40 }}>🐶</Text>; })()
-          }
-          {perms.dog_edit && !photoLoading && (
-            <View style={S.cameraTag}><Text style={S.cameraTagText}>📷</Text></View>
-          )}
-        </TouchableOpacity>
-        <View style={S.profileInfo}>
-          <Text style={S.dogName}>{dog.name}</Text>
-          <Text style={S.dogMeta}>{dog.breed || '혼합견'} · {dog.gender === 'MALE' ? '수컷' : '암컷'}</Text>
-          <Text style={S.dogMeta}>{dog.shelter?.name}{dog.cage ? ` · ${(dog.cage as any).number}번` : ''}</Text>
-          <View style={S.badgeRow}>
-            <DogStatusBadge status={dog.status} />
-            {dog.fosterEligible && (
-              <View style={S.fosterBadge}><Text style={S.fosterBadgeText}>임시보호 가능</Text></View>
-            )}
-            {dog.specialCare && (
-              <View style={S.specialBadge}><Text style={S.specialBadgeText}>특별관리</Text></View>
-            )}
-          </View>
-        </View>
-      </View>
-
-      {/* ── 탭 ── */}
-      <View style={S.tabs}>
-        {(['info', 'health', 'history'] as const).map(t => (
-          <TouchableOpacity key={t} style={[S.tab, activeTab === t && S.tabActive]} onPress={() => setActiveTab(t)}>
-            <Text style={[S.tabText, activeTab === t && S.tabTextActive]}>
-              {t === 'info' ? '기본 정보' : t === 'health' ? '건강 정보' : '히스토리'}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <ScrollView style={S.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        {/* ── 기본 정보 탭 ── */}
-        {activeTab === 'info' && (
-          <View style={S.tabContent}>
-            <InfoRow label="이름" value={dog.name} />
-            <InfoRow label="등록번호" value={dog.registrationNumber || '-'} />
-            <InfoRow label="품종" value={dog.breed || '-'} />
-            <InfoRow label="성별" value={dog.gender === 'MALE' ? '수컷' : '암컷'} />
-            <InfoRow label="나이" value={dog.age ? `${dog.age}살` : '-'} />
-            <InfoRow label="체중" value={dog.weight ? `${dog.weight} kg` : '-'} />
-            <InfoRow label="색상" value={dog.color || '-'} />
-            <InfoRow label="보호소" value={dog.shelter?.name || '-'} />
-            <InfoRow label="구역" value={dog.section?.name || '-'} />
-            <InfoRow label="케이지" value={dog.cage ? `${(dog.cage as any).number}번` : '-'} />
-            <InfoRow label="입소일" value={formatDate(dog.arrivalDate)} />
-            {(dog as any).character && <InfoRow label="성격" value={(dog as any).character} />}
-          </View>
-        )}
-
-        {/* ── 건강 정보 탭 ── */}
-        {activeTab === 'health' && (
-          <View style={S.tabContent}>
-            <InfoRow label="건강 상태" value={dog.healthStatus || '-'} />
-            <InfoRow label="백신 상태" value={dog.vaccineStatus || '-'} />
-            <InfoRow label="중성화" value={dog.neutered ? '완료' : '미완료'} />
-            <InfoRow label="특별 관리" value={dog.specialCare ? '필요' : '불필요'} />
-            {dog.notes && <InfoRow label="비고" value={dog.notes} />}
-
-            {/* 병원 기록 */}
-            {(dog as any).hospitalRecords?.length > 0 && (
-              <>
-                <SectionHeader title="병원 기록" />
-                {(dog as any).hospitalRecords.map((r: any) => (
-                  <View key={r.id} style={S.recordCard}>
-                    <Text style={S.recordTitle}>{r.reason || '사유 없음'}</Text>
-                    <Text style={S.recordMeta}>
-                      입원: {formatDate(r.hospitalDate)}
-                      {r.returnDate ? ` · 퇴원: ${formatDate(r.returnDate)}` : ' · 재원 중'}
-                    </Text>
-                    {r.hospitalName && <Text style={S.recordMeta}>🏥 {r.hospitalName}</Text>}
-                    {r.notes && <Text style={S.recordNotes}>{r.notes}</Text>}
-                  </View>
-                ))}
-              </>
-            )}
-          </View>
-        )}
-
-        {/* ── 히스토리 탭 ── */}
-        {activeTab === 'history' && (
-          <View style={S.tabContent}>
-            {(dog.statusLogs || []).length === 0
-              ? <Text style={S.emptyText}>기록이 없습니다</Text>
-              : (dog.statusLogs || []).map((log: StatusLog) => (
-                  <View key={log.id} style={S.logRow}>
-                    <View style={S.logDot} />
-                    <View style={S.logInfo}>
-                      <Text style={S.logStatus}>{log.toStatus}</Text>
-                      {log.reason && <Text style={S.logReason}>{log.reason}</Text>}
-                      <Text style={S.logDate}>
-                        {formatDate(log.createdAt)} · {log.user?.name || '시스템'}
-                      </Text>
-                    </View>
-                  </View>
-                ))
-            }
-          </View>
-        )}
-
-        {/* ── 상태 액션 버튼들 ── */}
-        {!isDeceased && (
-          <View style={S.actionsSection}>
-            <Text style={S.actionsTitle}>상태 관리</Text>
-
-            {/* 병원으로 이동 */}
-            {perms.hospital_admit && !isHospital && !isAdopted && (
-              <ActionBtn
-                emoji="🏥" label="병원으로 이동"
-                color={c.amber}
-                onPress={() => setHospitalModal(true)}
-              />
-            )}
-
-            {/* 보호소로 복귀 */}
-            {perms.hospital_discharge && isHospital && (
-              <ActionBtn
-                emoji="🏠" label="보호소로 복귀"
-                color={c.green}
-                onPress={handleReturn}
-              />
-            )}
-
-            {/* 입양 처리 */}
-            {perms.adoption_start && !isAdopted && (
-              <ActionBtn
-                emoji="❤️" label="입양 처리"
-                color={c.purple}
-                onPress={() => setAdoptionModal(true)}
-              />
-            )}
-
-            {/* 임시 보호 가능 토글 */}
-            {perms.foster_eligible_toggle && (
-              <ActionBtn
-                emoji={dog.fosterEligible ? '🔴' : '💚'}
-                label={dog.fosterEligible ? '임시보호 가능 해제' : '임시보호 가능 설정'}
-                color={dog.fosterEligible ? c.red : c.green}
-                onPress={handleToggleFoster}
-              />
-            )}
-
-            {/* 케이지 이동 */}
-            {perms.cage_status_change && !isAdopted && (
-              <ActionBtn
-                emoji="🔀" label="케이지 변경"
-                color={c.blue}
-                onPress={() => setCageModal(true)}
-              />
-            )}
-
-            {/* 보호소 이동 */}
-            {perms.cage_transfer && (
-              <ActionBtn
-                emoji="🚚" label="보호소 이동"
-                color={c.teal}
-                onPress={() => { setTransferShelterId(''); setTransferModal(true); }}
-              />
-            )}
-
-            {/* 사망 처리 */}
-            {canDeceased && !isDeceased && (
-              <ActionBtn
-                emoji="💔" label="사망 처리"
-                color={c.textMuted}
-                onPress={() => setDeceasedModal(true)}
-              />
-            )}
-
-            {/* 삭제 */}
-            {perms.dog_delete && (
-              <ActionBtn
-                emoji="🗑️" label="강아지 삭제"
-                color={c.red}
-                onPress={handleDelete}
-              />
-            )}
-          </View>
-        )}
-      </ScrollView>
-
-      {/* ══════════ 모달들 ══════════ */}
-
-      {/* 📷 사진 */}
-      <BottomModal visible={photoModal} onClose={() => setPhotoModal(false)} title="사진 변경">
-        <TouchableOpacity style={S.sheetOption} onPress={() => pickPhoto('camera')}>
-          <Text style={S.sheetOptionText}>📷  카메라로 찍기</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={S.sheetOption} onPress={() => pickPhoto('gallery')}>
-          <Text style={S.sheetOptionText}>🖼️  갤러리에서 선택</Text>
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* 🏥 병원 */}
-      <BottomModal visible={hospitalModal} onClose={() => setHospitalModal(false)} title="병원으로 이동">
-        <FieldInput label="병원명" value={hospName} onChangeText={setHospName} placeholder="예: 서울 동물병원" />
-        <FieldInput label="진료과 / 담당의" value={hospDept} onChangeText={setHospDept} placeholder="예: 외과, 내과" />
-        <FieldInput label="입원 사유 *" value={hospReason} onChangeText={setHospReason} placeholder="예: 슬개골 수술, 피부병 치료" />
-        <TouchableOpacity
-          style={[S.submitBtn, hospLoading && S.submitBtnDisabled]}
-          onPress={handleHospitalSubmit}
-          disabled={hospLoading}
-        >
-          {hospLoading ? <ActivityIndicator color="white" /> : <Text style={S.submitBtnText}>병원으로 이동</Text>}
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* 🚚 보호소 이동 */}
-      <BottomModal visible={transferModal} onClose={() => setTransferModal(false)} title="보호소 이동">
-        <SelectPicker
-          label="이동할 보호소 *"
-          value={transferShelterId}
-          options={shelterOptions}
-          onSelect={setTransferShelterId}
-        />
-        {transferSections.length > 0 && (
-          <SelectPicker
-            label="구역 *"
-            value={transferSectionId}
-            options={transferSectionOptions}
-            onSelect={setTransferSectionId}
-          />
-        )}
-        {transferSectionId && transferCages.length === 0 && (
-          <Text style={S.warnText}>⚠️ 선택한 구역에 빈 케이지가 없습니다</Text>
-        )}
-        {transferCages.length > 0 && (
-          <SelectPicker
-            label="빈 케이지"
-            value={transferCageId}
-            options={transferCageOptions}
-            onSelect={setTransferCageId}
-          />
-        )}
-        <TouchableOpacity
-          style={[S.submitBtn, transferLoading && S.submitBtnDisabled]}
-          onPress={handleTransferSubmit}
-          disabled={transferLoading}
-        >
-          {transferLoading ? <ActivityIndicator color="white" /> : <Text style={S.submitBtnText}>이동 확인</Text>}
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* 🔀 케이지 변경 */}
-      <BottomModal visible={cageModal} onClose={() => setCageModal(false)} title="케이지 변경">
-        <SelectPicker label="구역" value={cageSectionId} options={cageSectionOptions} onSelect={setCageSectionId} />
-        {cageSections.length > 0 && cageCages.length > 0 && (
-          <SelectPicker label="케이지" value={cageCageId} options={cageCageOptions} onSelect={setCageCageId} />
-        )}
-        <TouchableOpacity style={S.submitBtn} onPress={handleCageSubmit}>
-          <Text style={S.submitBtnText}>변경 확인</Text>
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* ❤️ 입양 */}
-      <BottomModal visible={adoptionModal} onClose={() => setAdoptionModal(false)} title="입양 처리">
-        <FieldInput label="입양자 이름 *" value={adopterName} onChangeText={setAdopterName} placeholder="홍길동" />
-        <FieldInput label="연락처" value={adopterContact} onChangeText={setAdopterContact} placeholder="010-0000-0000" keyboardType="phone-pad" />
-        <TouchableOpacity style={S.submitBtn} onPress={handleAdoptionSubmit}>
-          <Text style={S.submitBtnText}>입양 처리</Text>
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* 💔 사망 */}
-      <BottomModal visible={deceasedModal} onClose={() => setDeceasedModal(false)} title="사망 처리">
-        <FieldInput label="사망일 *" value={deceasedDate} onChangeText={setDeceasedDate} placeholder="YYYY-MM-DD" />
-        <FieldInput label="사망 원인" value={deceasedReason} onChangeText={setDeceasedReason} placeholder="예: 노환, 질병" />
-        <FieldInput label="메모" value={deceasedNotes} onChangeText={setDeceasedNotes} placeholder="추가 내용" multiline />
-        <TouchableOpacity style={[S.submitBtn, { backgroundColor: c.red }]} onPress={handleDeceasedSubmit}>
-          <Text style={S.submitBtnText}>사망 처리</Text>
-        </TouchableOpacity>
-      </BottomModal>
-
-      {/* ✏️ 편집 */}
-      <Modal visible={editModal} animationType="slide" onRequestClose={() => setEditModal(false)}>
-        <SafeAreaView style={S.safe} edges={['top']}>
-          <View style={S.editHeader}>
-            <TouchableOpacity onPress={() => setEditModal(false)}>
-              <Text style={S.cancelText}>취소</Text>
-            </TouchableOpacity>
-            <Text style={S.editTitle}>정보 편집</Text>
-            <TouchableOpacity onPress={handleEditSubmit}>
-              <Text style={S.saveText}>저장</Text>
-            </TouchableOpacity>
-          </View>
-          <ScrollView style={{ padding: 16 }} showsVerticalScrollIndicator={false}>
-            <Text style={S.editSectionTitle}>기본 정보</Text>
-            <FieldInput label="이름 *" value={editForm.name} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, name: v }))} placeholder="강아지 이름" />
-            <FieldInput label="등록번호" value={editForm.registrationNumber} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, registrationNumber: v }))} placeholder="등록번호" />
-            <FieldInput label="품종" value={editForm.breed} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, breed: v }))} placeholder="골든 리트리버" />
-            <View style={S.fieldBox}>
-              <Text style={S.fieldLabel}>성별</Text>
-              <View style={S.genderRow}>
-                {(['MALE', 'FEMALE'] as const).map(g => (
-                  <TouchableOpacity key={g} style={[S.genderBtn, editForm.gender === g && S.genderActive]}
-                    onPress={() => setEditForm((f: any) => ({ ...f, gender: g }))}>
-                    <Text style={[S.genderText, editForm.gender === g && S.genderActiveText]}>{g === 'MALE' ? '수컷' : '암컷'}</Text>
-                  </TouchableOpacity>
-                ))}
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingBottom: 115 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Parallax Hero Photo */}
+        <View style={styles.heroWrap}>
+          <Animated.View style={[StyleSheet.absoluteFill, heroImageStyle]}>
+            {photoUrl ? (
+              <SpringPressable onPress={() => setLightboxUrl(photoUrl)} scaleTo={0.99} style={StyleSheet.absoluteFill}>
+                <Image source={{ uri: photoUrl }} style={styles.heroImg} />
+              </SpringPressable>
+            ) : (
+              <View style={[styles.heroImg, { backgroundColor: '#1e2163', alignItems: 'center', justifyContent: 'center' }]}>
+                <PawPrint size={56} color="rgba(255,255,255,0.35)" />
               </View>
-            </View>
-            <FieldInput label="나이 (살)" value={editForm.age} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, age: v }))} placeholder="2" keyboardType="numeric" />
-            <FieldInput label="체중 (kg)" value={editForm.weight} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, weight: v }))} placeholder="24.5" keyboardType="decimal-pad" />
-            <FieldInput label="색상" value={editForm.color} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, color: v }))} placeholder="갈색" />
-            <FieldInput label="입소일" value={editForm.arrivalDate} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, arrivalDate: v }))} placeholder="YYYY-MM-DD" />
+            )}
+          </Animated.View>
+          <LinearGradient
+            colors={['rgba(11,16,38,0.55)', 'transparent', 'rgba(11,16,38,0.88)']}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
 
-            <Text style={[S.editSectionTitle, { marginTop: 16 }]}>건강 정보</Text>
-            <FieldInput label="건강 상태" value={editForm.healthStatus} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, healthStatus: v }))} placeholder="예: 건강, 치료 중" />
-            <FieldInput label="백신 상태" value={editForm.vaccineStatus} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, vaccineStatus: v }))} placeholder="예: 완료, 부분" />
-            <View style={S.checkRow}>
-              <TouchableOpacity style={S.checkBox} onPress={() => setEditForm((f: any) => ({ ...f, neutered: !f.neutered }))}>
-                <Text style={S.checkMark}>{editForm.neutered ? '☑' : '☐'}</Text>
-                <Text style={S.checkLabel}>중성화 완료</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={S.checkBox} onPress={() => setEditForm((f: any) => ({ ...f, specialCare: !f.specialCare }))}>
-                <Text style={S.checkMark}>{editForm.specialCare ? '☑' : '☐'}</Text>
-                <Text style={S.checkLabel}>특별 관리 필요</Text>
-              </TouchableOpacity>
-            </View>
-            <FieldInput label="비고" value={editForm.notes} onChangeText={(v: string) => setEditForm((f: any) => ({ ...f, notes: v }))} placeholder="특이사항" multiline />
-            <View style={{ height: 40 }} />
+          {/* Top Nav Buttons */}
+          <View style={[styles.topBar, { top: Math.max(insets.top + 8, 36) }]}>
+            <SpringPressable onPress={() => navigation.goBack()} style={styles.circleBtn}>
+              <ArrowLeft size={20} color="#fff" />
+            </SpringPressable>
+            {canPhoto && (
+              <SpringPressable onPress={handleChangePhoto} disabled={uploadingPhoto} style={styles.circleBtn}>
+                {uploadingPhoto ? <ActivityIndicator size="small" color="#fff" /> : <Camera size={19} color="#fff" />}
+              </SpringPressable>
+            )}
+          </View>
+
+          {/* Name & Shelter Overlay */}
+          <View style={styles.heroBottom}>
+            <Text style={styles.heroName}>{dog.name}</Text>
+            <Text style={styles.heroMeta}>
+              {[dog.shelter?.name, dog.breed, dog.gender === 'MALE' ? '수컷' : '암컷', dog.age ? `${dog.age}살` : '', dog.weight ? `${dog.weight}kg` : '']
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.content}>
+          {/* Quick Action Strip (No Cages — Shelter Transfer, Hospital, Portal, Deceased) */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
+            {canTransfer && (
+              <SpringPressable onPress={() => setShowTransfer(true)} style={[styles.actionChip, { backgroundColor: '#3b82f622', borderColor: '#3b82f655' }]}>
+                <ArrowRightLeft size={14} color="#60a5fa" />
+                <Text style={{ color: '#60a5fa', fontSize: 12, fontWeight: '700' }}>보호소 이동</Text>
+              </SpringPressable>
+            )}
+            {canHospital && (
+              <SpringPressable onPress={() => setShowHospital(true)} style={[styles.actionChip, { backgroundColor: '#f59e0b22', borderColor: '#f59e0b55' }]}>
+                <Stethoscope size={14} color="#fbbf24" />
+                <Text style={{ color: '#fbbf24', fontSize: 12, fontWeight: '700' }}>병원 이동</Text>
+              </SpringPressable>
+            )}
+            {canPortal && (
+              <SpringPressable onPress={handleSendToPortal} style={[styles.actionChip, { backgroundColor: '#818cf822', borderColor: '#818cf855' }]}>
+                <Globe size={14} color="#a5b4fc" />
+                <Text style={{ color: '#a5b4fc', fontSize: 12, fontWeight: '700' }}>입양 포털 전송</Text>
+              </SpringPressable>
+            )}
+            {dog.status !== 'DECEASED' && (
+              <SpringPressable onPress={handleDeceased} style={[styles.actionChip, { backgroundColor: '#f43f5e1c', borderColor: '#f43f5e44' }]}>
+                <Skull size={14} color="#fb7185" />
+                <Text style={{ color: '#fb7185', fontSize: 12, fontWeight: '700' }}>사망 처리</Text>
+              </SpringPressable>
+            )}
           </ScrollView>
-        </SafeAreaView>
+
+          {/* Foster Eligible Switch */}
+          <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>임시 보호 가능</Text>
+              <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 1 }}>
+                임시보호 모집 가능 대상으로 표시합니다
+              </Text>
+            </View>
+            <Switch
+              value={Boolean(dog.fosterEligible)}
+              onValueChange={handleToggleFoster}
+              trackColor={{ false: colors.surface2, true: '#14b8a6' }}
+              thumbColor="#fff"
+            />
+          </View>
+
+          {/* Segmented Tab Switcher */}
+          <View style={[styles.segWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {(['info', 'medical'] as const).map((t) => (
+              <SpringPressable
+                key={t}
+                onPress={() => setTab(t)}
+                style={[styles.segBtn, tab === t && { backgroundColor: colors.brand }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: tab === t ? '#fff' : colors.textMuted }}>
+                  {t === 'info' ? '기본 정보' : `병원 · 검사 (${records.length})`}
+                </Text>
+              </SpringPressable>
+            ))}
+          </View>
+
+          {tab === 'info' ? (
+            <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {[
+                ['등록번호', dog.registrationNumber || '-'],
+                ['보호소', dog.shelter?.name || '-'],
+                ['상태', dog.status],
+                ['중성화', dog.neutered ? '완료' : '미완료'],
+                ['건강 상태', dog.healthStatus || '-'],
+                ['예방접종', dog.vaccineStatus || '-'],
+                ['입소일', dog.arrivalDate?.slice(0, 10) || '-'],
+                ['메모', dog.notes || '-'],
+              ].map(([k, v], i) => (
+                <View key={k} style={[styles.infoRow, i > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}>
+                  <Text style={{ fontSize: 12, color: colors.textMuted, width: 88, fontWeight: '600' }}>{k}</Text>
+                  <Text style={{ fontSize: 13, color: colors.text, flex: 1, fontWeight: '600' }}>{v}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={{ gap: 12 }}>
+              <SpringPressable
+                onPress={() => setShowAddMedical(true)}
+                style={[styles.addRecordBtn, { backgroundColor: colors.brand }]}
+              >
+                <Plus size={16} color="#fff" />
+                <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>진료 · 검사 기록 추가</Text>
+              </SpringPressable>
+
+              {records.length === 0 ? (
+                <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border, alignItems: 'center', paddingVertical: 28 }]}>
+                  <Text style={{ color: colors.textMuted, fontSize: 13 }}>등록된 병원 · 검사 기록이 없습니다.</Text>
+                </View>
+              ) : (
+                records.map((rec) => {
+                  const files = parseAttachments(rec.attachments);
+                  return (
+                    <View key={rec.id} style={[styles.medRecCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                          {rec.hospitalName || '동물병원'}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Calendar size={12} color={colors.textMuted} />
+                          <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                            {rec.hospitalDate?.slice(0, 10)}
+                          </Text>
+                        </View>
+                      </View>
+                      {rec.diagnosis ? (
+                        <Text style={{ fontSize: 13, color: colors.text, marginTop: 6 }}>진단: {rec.diagnosis}</Text>
+                      ) : null}
+                      {rec.treatment ? (
+                        <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 3 }}>처치: {rec.treatment}</Text>
+                      ) : null}
+                      {files.length > 0 && (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 10 }}>
+                          {files.map((f, idx) => {
+                            const full = resolveMediaUrl(f.url);
+                            if (!full) return null;
+                            return (
+                              <SpringPressable key={idx} onPress={() => setLightboxUrl(full)}>
+                                <Image source={{ uri: full }} style={styles.medThumb} />
+                              </SpringPressable>
+                            );
+                          })}
+                        </ScrollView>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+        </View>
+      </Animated.ScrollView>
+
+      {/* Fullscreen Lightbox */}
+      <Modal visible={Boolean(lightboxUrl)} transparent animationType="fade" onRequestClose={() => setLightboxUrl(null)}>
+        <View style={styles.lightbox}>
+          <SpringPressable onPress={() => setLightboxUrl(null)} style={[styles.lightboxClose, { top: insets.top + 14 }]}>
+            <X size={24} color="#fff" />
+          </SpringPressable>
+          {lightboxUrl && (
+            <Image source={{ uri: lightboxUrl }} style={{ width: SCREEN_W, height: SCREEN_W * 1.25 }} resizeMode="contain" />
+          )}
+        </View>
       </Modal>
 
-      {/* QR 코드 */}
-      <DogQRCode
-        dogId={dogId}
-        dogName={dog.name}
-        visible={qrModal}
-        onClose={() => setQrModal(false)}
-      />
-    </SafeAreaView>
+      {/* Shelter Transfer Modal (No Cages) */}
+      <Modal visible={showTransfer} transparent animationType="fade" onRequestClose={() => setShowTransfer(false)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.modalHead}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>이동할 보호소 선택</Text>
+              <SpringPressable onPress={() => setShowTransfer(false)}>
+                <X size={20} color={colors.textMuted} />
+              </SpringPressable>
+            </View>
+            <View style={{ gap: 8 }}>
+              {shelters.map((s) => (
+                <SpringPressable
+                  key={s.id}
+                  disabled={savingAction || s.id === dog.shelterId}
+                  onPress={() => handleTransferShelter(s.id)}
+                  style={[
+                    styles.shelterOption,
+                    {
+                      backgroundColor: s.id === dog.shelterId ? colors.brandSoft : colors.surface2,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>
+                    {s.name} {s.id === dog.shelterId ? '(현재)' : ''}
+                  </Text>
+                </SpringPressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Send to Hospital Modal */}
+      <Modal visible={showHospital} transparent animationType="fade" onRequestClose={() => setShowHospital(false)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.modalHead}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>병원 이동</Text>
+              <SpringPressable onPress={() => setShowHospital(false)}>
+                <X size={20} color={colors.textMuted} />
+              </SpringPressable>
+            </View>
+            <TextInput
+              value={hospName}
+              onChangeText={setHospName}
+              placeholder="동물병원 이름 (예: 미래동물병원)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            />
+            <TextInput
+              value={hospReason}
+              onChangeText={setHospReason}
+              placeholder="입원 · 진료 사유 *"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            />
+            <SpringPressable onPress={handleSendToHospital} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '처리 중...' : '병원 이동 확정'}</Text>
+            </SpringPressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Medical Record Modal */}
+      <Modal visible={showAddMedical} transparent animationType="fade" onRequestClose={() => setShowAddMedical(false)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.modalHead}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>진료 · 검사 기록 추가</Text>
+              <SpringPressable onPress={() => setShowAddMedical(false)}>
+                <X size={20} color={colors.textMuted} />
+              </SpringPressable>
+            </View>
+            <TextInput
+              value={medHospital}
+              onChangeText={setMedHospital}
+              placeholder="동물병원 이름"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            />
+            <TextInput
+              value={medDiag}
+              onChangeText={setMedDiag}
+              placeholder="진단 / 검사 결과 요약"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            />
+            <TextInput
+              value={medTreat}
+              onChangeText={setMedTreat}
+              placeholder="처치 / 처방약"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            />
+            <SpringPressable
+              onPress={handlePickMedicalPhoto}
+              disabled={savingAction}
+              style={[styles.attachBtn, { borderColor: colors.border, backgroundColor: colors.surface2 }]}
+            >
+              <FileImage size={16} color={colors.brandLight} />
+              <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
+                검사서 · 엑스레이 사진 첨부 ({medAttachments.length}장)
+              </Text>
+            </SpringPressable>
+            <SpringPressable onPress={handleSaveMedicalRecord} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '저장 중...' : '기록 저장'}</Text>
+            </SpringPressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
-function ActionBtn({ emoji, label, color, onPress }: { emoji: string; label: string; color: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      style={[S.actionBtn, { backgroundColor: color + '18', borderColor: color + '50' }]}
-      onPress={onPress}
-      activeOpacity={0.7}
-    >
-      <Text style={S.actionEmoji}>{emoji}</Text>
-      <Text style={[S.actionLabel, { color }]}>{label}</Text>
-      <Text style={{ color, fontSize: 18, opacity: 0.5 }}>›</Text>
-    </TouchableOpacity>
-  );
-}
-
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
-    // Header
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      backgroundColor: c.surface,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    backBtn: { padding: 4 },
-    backText: { fontSize: 16, color: c.tealLight, fontWeight: '700' },
-    qrBtn: { backgroundColor: c.purple + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
-    qrBtnText: { color: c.purple, fontWeight: '700', fontSize: 14 },
-    editBtn: { backgroundColor: c.teal + '25', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
-    editBtnText: { color: c.tealLight, fontWeight: '700', fontSize: 14 },
-    // Profile
-    profileCard: {
-      backgroundColor: c.tealDark,
-      padding: 18,
-      flexDirection: 'row',
-      gap: 16,
-      alignItems: 'center',
-    },
-    photoBox: {
-      width: 80, height: 80,
-      borderRadius: 20,
-      backgroundColor: 'rgba(0,0,0,0.25)',
-      alignItems: 'center', justifyContent: 'center',
-      borderWidth: 2, borderColor: 'rgba(255,255,255,0.15)',
-      overflow: 'hidden',
-    },
-    dogPhoto: { width: 80, height: 80 },
-    cameraTag: {
-      position: 'absolute', bottom: 4, right: 4,
-      backgroundColor: 'rgba(0,0,0,0.55)',
-      borderRadius: 8, padding: 3,
-    },
-    cameraTagText: { fontSize: 12 },
-    profileInfo: { flex: 1, gap: 4 },
-    dogName: { fontSize: 22, fontWeight: '900', color: 'white' },
-    dogMeta: { fontSize: 13, color: 'rgba(255,255,255,0.65)' },
-    badgeRow: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
-    fosterBadge: { backgroundColor: 'rgba(168,85,247,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
-    fosterBadgeText: { fontSize: 11, color: '#a855f7', fontWeight: '700' },
-    specialBadge: { backgroundColor: 'rgba(245,158,11,0.25)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20 },
-    specialBadgeText: { fontSize: 11, color: c.amber, fontWeight: '700' },
-    // Tabs
-    tabs: { flexDirection: 'row', backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.border },
-    tab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
-    tabActive: { borderBottomWidth: 2, borderBottomColor: c.tealLight },
-    tabText: { fontSize: 13, fontWeight: '600', color: c.textMuted },
-    tabTextActive: { color: c.tealLight, fontWeight: '700' },
-    scroll: { flex: 1 },
-    // Tab content
-    tabContent: { padding: 14, gap: 0 },
-    infoRow: {
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border,
-    },
-    infoKey: { fontSize: 14, color: c.textMuted, fontWeight: '500' },
-    infoVal: { fontSize: 14, color: c.text, fontWeight: '700', maxWidth: '60%', textAlign: 'right' },
-    sectionHeader: {
-      fontSize: 11, fontWeight: '700', color: c.tealLight,
-      letterSpacing: 1.5, textTransform: 'uppercase',
-      marginTop: 16, marginBottom: 8,
-    },
-    recordCard: {
-      backgroundColor: c.surface2, borderRadius: 12,
-      padding: 12, marginBottom: 8, gap: 4,
-    },
-    recordTitle: { fontSize: 14, fontWeight: '700', color: c.text },
-    recordMeta: { fontSize: 12, color: c.textMuted },
-    recordNotes: { fontSize: 12, color: c.textMuted, fontStyle: 'italic' },
-    logRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border },
-    logDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.tealLight, marginTop: 4 },
-    logInfo: { flex: 1, gap: 3 },
-    logStatus: { fontSize: 14, fontWeight: '700', color: c.text },
-    logReason: { fontSize: 13, color: c.textMuted },
-    logDate: { fontSize: 12, color: c.textMuted },
-    emptyText: { color: c.textMuted, textAlign: 'center', marginTop: 30, fontSize: 14 },
-    // Actions
-    actionsSection: { margin: 14, gap: 8 },
-    actionsTitle: {
-      fontSize: 11, fontWeight: '700', color: c.textMuted,
-      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 4,
-    },
-    actionBtn: {
-      flexDirection: 'row', alignItems: 'center', gap: 12,
-      padding: 16, borderRadius: 14, borderWidth: 1,
-    },
-    actionEmoji: { fontSize: 20 },
-    actionLabel: { flex: 1, fontSize: 15, fontWeight: '700' },
-    // Modal
-    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: c.surface,
-      borderTopLeftRadius: 24, borderTopRightRadius: 24,
-      padding: 20, paddingBottom: 36, gap: 10,
-    },
-    sheetHandle: {
-      width: 36, height: 4, backgroundColor: c.surface2,
-      borderRadius: 2, alignSelf: 'center', marginBottom: 8,
-    },
-    sheetTitle: { fontSize: 18, fontWeight: '900', color: c.text, marginBottom: 6 },
-    sheetOption: {
-      backgroundColor: c.surface2, borderRadius: 12,
-      padding: 16, marginBottom: 6,
-    },
-    sheetOptionText: { fontSize: 15, fontWeight: '700', color: c.text },
-    // Fields
-    fieldBox: { marginBottom: 10 },
-    fieldLabel: { fontSize: 12, color: c.textMuted, fontWeight: '700', marginBottom: 6 },
-    fieldInput: {
-      backgroundColor: c.surface2, borderRadius: 11,
-      padding: 13, fontSize: 14, color: c.text,
-      borderWidth: 1, borderColor: c.border,
-    },
-    selectBtn: {
-      backgroundColor: c.surface2, borderRadius: 11,
-      padding: 13, borderWidth: 1, borderColor: c.border,
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    },
-    selectText: { fontSize: 14, color: c.text, fontWeight: '600' },
-    optionRow: {
-      padding: 14, borderBottomWidth: 1, borderBottomColor: c.border,
-      flexDirection: 'row', justifyContent: 'space-between',
-    },
-    optionRowActive: { backgroundColor: c.teal + '15' },
-    optionText: { fontSize: 14, color: c.text },
-    optionTextActive: { color: c.tealLight, fontWeight: '700' },
-    warnText: { fontSize: 13, color: c.amber, marginVertical: 4 },
-    submitBtn: {
-      backgroundColor: c.tealDark, borderRadius: 13,
-      padding: 16, alignItems: 'center', marginTop: 6,
-    },
-    submitBtnDisabled: { opacity: 0.6 },
-    submitBtnText: { color: 'white', fontWeight: '900', fontSize: 15 },
-    // Edit modal
-    editHeader: {
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      padding: 16, backgroundColor: c.surface,
-      borderBottomWidth: 1, borderBottomColor: c.border,
-    },
-    cancelText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
-    editTitle: { fontSize: 17, fontWeight: '900', color: c.text },
-    saveText: { fontSize: 15, color: c.tealLight, fontWeight: '900' },
-    editSectionTitle: {
-      fontSize: 12, fontWeight: '700', color: c.tealLight,
-      letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10,
-    },
-    genderRow: { flexDirection: 'row', gap: 8 },
-    genderBtn: {
-      flex: 1, padding: 12, backgroundColor: c.surface2,
-      borderRadius: 11, alignItems: 'center',
-      borderWidth: 1, borderColor: c.border,
-    },
-    genderActive: { backgroundColor: c.teal + '25', borderColor: c.teal },
-    genderText: { color: c.textMuted, fontWeight: '700', fontSize: 14 },
-    genderActiveText: { color: c.tealLight },
-    checkRow: { flexDirection: 'row', gap: 12, marginBottom: 10 },
-    checkBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: c.surface2, borderRadius: 11 },
-    checkMark: { fontSize: 20, color: c.tealLight },
-    checkLabel: { fontSize: 14, color: c.text, fontWeight: '600' },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  heroWrap: { height: HERO_HEIGHT, overflow: 'hidden', backgroundColor: '#15184c' },
+  heroImg: { width: '100%', height: '100%' },
+  topBar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  circleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(15, 20, 56, 0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroBottom: {
+    position: 'absolute',
+    bottom: 18,
+    left: 18,
+    right: 18,
+  },
+  heroName: { fontSize: 28, fontWeight: '800', color: '#fff' },
+  heroMeta: { fontSize: 13, color: 'rgba(224,231,255,0.88)', marginTop: 3 },
+  content: { padding: 16 },
+  actionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  segWrap: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  segBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  infoCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+  },
+  addRecordBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 46,
+    borderRadius: 15,
+  },
+  medRecCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 14,
+  },
+  medThumb: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+  },
+  lightbox: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightboxClose: {
+    position: 'absolute',
+    right: 18,
+    zIndex: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBg: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 20,
+  },
+  modalHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '800' },
+  shelterOption: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+    fontSize: 14,
+    marginBottom: 10,
+  },
+  attachBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  saveBtn: {
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

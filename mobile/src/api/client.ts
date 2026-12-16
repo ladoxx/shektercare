@@ -1,22 +1,27 @@
 import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { secureStorage } from '../utils/secureStorage';
 
-// VPS/Domain backend URL — production
-// Sunucu IP veya domain değişirse buradan güncelleyin
-export const API_BASE_URL = 'http://192.168.200.177:3001/api';
+export const WEB_BASE_URL = 'https://carekorea.cloud';
+export const API_BASE_URL = `${WEB_BASE_URL}/api`;
 
-// Web sitesi base URL — QR kod içeriği bu URL'ye yönlendirir
-// Domain varsa: 'https://sheltercare.example.com'
-export const WEB_BASE_URL = 'http://192.168.200.177:3000';
+export function resolveMediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  if (url.startsWith('/')) return `${WEB_BASE_URL}${url}`;
+  return `${WEB_BASE_URL}/${url}`;
+}
 
 const client = axios.create({
   baseURL: API_BASE_URL,
-  headers: { 'Content-Type': 'application/json' },
-  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  },
+  timeout: 20000,
 });
 
 client.interceptors.request.use(async (config) => {
-  const token = await AsyncStorage.getItem('auth_token');
+  const token = await secureStorage.getItem('auth_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -27,8 +32,8 @@ client.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
-      await AsyncStorage.removeItem('auth_token');
-      await AsyncStorage.removeItem('auth_user');
+      await secureStorage.removeItem('auth_token');
+      await secureStorage.removeItem('auth_user');
     }
     return Promise.reject(error);
   }

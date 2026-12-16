@@ -1,234 +1,303 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Alert, ScrollView,
+  View,
+  Text,
+  TextInput,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Alert,
+  Image,
+  ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
+import { Mail, Lock, Fingerprint, ShieldCheck, Eye, EyeOff } from 'lucide-react-native';
 import { useAuth } from '../../contexts/AuthContext';
-import { useColors } from '../../contexts/ThemeContext';
-
-const REMEMBER_KEY = 'remember_email';
+import { AmbientOrbs, SpringPressable, hapticTap } from '../../components/ui/AnimatedPrimitives';
 
 export default function LoginScreen() {
-  const c = useColors();
-  const { login } = useAuth();
+  const { login, loginWithBiometrics, biometricAvailable, biometricEnabled } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
-  const passwordRef = useRef<TextInput>(null);
-
-  const styles = useMemo(() => createStyles(c), [c]);
-
-  // 저장된 이메일 불러오기
-  useEffect(() => {
-    AsyncStorage.getItem(REMEMBER_KEY).then(saved => {
-      if (saved) { setEmail(saved); setRemember(true); }
-    });
-  }, []);
+  const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
-      Alert.alert('오류', '이메일과 비밀번호를 입력하세요.');
+      hapticTap('warning');
+      Alert.alert('입력 오류', '이메일과 비밀번호를 입력해 주세요.');
       return;
     }
     setLoading(true);
     try {
       await login(email.trim(), password);
-      if (remember) {
-        await AsyncStorage.setItem(REMEMBER_KEY, email.trim());
-      } else {
-        await AsyncStorage.removeItem(REMEMBER_KEY);
-      }
+      hapticTap('success');
     } catch (e: any) {
-      Alert.alert('로그인 실패', e.response?.data?.error || '이메일 또는 비밀번호를 확인하세요.');
+      hapticTap('warning');
+      const msg = e?.response?.data?.error || '이메일 또는 비밀번호가 올바르지 않습니다.';
+      Alert.alert('로그인 실패', msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBiometricLogin = async () => {
+    setLoading(true);
+    try {
+      const ok = await loginWithBiometrics();
+      if (ok) {
+        hapticTap('success');
+      } else {
+        hapticTap('warning');
+        Alert.alert('생체 인증', '먼저 이메일과 비밀번호로 1회 로그인해 주세요.');
+      }
+    } catch {
+      hapticTap('warning');
+      Alert.alert('로그인 실패', '생체 인증 로그인에 실패했습니다.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <LinearGradient colors={['#0f1238', '#1e2163', '#2d3082']} style={styles.root}>
+      <AmbientOrbs />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* 로고 */}
-          <View style={styles.logoBox}>
-            <Text style={styles.logoEmoji}>🐾</Text>
-          </View>
-          <Text style={styles.title}>보호소 관리</Text>
-          <Text style={styles.subtitle}>ShelterCare 관리 시스템{'\n'}로그인하여 시작하세요</Text>
-
-          {/* 이메일 */}
-          <View style={[styles.field, email.length > 0 && styles.fieldActive]}>
-            <Text style={styles.fieldIcon}>✉️</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="이메일 주소"
-              placeholderTextColor={c.textMuted}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              blurOnSubmit={false}
-            />
-          </View>
-
-          {/* 비밀번호 */}
-          <View style={[styles.field, password.length > 0 && styles.fieldActive]}>
-            <Text style={styles.fieldIcon}>🔒</Text>
-            <TextInput
-              ref={passwordRef}
-              style={styles.input}
-              placeholder="비밀번호"
-              placeholderTextColor={c.textMuted}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPw}
-              returnKeyType="done"
-              onSubmitEditing={handleLogin}
-            />
-            <TouchableOpacity onPress={() => setShowPw(v => !v)} style={styles.eyeBtn}>
-              <Text style={styles.eyeText}>{showPw ? '🙈' : '👁️'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* 이메일 기억 */}
-          <TouchableOpacity
-            style={styles.rememberRow}
-            onPress={() => setRemember(v => !v)}
-            activeOpacity={0.7}
-          >
-            <View style={[styles.checkbox, remember && styles.checkboxActive]}>
-              {remember && <Text style={styles.checkmark}>✓</Text>}
+          {/* CARE Logo Hero */}
+          <Animated.View entering={ZoomIn.springify().damping(15)} style={styles.logoWrap}>
+            <View style={styles.logoRing}>
+              <Image
+                source={require('../../../assets/icon.png')}
+                style={styles.logoImg}
+                resizeMode="cover"
+              />
             </View>
-            <Text style={styles.rememberText}>이메일 기억하기</Text>
-          </TouchableOpacity>
+            <Text style={styles.brandBadge}>CARE INTERNAL · V2</Text>
+            <Text style={styles.title}>보호소 통합 관리</Text>
+            <Text style={styles.subtitle}>동물권단체 케어 직원 · 관리자 전용 앱</Text>
+          </Animated.View>
 
-          {/* 로그인 버튼 */}
-          <TouchableOpacity
-            style={[styles.btn, loading && styles.btnDisabled]}
-            onPress={handleLogin}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            {loading
-              ? <ActivityIndicator color="white" />
-              : <Text style={styles.btnText}>로그인</Text>
-            }
-          </TouchableOpacity>
+          {/* Glassmorphism Login Card */}
+          <Animated.View entering={FadeInDown.delay(140).springify().damping(18)} style={styles.cardOuter}>
+            <BlurView intensity={45} tint="dark" style={styles.glassCard}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>이메일</Text>
+                <View style={styles.inputRow}>
+                  <Mail size={18} color="#a5b4fc" />
+                  <TextInput
+                    style={styles.input}
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@carekorea.cloud"
+                    placeholderTextColor="rgba(255,255,255,0.4)"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>비밀번호</Text>
+                <View style={styles.inputRow}>
+                  <Lock size={18} color="#a5b4fc" />
+                  <TextInput
+                    style={styles.input}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="비밀번호 입력"
+                    placeholderTextColor="rgba(255,255,255,0.4)"
+                    secureTextEntry={!showPw}
+                    onSubmitEditing={handleLogin}
+                  />
+                  <SpringPressable onPress={() => setShowPw((v) => !v)} haptic="light">
+                    {showPw ? (
+                      <EyeOff size={18} color="#a5b4fc" />
+                    ) : (
+                      <Eye size={18} color="#a5b4fc" />
+                    )}
+                  </SpringPressable>
+                </View>
+              </View>
+
+              <SpringPressable
+                onPress={handleLogin}
+                disabled={loading}
+                haptic="medium"
+                style={{ marginTop: 8 }}
+              >
+                <LinearGradient
+                  colors={['#4f56e8', '#2dd4bf']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.loginBtn, loading && { opacity: 0.65 }]}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.loginBtnText}>로그인</Text>
+                  )}
+                </LinearGradient>
+              </SpringPressable>
+
+              {biometricAvailable && biometricEnabled && (
+                <SpringPressable
+                  onPress={handleBiometricLogin}
+                  disabled={loading}
+                  style={styles.bioBtn}
+                >
+                  <Fingerprint size={20} color="#2dd4bf" />
+                  <Text style={styles.bioBtnText}>Face ID / 지문으로 빠른 로그인</Text>
+                </SpringPressable>
+              )}
+
+              <View style={styles.securityNote}>
+                <ShieldCheck size={14} color="#2dd4bf" />
+                <Text style={styles.securityText}>
+                  암호화 키체인 저장 · 권한 관리 시스템 연동
+                </Text>
+              </View>
+            </BlurView>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </LinearGradient>
   );
 }
 
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    container: {
-      flexGrow: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 28,
-      paddingTop: 60,
-      paddingBottom: 60,
-    },
-    logoBox: {
-      width: 84,
-      height: 84,
-      backgroundColor: c.tealDark,
-      borderRadius: 26,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: 18,
-      shadowColor: c.teal,
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.45,
-      shadowRadius: 20,
-      elevation: 10,
-    },
-    logoEmoji: { fontSize: 40 },
-    title: { fontSize: 26, fontWeight: '900', color: c.text },
-    subtitle: {
-      fontSize: 14,
-      color: c.textMuted,
-      textAlign: 'center',
-      marginTop: 6,
-      marginBottom: 36,
-      lineHeight: 22,
-    },
-    field: {
-      width: '100%',
-      backgroundColor: c.surface,
-      borderWidth: 1.5,
-      borderColor: c.surface2,
-      borderRadius: 14,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      marginBottom: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-    },
-    fieldActive: { borderColor: c.teal },
-    fieldIcon: { fontSize: 18, opacity: 0.7 },
-    input: {
-      flex: 1,
-      fontSize: 16,
-      color: c.text,
-    },
-    eyeBtn: { padding: 4 },
-    eyeText: { fontSize: 18 },
-    rememberRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      alignSelf: 'flex-start',
-      gap: 10,
-      marginBottom: 20,
-      marginTop: 4,
-    },
-    checkbox: {
-      width: 22,
-      height: 22,
-      borderRadius: 6,
-      borderWidth: 2,
-      borderColor: c.surface2,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.surface,
-    },
-    checkboxActive: {
-      backgroundColor: c.teal,
-      borderColor: c.teal,
-    },
-    checkmark: { color: 'white', fontSize: 13, fontWeight: '900' },
-    rememberText: { fontSize: 15, color: c.textMuted, fontWeight: '600' },
-    btn: {
-      width: '100%',
-      backgroundColor: c.teal,
-      borderRadius: 14,
-      padding: 17,
-      alignItems: 'center',
-      shadowColor: c.teal,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.4,
-      shadowRadius: 12,
-      elevation: 8,
-    },
-    btnDisabled: { opacity: 0.7 },
-    btnText: { color: 'white', fontWeight: '900', fontSize: 17 },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    paddingVertical: 40,
+  },
+  logoWrap: {
+    alignItems: 'center',
+    marginBottom: 28,
+  },
+  logoRing: {
+    width: 88,
+    height: 88,
+    borderRadius: 28,
+    padding: 3,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  logoImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 25,
+  },
+  brandBadge: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+    color: '#2dd4bf',
+    marginBottom: 6,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.6,
+  },
+  subtitle: {
+    fontSize: 13,
+    color: 'rgba(224,231,255,0.78)',
+    marginTop: 4,
+  },
+  cardOuter: {
+    borderRadius: 26,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  glassCard: {
+    padding: 22,
+    backgroundColor: 'rgba(15, 20, 56, 0.52)',
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#c7d2fe',
+    marginBottom: 7,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 15,
+    paddingHorizontal: 14,
+    height: 52,
+  },
+  input: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 15,
+  },
+  loginBtn: {
+    height: 54,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loginBtnText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  bioBtn: {
+    marginTop: 12,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(45, 212, 191, 0.35)',
+    backgroundColor: 'rgba(45, 212, 191, 0.10)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  bioBtnText: {
+    color: '#99f6e4',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  securityNote: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  securityText: {
+    color: 'rgba(199,210,254,0.68)',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+});

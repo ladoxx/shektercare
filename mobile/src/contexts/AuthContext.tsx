@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { authApi } from '../api/auth';
+import { secureStorage } from '../utils/secureStorage';
 import { User, Permissions } from '../types';
 
 interface AuthContextType {
@@ -8,27 +9,43 @@ interface AuthContextType {
   permissions: Permissions | null;
   token: string | null;
   loading: boolean;
+  biometricAvailable: boolean;
+  biometricEnabled: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithBiometrics: () => Promise<boolean>;
+  setBiometricEnabled: (enabled: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshPermissions: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+const BIOMETRIC_ENABLED_KEY = 'care_biometric_enabled';
+const BIOMETRIC_CRED_KEY = 'care_biometric_creds';
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricEnabled, setBiometricEnabledState] = useState(false);
 
   useEffect(() => {
-    restoreSession();
+    initAuth();
   }, []);
 
-  const restoreSession = async () => {
+  const initAuth = async () => {
     try {
-      const savedToken = await AsyncStorage.getItem('auth_token');
-      const savedUser = await AsyncStorage.getItem('auth_user');
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = await LocalAuthentication.isEnrolledAsync();
+      setBiometricAvailable(hasHardware && enrolled);
+
+      const bioPref = await secureStorage.getItem(BIOMETRIC_ENABLED_KEY);
+      setBiometricEnabledState(bioPref === 'true');
+
+      const savedToken = await secureStorage.getItem('auth_token');
+      const savedUser = await secureStorage.getItem('auth_user');
       if (savedToken && savedUser) {
         setToken(savedToken);
         setUser(JSON.parse(savedUser));
@@ -36,9 +53,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPermissions(permsData.permissions);
       }
     } catch {
-      // Token geçersiz, sessiz temizle
-      await AsyncStorage.removeItem('auth_token');
-      await AsyncStorage.removeItem('auth_user');
+      await secureStorage.removeItem('auth_token');
+      await secureStorage.removeItem('auth_user');
+      setToken(null);
+      setUser(null);
     } finally {
       setLoading(false);
     }
@@ -46,18 +64,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string) => {
     const data = await authApi.login(email, password);
-    await AsyncStorage.setItem('auth_token', data.token);
-    await AsyncStorage.setItem('auth_user', JSON.stringify(data.user));
+    await secureStorage.setItem('auth_token', data.token);
+    await secureStorage.setItem('auth_user', JSON.stringify(data.user));
+    // Store credentials inside encrypted Keychain/Keystore for optional biometric unlock
+    await secureStorage.setItem(BIOMETRIC_CRED_KEY, JSON.stringify({ email, password }));
     setToken(data.token);
     setUser(data.user);
     const permsData = await authApi.getPermissions();
     setPermissions(permsData.permissions);
   };
 
+  const loginWithBiometrics = async (): Promise<boolean> => {
+    const raw = await secureStorage.getItem(BIOMETRIC_CRED_KEY);
+    if (!raw) return false;
+    const authRes = await LocalAuthentication.authenticateAsync({
+      promptMessage: 'CARE 보호소 관리 생체 인증 로그인',
+      cancelLabel: '취소',
+      fallbackLabel: '비밀번호 사용',
+    });
+    if (!authRes.success) return false;
+    const { email, password } = JSON.parse(raw);
+    await login(email, password);
+    return true;
+  };
+
+  const setBiometricEnabled = async (enabled: boolean) => {
+    setBiometricEnabledState(enabled);
+    await secureStorage.setItem(BIOMETRIC_ENABLED_KEY, enabled ? 'true' : 'false');
+    if (!enabled) {
+      await secureStorage.removeItem(BIOMETRIC_CRED_KEY);
+    }
+  };
+
   const logout = async () => {
     try { await authApi.logout(); } catch {}
-    await AsyncStorage.removeItem('auth_token');
-    await AsyncStorage.removeItem('auth_user');
+    await secureStorage.removeItem('auth_token');
+    await secureStorage.removeItem('auth_user');
     setToken(null);
     setUser(null);
     setPermissions(null);
@@ -69,7 +111,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, permissions, token, loading, login, logout, refreshPermissions }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        permissions,
+        token,
+        loading,
+        biometricAvailable,
+        biometricEnabled,
+        login,
+        loginWithBiometrics,
+        setBiometricEnabled,
+        logout,
+        refreshPermissions,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -1,161 +1,202 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, ActivityIndicator,
-  RefreshControl, TouchableOpacity,
+  View,
+  Text,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Image,
+  Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stethoscope, CheckCircle2, PawPrint } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
-import { useColors } from '../../contexts/ThemeContext';
-
-function daysSince(dateStr: string) {
-  return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
-}
+import { resolveMediaUrl } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { Dog } from '../../types';
+import {
+  FadeSlideIn,
+  PulseDot,
+  ShimmerBlock,
+  SpringPressable,
+  hapticTap,
+} from '../../components/ui/AnimatedPrimitives';
 
 export default function HospitalListScreen() {
-  const c = useColors();
+  const { user, permissions } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const [records, setRecords] = useState<any[]>([]);
+
+  const [dogs, setDogs] = useState<Dog[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const S = useMemo(() => createStyles(c), [c]);
+  const canDischarge = Boolean(permissions?.hospital_discharge) || user?.role === 'SUPER_ADMIN';
 
-  const load = async () => {
+  const loadHospital = useCallback(async () => {
     try {
-      const data = await dogsApi.getHospitalList();
-      setRecords(data.dogs || data);
-    } catch (e: any) {
-      const status = e?.response?.status;
-      if (status !== 401 && status !== 403) console.warn('Hospital load error:', e);
-    } finally {
+      const res = await dogsApi.getHospitalList();
+      setDogs(Array.isArray(res) ? res : res?.dogs || []);
+    } catch {} finally {
       setLoading(false);
       setRefreshing(false);
     }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadHospital();
+    }, [loadHospital])
+  );
+
+  const handleDischarge = (dog: Dog) => {
+    Alert.alert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '퇴원 처리',
+        onPress: async () => {
+          try {
+            await dogsApi.returnFromHospital(dog.id);
+            hapticTap('success');
+            await loadHospital();
+          } catch {
+            hapticTap('warning');
+            Alert.alert('오류', '퇴원 처리에 실패했습니다.');
+          }
+        },
+      },
+    ]);
   };
 
-  useEffect(() => { load(); }, []);
-
-  if (loading) {
-    return (
-      <View style={S.center}>
-        <ActivityIndicator color={c.tealLight} size="large" />
-      </View>
-    );
-  }
-
   return (
-    <SafeAreaView style={S.safe} edges={['top']}>
-      <View style={S.header}>
-        <Text style={S.title}>병원 관리</Text>
-        <View style={[S.countBadge, { backgroundColor: c.amber + '30' }]}>
-          <Text style={[S.countText, { color: c.amber }]}>치료 중 {records.length}마리</Text>
-        </View>
-      </View>
-
-      <FlatList
-        data={records}
-        keyExtractor={r => r.id}
-        contentContainerStyle={S.list}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => { setRefreshing(true); load(); }}
-            tintColor={c.tealLight}
-          />
-        }
-        renderItem={({ item: dog }) => {
-          const record = dog.hospitalRecords?.[0];
-          const admitDate = record?.hospitalDate || dog.updatedAt;
-          const days = daysSince(admitDate);
-          const dayColor = days > 14 ? c.red : days > 7 ? c.amber : c.green;
-
-          return (
-            <TouchableOpacity
-              style={S.card}
-              onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
-              activeOpacity={0.75}
-            >
-              {/* 상단 */}
-              <View style={S.cardTop}>
-                <View style={[S.icon, { backgroundColor: c.amber + '25' }]}>
-                  <Text style={S.iconEmoji}>🐕</Text>
-                </View>
-                <View style={S.info}>
-                  <Text style={S.name}>{dog.name}</Text>
-                  <Text style={S.meta}>
-                    {dog.shelter?.name}
-                    {dog.section ? ` · ${dog.section.name}` : ''}
-                  </Text>
-                  <Text style={S.meta}>
-                    입원일: {new Date(admitDate).toLocaleDateString('ko-KR')}
-                  </Text>
-                </View>
-                <View style={[S.daysBadge, { backgroundColor: dayColor + '25' }]}>
-                  <Text style={[S.daysText, { color: dayColor }]}>D+{days}</Text>
-                </View>
-              </View>
-
-              {/* 입원 정보 */}
-              {(record?.reason || record?.hospitalName) && (
-                <>
-                  <View style={S.divider} />
-                  {record.hospitalName && (
-                    <Text style={S.detail}>🏥 {record.hospitalName}</Text>
-                  )}
-                  {record.reason && (
-                    <Text style={S.detail}>📋 {record.reason}</Text>
-                  )}
-                  {record.department && (
-                    <Text style={S.detail}>👨‍⚕️ {record.department}</Text>
-                  )}
-                </>
-              )}
-            </TouchableOpacity>
-          );
-        }}
-        ListEmptyComponent={
-          <View style={S.empty}>
-            <Text style={S.emptyIcon}>🏥</Text>
-            <Text style={S.emptyText}>현재 입원 중인 강아지가 없습니다</Text>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <LinearGradient
+        colors={['#7c2d12', '#c2410c']}
+        style={[styles.header, { paddingTop: Math.max(insets.top + 14, 46) }]}
+      >
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.title}>병원 관리</Text>
+            <Text style={styles.sub}>현재 입원 · 치료 중인 강아지 {dogs.length}마리</Text>
           </View>
-        }
-      />
-    </SafeAreaView>
+          <View style={styles.iconPill}>
+            <Stethoscope size={18} color="#fed7aa" />
+          </View>
+        </View>
+      </LinearGradient>
+
+      {loading ? (
+        <View style={{ padding: 16, gap: 12 }}>
+          <ShimmerBlock height={90} borderRadius={18} isDark={isDark} />
+          <ShimmerBlock height={90} borderRadius={18} isDark={isDark} />
+        </View>
+      ) : (
+        <FlatList
+          data={dogs}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 10 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                loadHospital();
+              }}
+              tintColor={colors.amber}
+            />
+          }
+          ListEmptyComponent={
+            <View style={{ alignItems: 'center', paddingVertical: 64 }}>
+              <Stethoscope size={38} color={colors.textMuted} />
+              <Text style={{ color: colors.textMuted, marginTop: 10, fontSize: 14 }}>
+                현재 병원에 입원 중인 강아지가 없습니다.
+              </Text>
+            </View>
+          }
+          renderItem={({ item, index }) => {
+            const photo = resolveMediaUrl(item.photo || item.photoUrl);
+            return (
+              <FadeSlideIn index={Math.min(index, 8)}>
+                <SpringPressable
+                  onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id } })}
+                  style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  {photo ? (
+                    <Image source={{ uri: photo }} style={styles.photo} />
+                  ) : (
+                    <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
+                      <PawPrint size={22} color={colors.textMuted} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <PulseDot color="#f59e0b" size={7} />
+                      <Text style={[styles.name, { color: colors.text }]}>{item.name}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                      {item.shelter?.name || '보호소'} · {item.breed || '품종 미상'}
+                    </Text>
+                  </View>
+                  {canDischarge && (
+                    <SpringPressable onPress={() => handleDischarge(item)} style={styles.dischargeBtn}>
+                      <CheckCircle2 size={14} color="#22c55e" />
+                      <Text style={{ color: '#22c55e', fontSize: 12, fontWeight: '800' }}>퇴원</Text>
+                    </SpringPressable>
+                  )}
+                </SpringPressable>
+              </FadeSlideIn>
+            );
+          }}
+        />
+      )}
+    </View>
   );
 }
 
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
-    header: {
-      backgroundColor: c.surface,
-      paddingHorizontal: 18, paddingVertical: 14,
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      borderBottomWidth: 1, borderBottomColor: c.border,
-    },
-    title: { fontSize: 20, fontWeight: '900', color: c.text },
-    countBadge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20 },
-    countText: { fontSize: 13, fontWeight: '700' },
-    list: { padding: 14, gap: 12, paddingBottom: 30 },
-    card: {
-      backgroundColor: c.surface, borderRadius: 16,
-      padding: 14, gap: 10,
-      borderWidth: 1, borderColor: c.border,
-    },
-    cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    icon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-    iconEmoji: { fontSize: 24 },
-    info: { flex: 1, gap: 3 },
-    name: { fontSize: 17, fontWeight: '900', color: c.text },
-    meta: { fontSize: 13, color: c.textMuted },
-    daysBadge: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
-    daysText: { fontSize: 14, fontWeight: '900' },
-    divider: { height: 1, backgroundColor: c.border },
-    detail: { fontSize: 14, color: c.textMuted, lineHeight: 20 },
-    empty: { alignItems: 'center', justifyContent: 'center', paddingTop: 80, gap: 12 },
-    emptyIcon: { fontSize: 48 },
-    emptyText: { color: c.textMuted, fontSize: 16 },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    paddingHorizontal: 18,
+    paddingBottom: 20,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  title: { fontSize: 22, fontWeight: '800', color: '#fff' },
+  sub: { fontSize: 12, color: 'rgba(255,237,213,0.85)', marginTop: 2 },
+  iconPill: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  photo: { width: 56, height: 56, borderRadius: 15 },
+  name: { fontSize: 15, fontWeight: '800' },
+  dischargeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: 'rgba(34,197,94,0.16)',
+  },
+});

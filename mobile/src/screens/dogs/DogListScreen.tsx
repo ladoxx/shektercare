@@ -1,183 +1,300 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, FlatList, TextInput, TouchableOpacity,
-  StyleSheet, ActivityIndicator, RefreshControl, Image,
+  View,
+  Text,
+  TextInput,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Image,
+  ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Search, QrCode, Plus, PawPrint, ChevronRight, X } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
-import { useColors } from '../../contexts/ThemeContext';
-import { getDogPhotoUrl } from '../../utils/photo';
-import { DogStatusBadge } from '../../components/ui/Badge';
-import { useFontSize } from '../../contexts/FontSizeContext';
+import { resolveMediaUrl } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { Dog } from '../../types';
+import {
+  FadeSlideIn,
+  PulseDot,
+  ShimmerBlock,
+  SpringPressable,
+} from '../../components/ui/AnimatedPrimitives';
+
+const STATUS_FILTERS = [
+  { key: '', label: '전체' },
+  { key: 'IN_SHELTER', label: '보호 중' },
+  { key: 'HOSPITAL', label: '병원' },
+  { key: 'FOSTER', label: '임시보호' },
+  { key: 'ADOPTED', label: '입양 완료' },
+] as const;
+
+const STATUS_META: Record<string, { label: string; color: string }> = {
+  IN_SHELTER: { label: '보호 중', color: '#22c55e' },
+  HOSPITAL: { label: '병원', color: '#f59e0b' },
+  FOSTER: { label: '임시보호', color: '#a855f7' },
+  ADOPTED: { label: '입양 완료', color: '#3b82f6' },
+  DECEASED: { label: '사망', color: '#64748b' },
+};
 
 export default function DogListScreen() {
-  const c = useColors();
+  const { user, permissions } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const { permissions } = useAuth();
-  const { fs } = useFontSize();
+
   const [dogs, setDogs] = useState<Dog[]>([]);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const styles = useMemo(() => createStyles(c), [c]);
+  const canCreate = Boolean(permissions?.dog_create) || user?.role === 'SUPER_ADMIN';
 
-  const load = async () => {
+  const loadDogs = useCallback(async () => {
     try {
-      const data = await dogsApi.getAll({ search: search || undefined, limit: 100 });
-      setDogs(data.dogs || data);
-    } catch {}
-    finally { setLoading(false); setRefreshing(false); }
-  };
+      const params: any = { limit: 100 };
+      if (statusFilter) params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+      const res = await dogsApi.getAll(params);
+      setDogs(res.dogs || res || []);
+    } catch {} finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [statusFilter, search]);
 
-  useEffect(() => { load(); }, [search]);
-
-  const canCreate = permissions?.dog_create;
+  useFocusEffect(
+    useCallback(() => {
+      loadDogs();
+    }, [loadDogs])
+  );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* 헤더 */}
-      <View style={styles.header}>
-        <Text style={[styles.title, { fontSize: fs(20) }]}>강아지 관리</Text>
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('QRScan')}>
-            <Text style={{ fontSize: fs(22) }}>📷</Text>
-          </TouchableOpacity>
-          {canCreate && (
-            <TouchableOpacity style={styles.addBtn} onPress={() => navigation.navigate('DogAdd')}>
-              <Text style={[styles.addBtnText, { fontSize: fs(20) }]}>+</Text>
-            </TouchableOpacity>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <LinearGradient
+        colors={['#15184c', '#2d3082']}
+        style={[styles.header, { paddingTop: Math.max(insets.top + 14, 46) }]}
+      >
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.title}>강아지 관리</Text>
+            <Text style={styles.sub}>총 {dogs.length}마리 표시 중</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <SpringPressable
+              onPress={() => navigation.navigate('QRScan')}
+              style={styles.iconBtn}
+            >
+              <QrCode size={18} color="#2dd4bf" />
+            </SpringPressable>
+            {canCreate && (
+              <SpringPressable
+                onPress={() => navigation.navigate('DogAdd')}
+                style={[styles.iconBtn, { backgroundColor: '#4f56e8' }]}
+              >
+                <Plus size={19} color="#fff" />
+              </SpringPressable>
+            )}
+          </View>
+        </View>
+
+        {/* Search Input */}
+        <View style={styles.searchBox}>
+          <Search size={16} color="#a5b4fc" />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={loadDogs}
+            placeholder="이름, 품종, 등록번호 검색..."
+            placeholderTextColor="rgba(224,231,255,0.55)"
+            style={styles.searchInput}
+            returnKeyType="search"
+          />
+          {search.length > 0 && (
+            <SpringPressable onPress={() => setSearch('')}>
+              <X size={16} color="#a5b4fc" />
+            </SpringPressable>
           )}
         </View>
-      </View>
 
-      {/* 검색 */}
-      <View style={styles.searchBox}>
-        <Text style={{ fontSize: fs(16), opacity: 0.5 }}>🔍</Text>
-        <TextInput
-          style={[styles.searchInput, { fontSize: fs(15) }]}
-          placeholder="이름, 품종, 등록번호 검색..."
-          placeholderTextColor={c.textMuted}
-          value={search}
-          onChangeText={setSearch}
-          returnKeyType="search"
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')}>
-            <Text style={{ fontSize: fs(16), color: c.textMuted }}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+        {/* Status Filter Pills */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, marginTop: 12 }}
+        >
+          {STATUS_FILTERS.map((f) => {
+            const active = statusFilter === f.key;
+            return (
+              <SpringPressable
+                key={f.key || 'all'}
+                onPress={() => setStatusFilter(f.key)}
+                style={[
+                  styles.filterPill,
+                  { backgroundColor: active ? '#fff' : 'rgba(255,255,255,0.14)' },
+                ]}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#1e2163' : '#e0e7ff' }}>
+                  {f.label}
+                </Text>
+              </SpringPressable>
+            );
+          })}
+        </ScrollView>
+      </LinearGradient>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={c.tealLight} size="large" />
+        <View style={{ padding: 16, gap: 12 }}>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <ShimmerBlock key={i} height={80} borderRadius={18} isDark={isDark} />
+          ))}
         </View>
       ) : (
         <FlatList
-          style={styles.flex}
           data={dogs}
-          keyExtractor={d => d.id}
-          contentContainerStyle={styles.list}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 10 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => { setRefreshing(true); load(); }}
-              tintColor={c.tealLight}
+              onRefresh={() => {
+                setRefreshing(true);
+                loadDogs();
+              }}
+              tintColor={colors.brandLight}
             />
           }
-          renderItem={({ item: dog }) => {
-            const photoUri = getDogPhotoUrl(dog);
-            return (
-              <TouchableOpacity
-                style={styles.row}
-                onPress={() => navigation.navigate('DogDetail', { dogId: dog.id })}
-                activeOpacity={0.75}
-              >
-                <View style={styles.dogAvatar}>
-                  {photoUri
-                    ? <Image source={{ uri: photoUri }} style={styles.dogPhoto} />
-                    : <Text style={{ fontSize: fs(24) }}>🐶</Text>
-                  }
-                </View>
-                <View style={styles.dogInfo}>
-                  <Text style={[styles.dogName, { fontSize: fs(17) }]}>{dog.name}</Text>
-                  <Text style={[styles.dogMeta, { fontSize: fs(13) }]}>
-                    {dog.breed || '혼합견'}
-                    {dog.shelter?.name ? ` · ${dog.shelter.name}` : ''}
-                    {dog.cage ? ` · ${dog.cage.number}번` : ''}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                  <DogStatusBadge status={dog.status} />
-                  <Text style={{ color: c.textMuted, fontSize: fs(18) }}>›</Text>
-                </View>
-              </TouchableOpacity>
-            );
-          }}
           ListEmptyComponent={
-            <View style={styles.center}>
-              <Text style={{ fontSize: 48 }}>🐕</Text>
-              <Text style={[{ color: c.textMuted }, { fontSize: fs(16) }]}>
-                {search ? '검색 결과가 없습니다' : '등록된 강아지가 없습니다'}
+            <View style={{ alignItems: 'center', paddingVertical: 60 }}>
+              <PawPrint size={38} color={colors.textMuted} />
+              <Text style={{ color: colors.textMuted, marginTop: 10, fontSize: 14 }}>
+                조건에 맞는 강아지가 없습니다.
               </Text>
             </View>
           }
+          renderItem={({ item, index }) => {
+            const photo = resolveMediaUrl(item.photo || item.photoUrl);
+            const st = STATUS_META[item.status] || { label: item.status, color: '#64748b' };
+            return (
+              <FadeSlideIn index={Math.min(index, 8)}>
+                <SpringPressable
+                  onPress={() => navigation.navigate('DogDetail', { dogId: item.id })}
+                  style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  {photo ? (
+                    <Image source={{ uri: photo }} style={styles.photo} />
+                  ) : (
+                    <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
+                      <PawPrint size={22} color={colors.textMuted} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+                        {item.name}
+                      </Text>
+                      <View style={[styles.badge, { backgroundColor: `${st.color}22` }]}>
+                        {item.status === 'HOSPITAL' && <PulseDot color={st.color} size={6} />}
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: st.color }}>{st.label}</Text>
+                      </View>
+                      {item.specialCare && (
+                        <View style={[styles.badge, { backgroundColor: 'rgba(244,63,94,0.18)' }]}>
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#f43f5e' }}>특별</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text numberOfLines={1} style={{ fontSize: 12, color: colors.textMuted }}>
+                      {[item.breed || '품종 미상', item.gender === 'MALE' ? '수컷' : '암컷', item.age ? `${item.age}살` : '', item.weight ? `${item.weight}kg` : '']
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.brandLight, fontWeight: '600' }}>
+                      {item.shelter?.name || '보호소 미지정'}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </SpringPressable>
+              </FadeSlideIn>
+            );
+          }}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    header: {
-      backgroundColor: c.surface,
-      paddingHorizontal: 18, paddingVertical: 14,
-      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-      borderBottomWidth: 1, borderBottomColor: c.border,
-    },
-    title: { fontWeight: '900', color: c.text },
-    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    iconBtn: { padding: 4 },
-    addBtn: {
-      width: 36, height: 36,
-      backgroundColor: c.teal,
-      borderRadius: 10,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    addBtnText: { color: 'white', fontWeight: '900', lineHeight: 26 },
-    searchBox: {
-      margin: 12,
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      paddingHorizontal: 14, paddingVertical: 12,
-      flexDirection: 'row', alignItems: 'center', gap: 10,
-      borderWidth: 1, borderColor: c.border,
-    },
-    searchInput: { flex: 1, color: c.text },
-    list: { padding: 12, gap: 10, paddingBottom: 30 },
-    flex: { flex: 1 },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 12 },
-    row: {
-      backgroundColor: c.surface,
-      borderRadius: 16, padding: 13,
-      flexDirection: 'row', alignItems: 'center', gap: 12,
-      borderWidth: 1, borderColor: c.border,
-    },
-    dogAvatar: {
-      width: 52, height: 52, borderRadius: 14,
-      backgroundColor: c.teal + '20',
-      alignItems: 'center', justifyContent: 'center',
-      overflow: 'hidden',
-    },
-    dogPhoto: { width: 52, height: 52 },
-    dogInfo: { flex: 1, gap: 4 },
-    dogName: { fontWeight: '800', color: c.text },
-    dogMeta: { color: c.textMuted },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    paddingHorizontal: 18,
+    paddingBottom: 16,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  title: { fontSize: 22, fontWeight: '800', color: '#fff' },
+  sub: { fontSize: 12, color: 'rgba(199,210,254,0.8)', marginTop: 2 },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 14,
+  },
+  filterPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 12,
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  photo: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+});

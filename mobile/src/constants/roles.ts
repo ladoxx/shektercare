@@ -28,6 +28,8 @@ export function getRoleText(role: string): string {
   return map[role] || role;
 }
 
+export const getRoleLabel = getRoleText;
+
 export function getRoleColor(role: string): string {
   const map: Record<string, string> = {
     SUPER_ADMIN: '#ef4444',

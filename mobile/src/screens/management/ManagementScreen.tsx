@@ -1,227 +1,416 @@
-import React, { useMemo } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Alert,
+  Linking,
+  RefreshControl,
+} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import {
+  Shield,
+  Fingerprint,
+  Moon,
+  Sun,
+  Smartphone,
+  LogOut,
+  Globe,
+  FileDown,
+  ExternalLink,
+} from 'lucide-react-native';
+import { adoptPortalApi } from '../../api/dogs';
+import { API_BASE_URL, WEB_BASE_URL } from '../../api/client';
+import { secureStorage } from '../../utils/secureStorage';
 import { useAuth } from '../../contexts/AuthContext';
-import { useFontSize, FontSizeLevel } from '../../contexts/FontSizeContext';
-import { useColors } from '../../contexts/ThemeContext';
 import { useTheme, ThemeMode } from '../../contexts/ThemeContext';
-import { UserRole, getRoleText, getRoleColor } from '../../constants/roles';
-
-const THEME_LABELS: Record<ThemeMode, string> = {
-  dark: '다크',
-  light: '라이트',
-  system: '시스템',
-};
-const THEME_MODES: ThemeMode[] = ['dark', 'light', 'system'];
+import { getRoleLabel } from '../../constants/roles';
+import { AdoptApplication } from '../../types';
+import { FadeSlideIn, SpringPressable, hapticTap } from '../../components/ui/AnimatedPrimitives';
 
 export default function ManagementScreen() {
-  const c = useColors();
-  const { mode, setMode } = useTheme();
-  const { user, logout } = useAuth();
-  const { level, setLevel, fs, LABEL, LEVELS } = useFontSize();
+  const {
+    user,
+    permissions,
+    biometricAvailable,
+    biometricEnabled,
+    setBiometricEnabled,
+    logout,
+  } = useAuth();
+  const { colors, mode, setMode } = useTheme();
+  const insets = useSafeAreaInsets();
 
-  const styles = useMemo(() => createStyles(c), [c]);
+  const canViewPortal = Boolean(permissions?.adopt_portal_view) || user?.role === 'SUPER_ADMIN';
+  const [applications, setApplications] = useState<AdoptApplication[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const loadPortal = useCallback(async () => {
+    if (!canViewPortal) return;
+    try {
+      const ws = await adoptPortalApi.getWorkspace();
+      setApplications((ws.applications || []).slice(0, 8));
+    } catch {} finally {
+      setRefreshing(false);
+    }
+  }, [canViewPortal]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPortal();
+    }, [loadPortal])
+  );
+
+  const handleSharePdf = async (app: AdoptApplication) => {
+    setDownloadingId(app.id);
+    try {
+      const token = await secureStorage.getItem('auth_token');
+      const dir = (FileSystem as any).cacheDirectory || (FileSystem as any).documentDirectory || '';
+      const fileUri = `${dir}CARE_${app.id.slice(0, 8)}.pdf`;
+      const result = await FileSystem.downloadAsync(
+        `${API_BASE_URL}/adopt-portal/applications/${app.id}/pdf`,
+        fileUri,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        }
+      );
+      if (result.status !== 200) throw new Error('PDF 다운로드 실패');
+      hapticTap('success');
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(result.uri, { mimeType: 'application/pdf' });
+      } else {
+        Alert.alert('저장 완료', 'PDF 파일이 저장되었습니다.');
+      }
+    } catch {
+      hapticTap('warning');
+      Alert.alert('오류', '신청서 PDF를 불러오지 못했습니다.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert('로그아웃', '정말 로그아웃하시겠습니까?', [
       { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: logout },
+      {
+        text: '로그아웃',
+        style: 'destructive',
+        onPress: async () => {
+          hapticTap('medium');
+          await logout();
+        },
+      },
     ]);
   };
 
-  const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const activePermCount = permissions
+    ? Object.values(permissions).filter(Boolean).length
+    : 0;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={[styles.title, { fontSize: fs(20) }]}>관리</Text>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* 사용자 정보 */}
-        <View style={styles.profileCard}>
-          <View style={[styles.avatar, { backgroundColor: getRoleColor(user?.role || '') + '40' }]}>
-            <Text style={[styles.avatarText, { color: getRoleColor(user?.role || ''), fontSize: fs(22) }]}>
-              {user?.name?.charAt(0).toUpperCase()}
-            </Text>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <LinearGradient
+        colors={['#15184c', '#2d3082']}
+        style={[styles.header, { paddingTop: Math.max(insets.top + 14, 46) }]}
+      >
+        <View style={styles.profileRow}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{user?.name?.[0] || 'C'}</Text>
           </View>
-          <View style={styles.profileInfo}>
-            <Text style={[styles.profileName, { fontSize: fs(16) }]}>{user?.name}</Text>
-            <Text style={[styles.profileEmail, { fontSize: fs(11) }]}>{user?.email}</Text>
-            <View style={[styles.roleBadge, { backgroundColor: getRoleColor(user?.role || '') + '25' }]}>
-              <Text style={[styles.roleText, { color: getRoleColor(user?.role || ''), fontSize: fs(10) }]}>
-                {getRoleText(user?.role || '')}
-              </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name}>{user?.name || '관리자'}</Text>
+            <Text style={styles.email}>{user?.email}</Text>
+            <View style={styles.roleRow}>
+              <Text style={styles.roleBadge}>{getRoleLabel(user?.role || '')}</Text>
+              <Text style={styles.permBadge}>권한 {activePermCount}개 활성</Text>
             </View>
           </View>
         </View>
+      </LinearGradient>
 
-        {/* 화면 설정 */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { fontSize: fs(9) }]}>화면 설정</Text>
-
-          {/* 글자 크기 */}
-          <View style={styles.settingCard}>
-            <Text style={[styles.settingLabel, { fontSize: fs(15) }]}>글자 크기</Text>
-            <Text style={[styles.settingCurrent, { fontSize: fs(13) }]}>현재: {LABEL[level]}</Text>
-            <View style={styles.settingBtns}>
-              {(LEVELS as FontSizeLevel[]).map(l => (
-                <TouchableOpacity
-                  key={l}
-                  style={[styles.settingBtn, level === l && styles.settingBtnActive]}
-                  onPress={() => setLevel(l)}
-                >
-                  <Text style={[
-                    styles.settingBtnText,
-                    level === l && styles.settingBtnTextActive,
-                    { fontSize: l === 'small' ? 11 : l === 'medium' ? 13 : l === 'large' ? 15 : 17 },
-                  ]}>
-                    {LABEL[l]}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 115, gap: 14 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadPortal();
+            }}
+            tintColor={colors.brandLight}
+          />
+        }
+      >
+        {/* Adopt Portal Applications (for authorized staff) */}
+        {canViewPortal && (
+          <FadeSlideIn index={0}>
+            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={styles.cardHead}>
+                <Globe size={17} color={colors.brandLight} />
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  입양 포털 최근 신청서 ({applications.length})
+                </Text>
+              </View>
+              {applications.length === 0 ? (
+                <Text style={{ color: colors.textMuted, fontSize: 13, paddingVertical: 10 }}>
+                  접수된 신청서가 없습니다.
+                </Text>
+              ) : (
+                <View style={{ gap: 8, marginTop: 10 }}>
+                  {applications.map((app) => (
+                    <View
+                      key={app.id}
+                      style={[
+                        styles.appRow,
+                        { backgroundColor: colors.surface2, borderColor: colors.border },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                          {app.person} · {app.type}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                          {app.phone} · {app.status} · {app.createdAt?.slice(0, 10)}
+                        </Text>
+                      </View>
+                      <SpringPressable
+                        onPress={() => handleSharePdf(app)}
+                        disabled={downloadingId === app.id}
+                        style={[styles.pdfBtn, { backgroundColor: colors.brand }]}
+                      >
+                        <FileDown size={13} color="#fff" />
+                        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
+                          {downloadingId === app.id ? '...' : 'PDF'}
+                        </Text>
+                      </SpringPressable>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
-            <Text style={[styles.settingPreview, { fontSize: fs(14) }]}>
-              미리보기: 강아지 이름, 품종 정보
-            </Text>
-          </View>
-
-          {/* 테마 */}
-          <View style={styles.settingCard}>
-            <Text style={[styles.settingLabel, { fontSize: fs(15) }]}>테마</Text>
-            <Text style={[styles.settingCurrent, { fontSize: fs(13) }]}>현재: {THEME_LABELS[mode]}</Text>
-            <View style={styles.settingBtns}>
-              {THEME_MODES.map(m => (
-                <TouchableOpacity
-                  key={m}
-                  style={[styles.settingBtn, mode === m && styles.settingBtnActive]}
-                  onPress={() => setMode(m)}
-                >
-                  <Text style={[
-                    styles.settingBtnText,
-                    mode === m && styles.settingBtnTextActive,
-                    { fontSize: fs(13) },
-                  ]}>
-                    {THEME_LABELS[m]}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        </View>
-
-        {/* 시스템 관리 */}
-        {isAdmin && (
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { fontSize: fs(9) }]}>시스템 관리</Text>
-            <MenuItem emoji="👥" label="사용자 관리" description="사용자 추가/편집/삭제" onPress={() => {}} fs={fs} />
-            <MenuItem emoji="🔐" label="권한 관리" description="역할별 권한 설정" onPress={() => {}} fs={fs} />
-            <MenuItem emoji="💾" label="백업 관리" description="DB 백업 및 복원" onPress={() => {}} fs={fs} />
-          </View>
+          </FadeSlideIn>
         )}
 
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { fontSize: fs(9) }]}>계정</Text>
-          <MenuItem
-            emoji="🚪"
-            label="로그아웃"
-            description="현재 세션 종료"
+        {/* Security & Biometrics */}
+        <FadeSlideIn index={1}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.cardHead}>
+              <Shield size={17} color="#14b8a6" />
+              <Text style={[styles.cardTitle, { color: colors.text }]}>보안 및 로그인</Text>
+            </View>
+
+            <View style={[styles.settingRow, { marginTop: 12 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <Fingerprint size={18} color={colors.brandLight} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
+                    Face ID / 지문 로그인
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                    {biometricAvailable ? '다음 로그인부터 생체 인증 사용' : '이 기기에서 지원하지 않음'}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={biometricEnabled}
+                disabled={!biometricAvailable}
+                onValueChange={(v) => {
+                  hapticTap('light');
+                  setBiometricEnabled(v);
+                }}
+                trackColor={{ false: colors.surface2, true: '#14b8a6' }}
+                thumbColor="#fff"
+              />
+            </View>
+          </View>
+        </FadeSlideIn>
+
+        {/* Theme Switcher */}
+        <FadeSlideIn index={2}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.cardHead}>
+              <Moon size={17} color="#a855f7" />
+              <Text style={[styles.cardTitle, { color: colors.text }]}>화면 테마</Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+              {(
+                [
+                  { key: 'dark', label: '다크', icon: Moon },
+                  { key: 'light', label: '라이트', icon: Sun },
+                  { key: 'system', label: '시스템', icon: Smartphone },
+                ] as { key: ThemeMode; label: string; icon: any }[]
+              ).map((t) => {
+                const Icon = t.icon;
+                const active = mode === t.key;
+                return (
+                  <SpringPressable
+                    key={t.key}
+                    onPress={() => setMode(t.key)}
+                    style={[
+                      styles.themeBtn,
+                      {
+                        backgroundColor: active ? colors.brand : colors.surface2,
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                    ]}
+                  >
+                    <Icon size={15} color={active ? '#fff' : colors.textMuted} />
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : colors.text }}>
+                      {t.label}
+                    </Text>
+                  </SpringPressable>
+                );
+              })}
+            </View>
+          </View>
+        </FadeSlideIn>
+
+        {/* Open Web Portal + Logout */}
+        <FadeSlideIn index={3}>
+          <SpringPressable
+            onPress={() => Linking.openURL(`${WEB_BASE_URL}/adopt`)}
+            style={[styles.linkRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Globe size={18} color={colors.brandLight} />
+            <Text style={{ flex: 1, fontSize: 14, fontWeight: '700', color: colors.text }}>
+              공개 입양 페이지 (/adopt) 열기
+            </Text>
+            <ExternalLink size={16} color={colors.textMuted} />
+          </SpringPressable>
+
+          <SpringPressable
             onPress={handleLogout}
-            danger
-            fs={fs}
-          />
-        </View>
+            style={[styles.logoutBtn, { borderColor: 'rgba(244,63,94,0.35)', backgroundColor: 'rgba(244,63,94,0.12)' }]}
+          >
+            <LogOut size={17} color="#f43f5e" />
+            <Text style={{ color: '#f43f5e', fontSize: 15, fontWeight: '800' }}>로그아웃</Text>
+          </SpringPressable>
+
+          <Text style={{ textAlign: 'center', color: colors.textMuted, fontSize: 11, marginTop: 14 }}>
+            CARE 보호소 통합 관리 앱 v2.0.0 · carekorea.cloud
+          </Text>
+        </FadeSlideIn>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
-function MenuItem({ emoji, label, description, onPress, danger, fs }: {
-  emoji: string; label: string; description: string; onPress: () => void; danger?: boolean; fs: (n: number) => number;
-}) {
-  const c = useColors();
-  const styles = useMemo(() => createStyles(c), [c]);
-  return (
-    <TouchableOpacity style={styles.menuItem} onPress={onPress}>
-      <View style={[styles.menuIcon, { backgroundColor: danger ? c.red + '20' : c.surface2 }]}>
-        <Text style={{ fontSize: fs(18) }}>{emoji}</Text>
-      </View>
-      <View style={styles.menuInfo}>
-        <Text style={[styles.menuLabel, danger && { color: c.red }, { fontSize: fs(15) }]}>{label}</Text>
-        <Text style={[styles.menuDesc, { fontSize: fs(12) }]}>{description}</Text>
-      </View>
-      <Text style={{ color: c.textMuted, fontSize: fs(16) }}>›</Text>
-    </TouchableOpacity>
-  );
-}
-
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    header: {
-      backgroundColor: c.surface,
-      padding: 16,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    title: { fontWeight: '900', color: c.text },
-    content: { padding: 14, gap: 16, paddingBottom: 40 },
-    profileCard: {
-      backgroundColor: c.surface,
-      borderRadius: 16,
-      padding: 16,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 14,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    avatar: {
-      width: 52,
-      height: 52,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    avatarText: { fontWeight: '900' },
-    profileInfo: { flex: 1, gap: 3 },
-    profileName: { fontWeight: '900', color: c.text },
-    profileEmail: { color: c.textMuted },
-    roleBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, alignSelf: 'flex-start', marginTop: 4 },
-    roleText: { fontWeight: '700' },
-    section: { gap: 8 },
-    sectionTitle: { fontWeight: '700', color: c.textMuted, letterSpacing: 1.5, textTransform: 'uppercase' },
-    settingCard: {
-      backgroundColor: c.surface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.border,
-      padding: 16, gap: 10,
-    },
-    settingLabel: { fontWeight: '700', color: c.text },
-    settingCurrent: { color: c.textMuted },
-    settingBtns: { flexDirection: 'row', gap: 8 },
-    settingBtn: {
-      flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center',
-      backgroundColor: c.surface2, borderWidth: 1, borderColor: c.border,
-    },
-    settingBtnActive: {
-      backgroundColor: c.teal + '30', borderColor: c.tealLight,
-    },
-    settingBtnText: { color: c.textMuted, fontWeight: '700' },
-    settingBtnTextActive: { color: c.tealLight },
-    settingPreview: { color: c.textMuted, fontStyle: 'italic', marginTop: 4 },
-    menuItem: {
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      padding: 14,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    menuIcon: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-    menuInfo: { flex: 1 },
-    menuLabel: { fontWeight: '700', color: c.text },
-    menuDesc: { color: c.textMuted, marginTop: 2 },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    paddingHorizontal: 20,
+    paddingBottom: 22,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+  },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 22, fontWeight: '800', color: '#fff' },
+  name: { fontSize: 20, fontWeight: '800', color: '#fff' },
+  email: { fontSize: 12, color: 'rgba(199,210,254,0.8)', marginTop: 2 },
+  roleRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  roleBadge: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#2dd4bf',
+    backgroundColor: 'rgba(45,212,191,0.16)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  permBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#e0e7ff',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  cardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cardTitle: { fontSize: 15, fontWeight: '800' },
+  appRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  pdfBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  themeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 11,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 15,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+});

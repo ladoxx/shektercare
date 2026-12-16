@@ -5,32 +5,25 @@ export interface User {
   role: string;
   shelterId?: string;
   shelter?: { id: string; name: string };
-  createdAt: string;
+  createdAt?: string;
 }
 
 export interface Shelter {
   id: string;
   name: string;
   address?: string;
+  description?: string;
   phone?: string;
   _count?: { dogs: number };
-  sections?: Section[];
 }
 
-export interface Section {
+export interface ShelterMedicationItem {
   id: string;
   name: string;
-  shelterId: string;
-  cages?: Cage[];
-}
-
-export interface Cage {
-  id: string;
-  number: number;
-  status: string;
-  notes?: string;
-  dogId?: string;
-  dog?: Dog;
+  cycle: 'MONTHLY' | 'YEARLY';
+  nextDate: string;
+  lastGivenDate?: string;
+  dosageNote?: string;
 }
 
 export interface Dog {
@@ -44,12 +37,8 @@ export interface Dog {
   status: string;
   shelterId: string;
   shelter?: { id: string; name: string };
-  sectionId?: string;
-  section?: { id: string; name: string };
-  cageId?: string;
-  cage?: { id: string; number: number };
-  photo?: string;      // backend field name
-  photoUrl?: string;   // alias used in some places
+  photo?: string;
+  photoUrl?: string;
   neutered?: boolean;
   specialCare?: boolean;
   healthStatus?: string;
@@ -59,6 +48,7 @@ export interface Dog {
   notes?: string;
   registrationNumber?: string;
   statusLogs?: StatusLog[];
+  hospitalRecords?: HospitalRecord[];
 }
 
 export interface StatusLog {
@@ -70,6 +60,7 @@ export interface StatusLog {
   notes?: string;
   createdAt: string;
   user?: { name: string };
+  dog?: { id: string; name: string; shelter?: { name: string } };
 }
 
 export interface HospitalRecord {
@@ -78,9 +69,14 @@ export interface HospitalRecord {
   dog?: Dog;
   hospitalDate: string;
   returnDate?: string;
+  hospitalName?: string;
+  category?: string;
   reason?: string;
+  diagnosis?: string;
+  treatment?: string;
   notes?: string;
   veterinarian?: string;
+  attachments?: string | { url: string; name?: string }[];
 }
 
 export interface AdoptionRecord {
@@ -104,37 +100,76 @@ export interface FosterRecord {
   status: 'ACTIVE' | 'ENDED';
 }
 
+export interface AdoptApplication {
+  id: string;
+  animalId?: string | null;
+  type: string;
+  person: string;
+  phone: string;
+  time?: string;
+  duration?: string;
+  reason?: string;
+  status: string;
+  createdAt: string;
+  answers?: { label?: string; value?: string }[];
+}
+
+export interface AdoptAnimal {
+  id: string;
+  name: string;
+  species: string;
+  sex: string;
+  age: string;
+  weight: string;
+  status: string;
+  photos: string[];
+}
+
 export interface Permissions {
   dog_view: boolean;
   dog_create: boolean;
   dog_edit: boolean;
   dog_delete: boolean;
+  dog_photo: boolean;
   cage_view: boolean;
   cage_status_change: boolean;
   cage_transfer: boolean;
+  shelter_medication_manage: boolean;
   hospital_view: boolean;
   hospital_admit: boolean;
   hospital_discharge: boolean;
+  hospital_notes: boolean;
   adoption_view: boolean;
   adoption_start: boolean;
   adoption_approve: boolean;
   foster_eligible_toggle: boolean;
+  adopt_portal_view: boolean;
+  adopt_portal_manage: boolean;
   report_excel: boolean;
   report_system: boolean;
+  user_view: boolean;
+  user_create: boolean;
+  user_delete: boolean;
   [key: string]: boolean;
 }
 
 export interface DashboardStats {
+  totalShelters: number;
   totalDogs: number;
-  shelterCount: number;
-  hospitalCount: number;
-  adoptionReadyCount: number;
+  inShelterDogs: number;
+  hospitalDogs: number;
+  fosterDogs: number;
+  adoptedDogs: number;
   recentDogs: Dog[];
-  shelterStats: {
+  recentLogs: StatusLog[];
+  shelterSummary: {
     id: string;
     name: string;
-    dogCount: number;
-    cageCount: number;
-    occupiedCount: number;
+    totalDogs: number;
   }[];
+  adoptPortal?: {
+    activeAnimals: number;
+    pendingApplications: number;
+    dueTasks: number;
+  };
 }

@@ -1,312 +1,586 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, RefreshControl,
-  ActivityIndicator, TouchableOpacity, Image,
+  View,
+  Text,
+  ScrollView,
+  RefreshControl,
+  StyleSheet,
+  Image,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { useAuth } from '../../contexts/AuthContext';
-import { useFontSize } from '../../contexts/FontSizeContext';
-import { useColors } from '../../contexts/ThemeContext';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  Building2,
+  PawPrint,
+  ShieldCheck,
+  Stethoscope,
+  Heart,
+  HandHeart,
+  QrCode,
+  PlusCircle,
+  Pill,
+  Sparkles,
+  ChevronRight,
+  Clock,
+} from 'lucide-react-native';
 import { dashboardApi } from '../../api/dashboard';
-import { getDogPhotoUrl } from '../../utils/photo';
-import { getRoleText, getRoleColor } from '../../constants/roles';
-import { DogStatusBadge } from '../../components/ui/Badge';
-import { DashboardStats } from '../../types';
+import { sheltersApi } from '../../api/shelters';
+import { resolveMediaUrl } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { getRoleLabel } from '../../constants/roles';
+import { DashboardStats, ShelterMedicationItem } from '../../types';
+import {
+  AmbientOrbs,
+  FadeSlideIn,
+  PulseDot,
+  ShimmerBlock,
+  SpringPressable,
+} from '../../components/ui/AnimatedPrimitives';
+
+function getDaysUntil(dateStr: string): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(`${dateStr}T00:00:00`);
+  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
 
 export default function DashboardScreen() {
-  const c = useColors();
-  const { user } = useAuth();
-  const { fs } = useFontSize();
+  const { user, permissions } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [urgentMeds, setUrgentMeds] = useState<{ shelterName: string; item: ShelterMedicationItem; diff: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const styles = useMemo(() => createStyles(c), [c]);
-
-  const load = async () => {
+  const loadData = useCallback(async () => {
     try {
-      const data = await dashboardApi.getStats();
+      const data: DashboardStats = await dashboardApi.getStats();
       setStats(data);
-    } catch {}
-    finally { setLoading(false); setRefreshing(false); }
+
+      // Load upcoming/urgent medications across visible shelters (non-blocking)
+      const shelters = data.shelterSummary || [];
+      const medResults = await Promise.all(
+        shelters.slice(0, 6).map(async (s) => {
+          try {
+            const res = await sheltersApi.getMedications(s.id);
+            return (res.medications || [])
+              .map((item) => ({ shelterName: s.name, item, diff: getDaysUntil(item.nextDate) }))
+              .filter((x) => x.diff <= 7);
+          } catch {
+            return [];
+          }
+        })
+      );
+      setUrgentMeds(medResults.flat().sort((a, b) => a.diff - b.diff));
+    } catch {
+      // handled silently
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadData();
   };
 
-  useEffect(() => { load(); }, []);
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={c.tealLight} size="large" />
-      </View>
-    );
-  }
-
-  const roleColor = getRoleColor(user?.role || '');
+  const statCards = stats
+    ? [
+        { label: '전체 보호소', value: stats.totalShelters ?? 0, icon: Building2, color: '#3b82f6', tab: 'Tab2' },
+        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', tab: 'Dogs' },
+        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', tab: 'Dogs' },
+        { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', tab: 'Hospital' },
+        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', tab: 'Dogs' },
+        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', tab: 'Dogs' },
+      ]
+    : [];
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* ── 헤더 ── */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={[styles.hi, { fontSize: fs(13) }]}>안녕하세요 👋</Text>
-          <Text style={[styles.name, { fontSize: fs(22) }]}>{user?.name}</Text>
-        </View>
-        <View style={[styles.rolePill, { backgroundColor: roleColor + '20' }]}>
-          <Text style={[styles.roleText, { color: roleColor, fontSize: fs(12) }]}>
-            {getRoleText(user?.role || '')}
-          </Text>
-        </View>
-      </View>
-
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => { setRefreshing(true); load(); }}
-            tintColor={c.tealLight}
-          />
-        }
+        contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brandLight} />
+        }
       >
-        {/* ── 통계 카드 ── */}
-        <View style={styles.grid}>
-          <BigStatCard
-            emoji="🐕" value={stats?.totalDogs ?? 0}
-            label="전체 강아지" color={c.tealLight} fs={fs}
-            onPress={() => navigation.navigate('Dogs')}
-          />
-          <BigStatCard
-            emoji="🏠" value={stats?.shelterCount ?? 0}
-            label="보호소" color={c.blue} fs={fs}
-            onPress={() => navigation.navigate('Tab2')}
-          />
-          <BigStatCard
-            emoji="🏥" value={stats?.hospitalCount ?? 0}
-            label="치료 중" color={c.amber} fs={fs}
-            onPress={() => navigation.navigate('Hospital')}
-          />
-          <BigStatCard
-            emoji="❤️" value={stats?.adoptionReadyCount ?? 0}
-            label="임시보호 가능" color={c.purple} fs={fs}
-          />
-        </View>
+        {/* Premium Gradient Hero Header */}
+        <LinearGradient
+          colors={['#15184c', '#23266d', '#343996']}
+          style={[styles.hero, { paddingTop: Math.max(insets.top + 16, 48) }]}
+        >
+          <AmbientOrbs />
+          <View style={styles.heroTopRow}>
+            <View style={{ flex: 1 }}>
+              <View style={styles.rolePill}>
+                <Sparkles size={12} color="#2dd4bf" />
+                <Text style={styles.rolePillText}>{getRoleLabel(user?.role || '')}</Text>
+              </View>
+              <Text style={styles.greeting}>안녕하세요, {user?.name || '관리자'}님</Text>
+              <Text style={styles.subGreeting}>
+                {user?.shelter?.name ? `${user.shelter.name} · ` : ''}CARE 보호소 통합 운영 현황
+              </Text>
+            </View>
+            <View style={styles.avatarRing}>
+              <Text style={styles.avatarText}>{user?.name?.[0] || 'C'}</Text>
+            </View>
+          </View>
 
-        {/* ── 보호소별 현황 ── */}
-        {stats?.shelterStats && stats.shelterStats.length > 0 && (
-          <>
-            <SectionHeader title="보호소별 현황" fs={fs} />
-            {stats.shelterStats.map(s => {
-              const pct = s.cageCount > 0 ? (s.occupiedCount / s.cageCount) * 100 : 0;
-              const barColor = pct > 80 ? c.red : pct > 60 ? c.amber : c.tealLight;
-              return (
-                <TouchableOpacity
-                  key={s.id}
-                  style={styles.shelterCard}
-                  onPress={() => navigation.navigate('Tab2')}
-                  activeOpacity={0.75}
+          {/* Quick Actions Bar */}
+          <View style={styles.quickRow}>
+            <SpringPressable
+              onPress={() => navigation.navigate('Dogs', { screen: 'QRScan' })}
+              style={styles.quickBtn}
+            >
+              <QrCode size={18} color="#2dd4bf" />
+              <Text style={styles.quickLabel}>QR 스캔</Text>
+            </SpringPressable>
+            {(permissions?.dog_create || user?.role === 'SUPER_ADMIN') && (
+              <SpringPressable
+                onPress={() => navigation.navigate('Dogs', { screen: 'DogAdd' })}
+                style={styles.quickBtn}
+              >
+                <PlusCircle size={18} color="#818cf8" />
+                <Text style={styles.quickLabel}>강아지 등록</Text>
+              </SpringPressable>
+            )}
+            <SpringPressable
+              onPress={() => navigation.navigate('Tab2')}
+              style={styles.quickBtn}
+            >
+              <Pill size={18} color="#fbbf24" />
+              <Text style={styles.quickLabel}>투약 일정</Text>
+            </SpringPressable>
+            <SpringPressable
+              onPress={() => navigation.navigate('Hospital')}
+              style={styles.quickBtn}
+            >
+              <Stethoscope size={18} color="#fb7185" />
+              <Text style={styles.quickLabel}>병원 현황</Text>
+            </SpringPressable>
+          </View>
+        </LinearGradient>
+
+        <View style={styles.body}>
+          {/* Urgent Medication Alert Banner */}
+          {urgentMeds.length > 0 && (
+            <FadeSlideIn index={0}>
+              <SpringPressable
+                onPress={() => navigation.navigate('Tab2')}
+                style={[
+                  styles.alertBanner,
+                  {
+                    backgroundColor: isDark ? 'rgba(244, 63, 94, 0.16)' : '#fff1f2',
+                    borderColor: isDark ? 'rgba(244, 63, 94, 0.35)' : '#fecdd3',
+                  },
+                ]}
+              >
+                <PulseDot color="#f43f5e" size={9} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.alertTitle, { color: isDark ? '#fda4af' : '#be123c' }]}>
+                    정기 투약 임박 · {urgentMeds.length}건
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.alertSub, { color: colors.textMuted }]}>
+                    {urgentMeds[0].shelterName} — {urgentMeds[0].item.name} (
+                    {urgentMeds[0].diff < 0
+                      ? `${Math.abs(urgentMeds[0].diff)}일 지남`
+                      : urgentMeds[0].diff === 0
+                      ? '오늘 투약'
+                      : `D-${urgentMeds[0].diff}`}
+                    )
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.red} />
+              </SpringPressable>
+            </FadeSlideIn>
+          )}
+
+          {/* Shimmer Loading or Staggered Stat Grid */}
+          {loading ? (
+            <View style={styles.statGrid}>
+              {Array.from({ length: 6 }).map((_, i) => (
+                <View
+                  key={i}
+                  style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 >
-                  <View style={styles.shelterRow}>
-                    <View style={styles.shelterIconBox}>
-                      <Text style={{ fontSize: fs(22) }}>🏠</Text>
-                    </View>
-                    <View style={{ flex: 1, gap: 6 }}>
-                      <View style={styles.shelterTitleRow}>
-                        <Text style={[styles.shelterName, { fontSize: fs(16) }]}>{s.name}</Text>
-                        <Text style={[styles.shelterSub, { fontSize: fs(13) }]}>
-                          강아지 {s.dogCount}마리
+                  <ShimmerBlock width={34} height={34} borderRadius={12} isDark={isDark} />
+                  <ShimmerBlock width={48} height={24} borderRadius={8} isDark={isDark} style={{ marginTop: 12 }} />
+                  <ShimmerBlock width={64} height={12} borderRadius={6} isDark={isDark} style={{ marginTop: 6 }} />
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.statGrid}>
+              {statCards.map((c, idx) => {
+                const Icon = c.icon;
+                return (
+                  <FadeSlideIn key={c.label} index={idx} style={{ width: '48%' }}>
+                    <SpringPressable
+                      onPress={() => navigation.navigate(c.tab)}
+                      style={[
+                        styles.statCard,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <View style={[styles.statIconBox, { backgroundColor: `${c.color}20` }]}>
+                        <Icon size={18} color={c.color} />
+                      </View>
+                      <Text style={[styles.statVal, { color: colors.text }]}>{c.value}</Text>
+                      <Text style={[styles.statLabel, { color: colors.textMuted }]}>{c.label}</Text>
+                    </SpringPressable>
+                  </FadeSlideIn>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Adopt Portal Summary Card */}
+          {stats?.adoptPortal && (
+            <FadeSlideIn index={3}>
+              <LinearGradient
+                colors={isDark ? ['#1f2559', '#2b2459'] : ['#eef0fb', '#f5f3ff']}
+                style={[styles.portalCard, { borderColor: colors.glassBorder }]}
+              >
+                <Text style={[styles.portalBadge, { color: colors.brandLight }]}>
+                  CARE ADOPT · 공개 입양 포털
+                </Text>
+                <View style={styles.portalMetrics}>
+                  <View style={styles.portalMetricItem}>
+                    <Text style={[styles.portalMetricVal, { color: colors.text }]}>
+                      {stats.adoptPortal.activeAnimals}
+                    </Text>
+                    <Text style={[styles.portalMetricLbl, { color: colors.textMuted }]}>공개 프로필</Text>
+                  </View>
+                  <View style={styles.portalMetricItem}>
+                    <Text
+                      style={[
+                        styles.portalMetricVal,
+                        { color: stats.adoptPortal.pendingApplications > 0 ? colors.red : colors.text },
+                      ]}
+                    >
+                      {stats.adoptPortal.pendingApplications}
+                    </Text>
+                    <Text style={[styles.portalMetricLbl, { color: colors.textMuted }]}>신규 신청</Text>
+                  </View>
+                  <View style={styles.portalMetricItem}>
+                    <Text
+                      style={[
+                        styles.portalMetricVal,
+                        { color: stats.adoptPortal.dueTasks > 0 ? colors.amber : colors.text },
+                      ]}
+                    >
+                      {stats.adoptPortal.dueTasks}
+                    </Text>
+                    <Text style={[styles.portalMetricLbl, { color: colors.textMuted }]}>오늘 일정</Text>
+                  </View>
+                </View>
+              </LinearGradient>
+            </FadeSlideIn>
+          )}
+
+          {/* Recent Dogs Carousel */}
+          {stats?.recentDogs && stats.recentDogs.length > 0 && (
+            <FadeSlideIn index={4} style={{ marginTop: 22 }}>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>최근 등록 강아지</Text>
+                <SpringPressable onPress={() => navigation.navigate('Dogs')}>
+                  <Text style={[styles.sectionMore, { color: colors.brandLight }]}>전체 보기 →</Text>
+                </SpringPressable>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                {stats.recentDogs.slice(0, 8).map((dog) => {
+                  const photo = resolveMediaUrl(dog.photo || dog.photoUrl);
+                  return (
+                    <SpringPressable
+                      key={dog.id}
+                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
+                      style={[
+                        styles.dogChipCard,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      {photo ? (
+                        <Image source={{ uri: photo }} style={styles.dogChipImg} />
+                      ) : (
+                        <View style={[styles.dogChipImg, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
+                          <PawPrint size={24} color={colors.textMuted} />
+                        </View>
+                      )}
+                      <View style={{ padding: 10 }}>
+                        <Text numberOfLines={1} style={[styles.dogChipName, { color: colors.text }]}>
+                          {dog.name}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.dogChipMeta, { color: colors.textMuted }]}>
+                          {dog.shelter?.name || dog.breed || '-'}
                         </Text>
                       </View>
-                      {/* 프로그레스 바 */}
-                      <View style={styles.progressBg}>
-                        <View style={[styles.progressFill, {
-                          width: `${pct}%` as any,
-                          backgroundColor: barColor,
-                        }]} />
-                      </View>
-                      <Text style={[styles.shelterCageText, { fontSize: fs(12), color: barColor }]}>
-                        케이지 {s.occupiedCount}/{s.cageCount} 사용 중 ({Math.round(pct)}%)
+                    </SpringPressable>
+                  );
+                })}
+              </ScrollView>
+            </FadeSlideIn>
+          )}
+
+          {/* Recent Activity Feed */}
+          {stats?.recentLogs && stats.recentLogs.length > 0 && (
+            <FadeSlideIn index={5} style={{ marginTop: 22 }}>
+              <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 10 }]}>최근 활동</Text>
+              <View style={[styles.feedCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                {stats.recentLogs.slice(0, 5).map((log, idx) => (
+                  <View
+                    key={log.id}
+                    style={[
+                      styles.feedRow,
+                      idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                    ]}
+                  >
+                    <View style={[styles.feedDot, { backgroundColor: colors.brandSoft }]}>
+                      <Clock size={13} color={colors.brandLight} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={[styles.feedText, { color: colors.text }]}>
+                        <Text style={{ fontWeight: '700' }}>{log.dog?.name || '강아지'}</Text> · {log.reason || log.toStatus}
+                      </Text>
+                      <Text style={[styles.feedMeta, { color: colors.textMuted }]}>
+                        {log.user?.name || '시스템'} · {log.createdAt?.slice(0, 10)}
                       </Text>
                     </View>
                   </View>
-                </TouchableOpacity>
-              );
-            })}
-          </>
-        )}
-
-        {/* ── 최근 등록 강아지 ── */}
-        {stats?.recentDogs && stats.recentDogs.length > 0 && (
-          <>
-            <SectionHeader title="최근 등록" fs={fs} />
-            {stats.recentDogs.slice(0, 6).map(dog => {
-              const photoUri = getDogPhotoUrl(dog);
-              return (
-                <TouchableOpacity
-                  key={dog.id}
-                  style={styles.dogRow}
-                  onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.dogAvatar}>
-                    {photoUri
-                      ? <Image source={{ uri: photoUri }} style={styles.dogPhoto} />
-                      : <Text style={{ fontSize: fs(22) }}>🐶</Text>
-                    }
-                  </View>
-                  <View style={styles.dogInfo}>
-                    <Text style={[styles.dogName, { fontSize: fs(16) }]}>{dog.name}</Text>
-                    <Text style={[styles.dogMeta, { fontSize: fs(13) }]}>
-                      {dog.breed || '혼합견'}
-                      {dog.shelter?.name ? ` · ${dog.shelter.name}` : ''}
-                      {dog.cage ? ` · ${(dog.cage as any).number}번` : ''}
-                    </Text>
-                  </View>
-                  <View style={styles.dogRight}>
-                    <DogStatusBadge status={dog.status} />
-                    <Text style={[{ color: c.textMuted, fontSize: fs(18) }]}>›</Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-
-            <TouchableOpacity
-              style={styles.moreBtn}
-              onPress={() => navigation.navigate('Dogs')}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.moreBtnText, { fontSize: fs(14) }]}>
-                전체 강아지 보기 →
-              </Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        <View style={{ height: 20 }} />
+                ))}
+              </View>
+            </FadeSlideIn>
+          )}
+        </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
-function BigStatCard({ emoji, value, label, color, fs, onPress }: {
-  emoji: string; value: number; label: string; color: string;
-  fs: (n: number) => number; onPress?: () => void;
-}) {
-  const c = useColors();
-  const styles = useMemo(() => createStyles(c), [c]);
-  const Wrapper = onPress ? TouchableOpacity : View;
-  return (
-    <Wrapper
-      style={[styles.statCard, { borderColor: color + '40' }]}
-      {...(onPress ? { onPress, activeOpacity: 0.75 } : {})}
-    >
-      <View style={[styles.statIcon, { backgroundColor: color + '20' }]}>
-        <Text style={{ fontSize: fs(26) }}>{emoji}</Text>
-      </View>
-      <Text style={[styles.statValue, { fontSize: fs(32), color }]}>{value}</Text>
-      <Text style={[styles.statLabel, { fontSize: fs(12) }]}>{label}</Text>
-    </Wrapper>
-  );
-}
-
-function SectionHeader({ title, fs }: { title: string; fs: (n: number) => number }) {
-  const c = useColors();
-  const styles = useMemo(() => createStyles(c), [c]);
-  return (
-    <Text style={[styles.sectionTitle, { fontSize: fs(11) }]}>{title}</Text>
-  );
-}
-
-function createStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.bg },
-    center: { flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' },
-    header: {
-      backgroundColor: c.surface,
-      paddingHorizontal: 18, paddingVertical: 16,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    headerLeft: { gap: 2 },
-    hi: { color: c.textMuted, fontWeight: '500' },
-    name: { fontWeight: '900', color: c.text },
-    rolePill: {
-      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20,
-    },
-    roleText: { fontWeight: '800' },
-    scroll: { flex: 1 },
-    content: { padding: 14, gap: 12, paddingBottom: 30 },
-    sectionTitle: {
-      fontWeight: '800', color: c.tealLight,
-      letterSpacing: 1.2, textTransform: 'uppercase',
-      marginTop: 6, marginBottom: 2,
-    },
-    // 통계 그리드
-    grid: {
-      flexDirection: 'row', flexWrap: 'wrap', gap: 10,
-    },
-    statCard: {
-      width: '47%',
-      backgroundColor: c.surface,
-      borderRadius: 18, borderWidth: 1.5,
-      padding: 16, gap: 8,
-    },
-    statIcon: {
-      width: 48, height: 48, borderRadius: 14,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    statValue: { fontWeight: '900' },
-    statLabel: { color: c.textMuted, fontWeight: '700' },
-    // 보호소 카드
-    shelterCard: {
-      backgroundColor: c.surface,
-      borderRadius: 16, borderWidth: 1, borderColor: c.border,
-      padding: 14,
-    },
-    shelterRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-    shelterIconBox: {
-      width: 48, height: 48, borderRadius: 14,
-      backgroundColor: c.blue + '20',
-      alignItems: 'center', justifyContent: 'center',
-    },
-    shelterTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    shelterName: { fontWeight: '800', color: c.text },
-    shelterSub: { color: c.textMuted, fontWeight: '600' },
-    progressBg: {
-      height: 6, backgroundColor: c.surface2,
-      borderRadius: 3, overflow: 'hidden',
-    },
-    progressFill: { height: '100%', borderRadius: 3 },
-    shelterCageText: { fontWeight: '600' },
-    // 강아지 행
-    dogRow: {
-      backgroundColor: c.surface,
-      borderRadius: 14, borderWidth: 1, borderColor: c.border,
-      padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
-    },
-    dogAvatar: {
-      width: 50, height: 50, borderRadius: 14,
-      backgroundColor: c.teal + '20',
-      alignItems: 'center', justifyContent: 'center',
-      overflow: 'hidden',
-    },
-    dogPhoto: { width: 50, height: 50 },
-    dogInfo: { flex: 1, gap: 3 },
-    dogName: { fontWeight: '800', color: c.text },
-    dogMeta: { color: c.textMuted, fontWeight: '500' },
-    dogRight: { alignItems: 'flex-end', gap: 4 },
-    moreBtn: {
-      backgroundColor: c.teal + '18',
-      borderRadius: 12, padding: 14,
-      alignItems: 'center',
-      borderWidth: 1, borderColor: c.teal + '40',
-    },
-    moreBtnText: { color: c.tealLight, fontWeight: '800' },
-  });
-}
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  hero: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    overflow: 'hidden',
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rolePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    marginBottom: 8,
+  },
+  rolePillText: {
+    color: '#e0e7ff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  greeting: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.4,
+  },
+  subGreeting: {
+    fontSize: 12,
+    color: 'rgba(199,210,254,0.82)',
+    marginTop: 3,
+  },
+  avatarRing: {
+    width: 48,
+    height: 48,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 20,
+  },
+  quickBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    gap: 5,
+  },
+  quickLabel: {
+    color: '#f1f5f9',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  body: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+  },
+  alertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  alertTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  alertSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  statCard: {
+    width: '100%',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  statIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statVal: {
+    fontSize: 26,
+    fontWeight: '800',
+    marginTop: 10,
+    letterSpacing: -0.6,
+  },
+  statLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  portalCard: {
+    marginTop: 18,
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 16,
+  },
+  portalBadge: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    marginBottom: 12,
+  },
+  portalMetrics: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  portalMetricItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  portalMetricVal: {
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  portalMetricLbl: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sectionMore: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  dogChipCard: {
+    width: 124,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  dogChipImg: {
+    width: 124,
+    height: 104,
+  },
+  dogChipName: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  dogChipMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  feedCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  feedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  feedDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  feedText: {
+    fontSize: 13,
+  },
+  feedMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+});

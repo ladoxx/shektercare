@@ -150,7 +150,12 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
   }
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  if (ext === '.pdf') {
+    // Allow browser's built-in PDF viewer while still disallowing scripts/plugins
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'self'");
+  } else {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
   const lower = normalized.toLowerCase();

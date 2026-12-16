@@ -1058,6 +1058,22 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
       }
     }
 
+    // Validate new cage BEFORE modifying old cage
+    if (newCageId) {
+      const newCage = await prisma.cage.findUnique({
+        where: { id: newCageId },
+        include: { _count: { select: { dogs: true } } },
+      });
+      if (!newCage) {
+        res.status(404).json({ error: '선택한 케이지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (newCage._count.dogs >= newCage.capacity && dog.cageId !== newCageId) {
+        res.status(400).json({ error: '선택한 케이지가 가득 찼습니다.' });
+        return;
+      }
+    }
+
     // Clear old cage — check remaining dogs to set correct status
     if (dog.cageId) {
       const oldCageId = dog.cageId;
@@ -1069,16 +1085,8 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
       });
     }
 
-    // Assign new cage if provided
+    // Mark new cage OCCUPIED if provided
     if (newCageId) {
-      const newCage = await prisma.cage.findUnique({
-        where: { id: newCageId },
-        include: { _count: { select: { dogs: true } } },
-      });
-      if (newCage && newCage._count.dogs >= newCage.capacity) {
-        res.status(400).json({ error: '선택한 케이지가 가득 찼습니다.' });
-        return;
-      }
       await prisma.cage.update({
         where: { id: newCageId },
         data: { status: 'OCCUPIED', lastUpdated: new Date() },

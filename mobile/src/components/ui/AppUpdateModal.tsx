@@ -56,9 +56,10 @@ export default function AppUpdateModal() {
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const checkingRef = useRef(false);
+  const downloadingRef = useRef(false);
 
   const checkVersion = async () => {
-    if (checkingRef.current || downloading) return;
+    if (checkingRef.current || downloadingRef.current) return;
     checkingRef.current = true;
     try {
       const { data } = await client.get<RemoteVersionInfo>('/system/mobile-version', {
@@ -130,6 +131,7 @@ export default function AppUpdateModal() {
 
     // Android: 앱 내부에서 직접 다운로드 + 네이티브 설치 화면 즉시 실행
     try {
+      downloadingRef.current = true;
       setDownloading(true);
       setProgress(0);
       setDownloadedMb('');
@@ -187,6 +189,7 @@ export default function AppUpdateModal() {
         ]
       );
     } finally {
+      downloadingRef.current = false;
       setDownloading(false);
       setInstalling(false);
     }

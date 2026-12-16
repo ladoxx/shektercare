@@ -97,10 +97,16 @@ export default function DashboardScreen() {
   };
 
   const isSuper = user?.role === 'SUPER_ADMIN';
+  const isAdmin = isSuper || user?.role === 'SHELTER_ADMIN';
   const isAdoptionTeam = user?.role === 'ADOPTION_TEAM';
-  const canViewHospital = Boolean(permissions?.hospital_view) || isSuper;
-  const canViewPortal = Boolean(permissions?.adopt_portal_view) || isSuper;
-  const canViewShelter = Boolean(permissions?.cage_view) || isSuper;
+  const canViewDogs = isAdmin || Boolean(permissions?.dog_view);
+  const canViewHospital = Boolean(permissions?.hospital_view) || isAdmin;
+  const canViewPortal = Boolean(permissions?.adopt_portal_view) || isAdmin;
+  const canViewShelter =
+    isAdmin ||
+    Boolean(permissions?.cage_view) ||
+    Boolean(permissions?.cage_transfer) ||
+    Boolean(permissions?.cage_status_change);
   const goShelter = () =>
     isAdoptionTeam
       ? navigation.navigate('Management', { screen: 'ShelterQuick', initial: false })
@@ -109,11 +115,11 @@ export default function DashboardScreen() {
   const statCards = stats
     ? [
         { label: '전체 보호소', value: stats.totalShelters ?? 0, icon: Building2, color: '#3b82f6', onPress: canViewShelter ? goShelter : undefined },
-        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
-        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
+        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', onPress: canViewDogs ? () => navigation.navigate('Dogs', { screen: 'DogList' }) : undefined },
+        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', onPress: canViewDogs ? () => navigation.navigate('Dogs', { screen: 'DogList' }) : undefined },
         { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', onPress: canViewHospital ? () => navigation.navigate('Hospital', { screen: 'HospitalList' }) : undefined },
-        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
-        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
+        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', onPress: canViewDogs ? () => navigation.navigate('Dogs', { screen: 'DogList' }) : undefined },
+        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', onPress: canViewDogs ? () => navigation.navigate('Dogs', { screen: 'DogList' }) : undefined },
       ]
     : [];
 
@@ -154,14 +160,16 @@ export default function DashboardScreen() {
 
           {/* Quick Actions Bar */}
           <View style={styles.quickRow}>
-            <SpringPressable
-              onPress={() => navigation.navigate('Dogs', { screen: 'QRScan', initial: false })}
-              style={styles.quickBtn}
-            >
-              <QrCode size={18} color="#2dd4bf" />
-              <Text style={styles.quickLabel}>QR 스캔</Text>
-            </SpringPressable>
-            {(permissions?.dog_create || user?.role === 'SUPER_ADMIN') && (
+            {canViewDogs && (
+              <SpringPressable
+                onPress={() => navigation.navigate('Dogs', { screen: 'QRScan', initial: false })}
+                style={styles.quickBtn}
+              >
+                <QrCode size={18} color="#2dd4bf" />
+                <Text style={styles.quickLabel}>QR 스캔</Text>
+              </SpringPressable>
+            )}
+            {canViewDogs && (permissions?.dog_create || isAdmin) && (
               <SpringPressable
                 onPress={() => navigation.navigate('Dogs', { screen: 'DogAdd', initial: false })}
                 style={styles.quickBtn}
@@ -314,9 +322,11 @@ export default function DashboardScreen() {
             <FadeSlideIn index={4} style={{ marginTop: 22 }}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>최근 등록 강아지</Text>
-                <SpringPressable onPress={() => navigation.navigate('Dogs', { screen: 'DogList' })}>
-                  <Text style={[styles.sectionMore, { color: colors.brandLight }]}>전체 보기 →</Text>
-                </SpringPressable>
+                {canViewDogs && (
+                  <SpringPressable onPress={() => navigation.navigate('Dogs', { screen: 'DogList' })}>
+                    <Text style={[styles.sectionMore, { color: colors.brandLight }]}>전체 보기 →</Text>
+                  </SpringPressable>
+                )}
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
                 {stats.recentDogs.slice(0, 8).map((dog) => {
@@ -324,7 +334,7 @@ export default function DashboardScreen() {
                   return (
                     <SpringPressable
                       key={dog.id}
-                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id }, initial: false })}
+                      onPress={canViewDogs ? () => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id }, initial: false }) : undefined}
                       style={[
                         styles.dogChipCard,
                         { backgroundColor: colors.surface, borderColor: colors.border },
@@ -370,7 +380,7 @@ export default function DashboardScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[styles.feedText, { color: colors.text }]}>
-                        <Text style={{ fontWeight: '700' }}>{log.dog?.name || '강아지'}</Text> · {log.reason || log.toStatus}
+                        <Text style={{ fontWeight: '700' }}>{log.dog?.name || '강아지'}</Text> · {(log as any).notes || log.reason || (log as any).status || log.toStatus || '상태 변경'}
                       </Text>
                       <Text style={[styles.feedMeta, { color: colors.textMuted }]}>
                         {log.user?.name || '시스템'} · {log.createdAt?.slice(0, 10)}

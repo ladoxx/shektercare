@@ -500,8 +500,8 @@ router.put(
         });
       }
 
-      // If decision changed away from 확정, cancel pending handoff task
-      if (decision !== undefined && decision !== '확정') {
+      // If decision changed away from 확정/승인, cancel pending handoff task
+      if (decision !== undefined && decision !== '확정' && decision !== '승인') {
         await prisma.adoptTask.deleteMany({
           where: { applicationId: updated.id, type: '직접 인계 및 가정방문', done: false },
         });
@@ -536,7 +536,7 @@ router.post(
         res.status(400).json({ error: '동물이 지정되지 않은 신청서입니다.' });
         return;
       }
-      if (appRecord.decision !== '확정') {
+      if (appRecord.decision !== '확정' && appRecord.decision !== '승인') {
         res.status(400).json({ error: '내부 최종 확정 후 인계 완료할 수 있습니다.' });
         return;
       }

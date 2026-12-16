@@ -1,3 +1,5 @@
+name: sheltercare
+
 services:
   backend:
     build: ./backend
@@ -24,7 +26,7 @@ services:
       - db_data:/app/data
       - uploads_data:/app/uploads
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${HOST_PROJECT_DIR:-/home/mrtr/shektercare}:/project
+      - ${HOST_PROJECT_DIR:-.}:/project
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
@@ -44,6 +46,8 @@ services:
       - NEXT_PUBLIC_API_URL=${API_URL:-http://localhost:3001/api}
       - NEXT_PUBLIC_UPLOADS_URL=${UPLOADS_URL:-http://localhost:3001/uploads}
       - NODE_ENV=production
+    volumes:
+      - ./frontend/public:/app/public:ro
     depends_on:
       backend:
         condition: service_healthy

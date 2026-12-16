@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Camera } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
 import { sheltersApi } from '../../api/shelters';
+import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Shelter } from '../../types';
 import { SpringPressable, hapticTap } from '../../components/ui/AnimatedPrimitives';
@@ -26,6 +27,7 @@ import { pickImageWithChoice } from '../../utils/pickImage';
 export default function DogAddScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
   const { colors } = useTheme();
 
   const [shelters, setShelters] = useState<Shelter[]>([]);
@@ -42,9 +44,19 @@ export default function DogAddScreen() {
 
   useEffect(() => {
     sheltersApi.getAll().then((list: Shelter[]) => {
-      setShelters(list || []);
-      if (list?.[0]?.id) setShelterId(list[0].id);
-    }).catch(() => {});
+      if (Array.isArray(list) && list.length > 0) {
+        setShelters(list);
+        setShelterId(list[0].id);
+      } else if (user?.shelter) {
+        setShelters([user.shelter as Shelter]);
+        setShelterId(user.shelter.id);
+      }
+    }).catch(() => {
+      if (user?.shelter) {
+        setShelters([user.shelter as Shelter]);
+        setShelterId(user.shelter.id);
+      }
+    });
   }, []);
 
   const handlePickPhoto = () => {

@@ -113,7 +113,7 @@ export default function AdoptionPage() {
   useEffect(() => {
     load();
     if (isAdminOrAbove) {
-      sheltersApi.getAll().then((d: any) => setShelters(d.shelters || [])).catch(() => {});
+      sheltersApi.getAll().then((d: any) => setShelters(Array.isArray(d) ? d : d?.shelters || [])).catch(() => {});
     }
   }, [load]);
 

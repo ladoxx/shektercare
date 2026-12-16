@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -474,8 +475,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 )}
               </div>
 
-              {/* Lightbox */}
-              {lightboxOpen && photoUrl && (
+              {/* Lightbox (portaled to document.body so modal transform never clips it) */}
+              {lightboxOpen && photoUrl && typeof document !== 'undefined' && createPortal(
                 <div
                   role="dialog"
                   aria-modal="true"
@@ -497,7 +498,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                   >
                     ✕
                   </button>
-                </div>
+                </div>,
+                document.body
               )}
 
               <div className="flex-1 min-w-0 space-y-2">

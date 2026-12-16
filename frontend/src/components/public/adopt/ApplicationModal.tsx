@@ -103,9 +103,13 @@ export default function ApplicationModal({
     return {};
   };
 
-  // Initialize & restore draft on open
+  // Initialize & restore draft on open; clear stale values on close so PII never leaks across draftKeys
   useEffect(() => {
-    if (!mode) return;
+    if (!mode) {
+      setFormValues({});
+      setHasSavedDraft(false);
+      return;
+    }
     setStepIdx(0);
     setSubmittedId(null);
     setHasSavedDraft(false);
@@ -138,10 +142,17 @@ export default function ApplicationModal({
     }
   }, [mode, activeAnimal?.id]);
 
-  // Auto-save draft to sessionStorage (auto-cleared when tab closes for privacy)
+  // Auto-save draft to sessionStorage only when user actually typed beyond initial defaults
   useEffect(() => {
     if (!isMultiStep || !draftKey || submittedId || typeof window === 'undefined') return;
     if (Object.keys(formValues).length === 0) return;
+    const initial = buildInitialValues();
+    const hasChanges = Object.entries(formValues).some(([k, v]) => {
+      if (initial[k] !== undefined && JSON.stringify(initial[k]) === JSON.stringify(v)) return false;
+      if (Array.isArray(v)) return v.length > 0;
+      return Boolean(String(v || '').trim());
+    });
+    if (!hasChanges) return;
     try {
       sessionStorage.setItem(draftKey, JSON.stringify(formValues));
     } catch {

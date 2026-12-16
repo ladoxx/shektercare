@@ -66,13 +66,15 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
+    const normalizedManagerId = typeof managerId === 'string' && managerId.trim() ? managerId.trim() : null;
+
     const shelter = await prisma.shelter.create({
       data: {
         id: uuidv4(),
         name,
         address,
         description,
-        managerId,
+        managerId: normalizedManagerId,
       },
       include: {
         manager: {
@@ -152,13 +154,20 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const { id } = req.params;
     const { name, address, description, managerId, isActive } = req.body;
 
+    const normalizedManagerId =
+      managerId === undefined
+        ? undefined
+        : typeof managerId === 'string' && managerId.trim()
+        ? managerId.trim()
+        : null;
+
     const shelter = await prisma.shelter.update({
       where: { id },
       data: {
         name,
         address,
         description,
-        managerId,
+        managerId: normalizedManagerId,
         isActive,
       },
       include: {

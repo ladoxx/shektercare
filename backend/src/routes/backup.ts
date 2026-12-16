@@ -121,11 +121,16 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, preRestoreName));
   }
 
-  // 3. Write restored DB
+  // 3. Remove stale SQLite WAL/SHM files before overwriting DB
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      if (fs.existsSync(`${DB_PATH}${suffix}`)) fs.unlinkSync(`${DB_PATH}${suffix}`);
+    } catch {}
+  }
   fs.writeFileSync(DB_PATH, dbBuf);
 
   // 4. Safely extract uploads/* entries (strict Zip-Slip, extension allowlist & ZIP-bomb protection)
-  const ALLOWED_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf']);
+  const ALLOWED_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.doc', '.docx']);
   const MAX_ENTRIES = 10_000;
   const MAX_TOTAL_UNCOMPRESSED = 1024 * 1024 * 1024; // 1GB
   const MAX_SINGLE_FILE = 25 * 1024 * 1024; // 25MB

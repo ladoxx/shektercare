@@ -1,5 +1,5 @@
 ﻿import { appAlert } from '../../components/ui/AppDialogModal';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import {
   Calendar,
   X,
   ChevronRight,
+  ArrowLeft,
 } from 'lucide-react-native';
 import { sheltersApi } from '../../api/shelters';
 import { dogsApi } from '../../api/dogs';
@@ -97,12 +98,16 @@ export default function ShelterListScreen() {
     } catch {}
   }, []);
 
+  const selectedShelterRef = useRef<string | null>(null);
+  selectedShelterRef.current = selectedShelterId;
+
   const loadShelters = useCallback(async () => {
     try {
       const data: Shelter[] = await sheltersApi.getAll();
       setShelters(data);
-      const targetId = selectedShelterId && data.some((s) => s.id === selectedShelterId)
-        ? selectedShelterId
+      const prev = selectedShelterRef.current;
+      const targetId = prev && data.some((s) => s.id === prev)
+        ? prev
         : data[0]?.id || null;
       setSelectedShelterId(targetId);
       if (targetId) {
@@ -112,7 +117,7 @@ export default function ShelterListScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedShelterId, loadShelterDetails]);
+  }, [loadShelterDetails]);
 
   useFocusEffect(
     useCallback(() => {
@@ -204,9 +209,26 @@ export default function ShelterListScreen() {
         style={[styles.header, { paddingTop: Math.max(insets.top + 14, 46) }]}
       >
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.headerTitle}>보호소 관리</Text>
-            <Text style={styles.headerSub}>보호소별 정기 투약 일정 및 강아지 현황</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            {navigation.canGoBack() && (
+              <SpringPressable
+                onPress={() => navigation.goBack()}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ArrowLeft size={18} color="#fff" />
+              </SpringPressable>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.headerTitle}>보호소 관리</Text>
+              <Text style={styles.headerSub}>보호소별 정기 투약 일정 및 강아지 현황</Text>
+            </View>
           </View>
           <View style={styles.countBadge}>
             <Building2 size={14} color="#2dd4bf" />

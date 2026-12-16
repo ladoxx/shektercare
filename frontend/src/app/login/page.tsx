@@ -46,11 +46,13 @@ export default function LoginPage() {
     try {
       const user = await login(email, password);
       // 이메일 기억하기 (비밀번호는 저장하지 않음)
-      if (rememberMe) {
-        localStorage.setItem(REMEMBER_KEY, email.trim());
-      } else {
-        localStorage.removeItem(REMEMBER_KEY);
-      }
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBER_KEY, email.trim());
+        } else {
+          localStorage.removeItem(REMEMBER_KEY);
+        }
+      } catch {}
       const fromParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
       let safeTarget = '/shelter/dashboard';
       if (fromParam && !fromParam.includes('\\') && (fromParam.startsWith('/shelter') || fromParam.startsWith('/adopt'))) {

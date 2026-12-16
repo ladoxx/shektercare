@@ -400,6 +400,9 @@ export default function UnifiedAdoptPortalPage() {
                   <option value="">전체 상태</option>
                   <option value="신규 접수">신규 접수</option>
                   <option value="전화상담 중">전화상담 중</option>
+                  <option value="전화상담 완료">전화상담 완료</option>
+                  <option value="부재중">부재중</option>
+                  <option value="재연락 필요">재연락 필요</option>
                   <option value="내부 검토 중">내부 검토 중</option>
                   <option value="최종 승인">최종 승인</option>
                   <option value="인계 예정">인계 예정</option>

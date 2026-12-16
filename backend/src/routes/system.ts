@@ -223,6 +223,10 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
       }
 
       if (beforeCommit !== remoteCommit) {
+        // Preserve server-specific nginx.conf across git reset
+        const nginxPath = path.join(projectDir, 'nginx.conf');
+        const savedNginxConf = fs.existsSync(nginxPath) ? fs.readFileSync(nginxPath, 'utf8') : null;
+
         const pullRes = await runCommandStreaming('git', ['-c', 'safe.directory=*', 'pull', '--ff-only', 'origin', 'main'], projectDir);
         if (pullRes.code !== 0) {
           appendLog('⚠️ fast-forward 불가 — origin/main 기준으로 동기화합니다...');
@@ -237,6 +241,9 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
             persistUpdateState(updateState);
             return;
           }
+        }
+        if (savedNginxConf !== null) {
+          try { fs.writeFileSync(nginxPath, savedNginxConf, 'utf8'); } catch {}
         }
         appendLog(`✅ GitHub 코드 다운로드 완료 (${beforeCommit} → ${remoteCommit})`);
       } else {
@@ -630,23 +637,26 @@ router.put(
         res.status(400).json({ error: '버전 형식이 올바르지 않습니다. (예: 2.2.4)' });
         return;
       }
-      const cleanAndroid = typeof downloadUrl === 'string' ? downloadUrl.trim() : '';
+      const prev = await readMobileVersionConfig();
+      const cleanAndroid =
+        downloadUrl === undefined ? prev.downloadUrl : typeof downloadUrl === 'string' ? downloadUrl.trim() : '';
       if (cleanAndroid && !isValidDownloadUrl(cleanAndroid)) {
         res.status(400).json({ error: 'Android 다운로드 URL은 https:// 또는 / 로 시작해야 합니다.' });
         return;
       }
-      const cleanIos = typeof iosUrl === 'string' ? iosUrl.trim() : '';
+      const cleanIos =
+        iosUrl === undefined ? prev.iosUrl : typeof iosUrl === 'string' ? iosUrl.trim() : '';
       if (cleanIos && !isValidDownloadUrl(cleanIos)) {
         res.status(400).json({ error: 'iOS 다운로드 URL은 https:// 또는 / 로 시작해야 합니다.' });
         return;
       }
       const payload: MobileVersionConfig = {
         version: cleanVersion,
-        releaseNotes: typeof releaseNotes === 'string' ? releaseNotes.trim().slice(0, 1000) : '',
+        releaseNotes: typeof releaseNotes === 'string' ? releaseNotes.trim().slice(0, 1000) : prev.releaseNotes,
         downloadUrl: cleanAndroid,
         iosUrl: cleanIos,
-        showDownloadSection: typeof showDownloadSection === 'boolean' ? showDownloadSection : true,
-        forceUpdate: Boolean(forceUpdate),
+        showDownloadSection: typeof showDownloadSection === 'boolean' ? showDownloadSection : prev.showDownloadSection,
+        forceUpdate: typeof forceUpdate === 'boolean' ? forceUpdate : prev.forceUpdate,
       };
 
       const existing = await prisma.websiteContent.findMany({

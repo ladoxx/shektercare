@@ -1149,7 +1149,16 @@ export default function CareAdoptPublicPage() {
       <AdoptChatbot
         animals={animals}
         activeAnimal={activeAnimal}
-        onOpenModal={(mode) => setModalMode(mode)}
+        onOpenModal={(mode) => {
+          if (activeAnimal?.status === '입양 완료' && (mode === '입양' || mode === '임시보호' || mode === '상담')) {
+            setActiveAnimal(null);
+            toast('이미 입양 완료된 아이여서 일반 신청서로 열었습니다.');
+          } else if (activeAnimal?.status === '임시보호 중' && mode === '임시보호') {
+            toast.error('현재 임시보호 중인 아이입니다. 입양 신청 또는 상담을 이용해 주세요.');
+            return;
+          }
+          setModalMode(mode);
+        }}
         onSelectAnimal={openDetail}
         onJumpToUrgent={() => jumpToFilter('urgent')}
       />

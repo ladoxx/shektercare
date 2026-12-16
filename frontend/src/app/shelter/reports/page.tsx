@@ -117,18 +117,26 @@ export default function ReportsPage() {
     loadData({ shelterId: '', startDate: '', endDate: '' });
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const params: any = {};
     if (shelterFilter && activeTab === 'dogs') params.shelterId = shelterFilter;
     if (startDate) params.startDate = startDate;
     if (endDate) params.endDate = endDate;
 
     if (activeTab === 'dogs') {
-      reportsApi.exportDogs(params);
-      toast.success('강아지 보고서 엑셀을 다운로드합니다.');
+      try {
+        await reportsApi.exportDogs(params);
+        toast.success('강아지 보고서 엑셀을 다운로드했습니다.');
+      } catch (err: any) {
+        toast.error(err?.message || '강아지 보고서 다운로드에 실패했습니다.');
+      }
     } else if (activeTab === 'hospital') {
-      reportsApi.exportHospital(params);
-      toast.success('병원 기록 엑셀을 다운로드합니다.');
+      try {
+        await reportsApi.exportHospital(params);
+        toast.success('병원 기록 엑셀을 다운로드했습니다.');
+      } catch (err: any) {
+        toast.error(err?.message || '병원 기록 다운로드에 실패했습니다.');
+      }
     } else if (activeTab === 'adoption') {
       if (filteredData.length === 0) {
         toast.error('내보낼 데이터가 없습니다.');
@@ -213,7 +221,7 @@ export default function ReportsPage() {
       const inShelter = filteredData.filter((d) => d.status === 'IN_SHELTER').length;
       const hospital = filteredData.filter((d) => d.status === 'HOSPITAL').length;
       const adoptedOrFoster = filteredData.filter(
-        (d) => d.status === 'ADOPTED' || d.status === 'FOSTERED'
+        (d) => d.status === 'ADOPTED' || d.status === 'FOSTER'
       ).length;
       return [
         { label: '전체', value: filteredData.length, accent: 'text-gray-900' },

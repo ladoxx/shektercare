@@ -184,11 +184,12 @@ async function fetchImgWithSize(
     const url = photo.startsWith('http') ? photo : `${window.location.origin}${photo}`;
     const resp = await fetch(url);
     if (!resp.ok) return null;
-    const ct = resp.headers.get('content-type') || '';
-    const ext: Ext = ct.includes('png') ? 'png' : ct.includes('gif') ? 'gif' : 'jpeg';
-    const buffer = await resp.arrayBuffer();
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    const isWebp = ct.includes('webp') || photo.toLowerCase().endsWith('.webp');
+    let ext: Ext = ct.includes('png') ? 'png' : ct.includes('gif') ? 'gif' : 'jpeg';
+    let buffer = await resp.arrayBuffer();
 
-    // Measure natural dimensions so the photo never stretches
+    // Measure natural dimensions and convert WebP to PNG (Excel does not support WebP)
     let width = 400;
     let height = 400;
     try {
@@ -196,9 +197,25 @@ async function fetchImgWithSize(
       const objUrl = URL.createObjectURL(blob);
       await new Promise<void>((resolve) => {
         const img = new Image();
-        img.onload = () => {
+        img.onload = async () => {
           width = img.naturalWidth || 400;
           height = img.naturalHeight || 400;
+          if (isWebp) {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                ctx.drawImage(img, 0, 0, width, height);
+                const pngBlob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+                if (pngBlob) {
+                  buffer = await pngBlob.arrayBuffer();
+                  ext = 'png';
+                }
+              }
+            } catch {}
+          }
           URL.revokeObjectURL(objUrl);
           resolve();
         };

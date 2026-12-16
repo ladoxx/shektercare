@@ -31,7 +31,9 @@ export default function AdoptionListScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
-  const canViewAdoption = Boolean(permissions?.adoption_view) || user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SHELTER_ADMIN';
+  const canViewAdoption =
+    isAdmin || Boolean(permissions?.adoption_view) || Boolean(permissions?.adopt_portal_view);
   const [tab, setTab] = useState<AdoptTab>('foster_eligible');
   const [dogs, setDogs] = useState<Dog[]>([]);
   const [loading, setLoading] = useState(true);

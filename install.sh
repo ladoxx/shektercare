@@ -249,19 +249,21 @@ do_backup() {
     ok "로컬 저장 완료: backups/$filename" || \
     warn "로컬 저장 실패 (이메일 발송은 완료됨)"
 
-  # 업로드 파일 백업
+  # 업로드 파일 백업 (.db 단독 백업일 때만 별도 복사; .zip에는 이미 포함됨)
   local ts
-  ts=$(echo "$filename" | sed 's/backup_//' | sed 's/\.db//')
-  local up_dir="$BACKUP_DIR/uploads_${ts}"
-  info "업로드 파일 백업 중..."
-  docker cp sheltercare-backend:/app/uploads "$up_dir" 2>/dev/null && \
-    ok "업로드 백업 완료: backups/uploads_${ts}/" || \
-    warn "업로드 폴더가 없거나 비어있습니다 (무시)"
+  ts=$(echo "$filename" | sed 's/backup_//' | sed -E 's/\.(db|zip)$//')
+  if [[ "$filename" == *.db ]]; then
+    local up_dir="$BACKUP_DIR/uploads_${ts}"
+    info "업로드 파일 백업 중..."
+    docker cp sheltercare-backend:/app/uploads "$up_dir" 2>/dev/null && \
+      ok "업로드 백업 완료: backups/uploads_${ts}/" || \
+      warn "업로드 폴더가 없거나 비어있습니다 (무시)"
+  fi
 
   local count
-  count=$(ls "$BACKUP_DIR"/backup_*.db 2>/dev/null | wc -l)
+  count=$(ls "$BACKUP_DIR"/backup_*.zip "$BACKUP_DIR"/backup_*.db 2>/dev/null | wc -l)
   if [ "$count" -gt 30 ]; then
-    ls -t "$BACKUP_DIR"/backup_*.db | tail -n +31 | xargs rm -f
+    ls -t "$BACKUP_DIR"/backup_*.zip "$BACKUP_DIR"/backup_*.db 2>/dev/null | tail -n +31 | xargs rm -f
     ok "오래된 백업 정리 완료 (30개 초과분 삭제)"
   fi
 
@@ -753,10 +755,10 @@ elif [ "$CHOICE" = "3" ]; then
   echo ""
   echo -e "${CYAN}저장 위치: ${BOLD}$(pwd)/backups/${NC}"
   echo ""
-  ls -lh "$BACKUP_DIR"/backup_*.db 2>/dev/null || true
+  ls -lh "$BACKUP_DIR"/backup_*.zip "$BACKUP_DIR"/backup_*.db 2>/dev/null || true
 
 # ════════════════════════════════════════════════════════
-# 4번 — 백업에서 복원
+# 4번 — 백업에서 복원 (.zip 전체 백업 & .db 백업 모두 지원)
 # ════════════════════════════════════════════════════════
 elif [ "$CHOICE" = "4" ]; then
 
@@ -765,7 +767,7 @@ elif [ "$CHOICE" = "4" ]; then
 
   check_running
 
-  if [ ! -d "$BACKUP_DIR" ] || [ -z "$(ls "$BACKUP_DIR"/*.db 2>/dev/null)" ]; then
+  if [ ! -d "$BACKUP_DIR" ] || [ -z "$(ls "$BACKUP_DIR"/*.zip "$BACKUP_DIR"/*.db 2>/dev/null)" ]; then
     err "복원할 백업 파일이 없습니다. 먼저 '백업 만들기(3번)'를 실행하세요."
   fi
 
@@ -780,7 +782,7 @@ elif [ "$CHOICE" = "4" ]; then
     ftime=$(stat -c '%y' "$f" 2>/dev/null | cut -d'.' -f1 || stat -f '%Sm' "$f" 2>/dev/null)
     echo "  $i) $fname  ($fsize)  $ftime"
     i=$((i + 1))
-  done < <(ls -t "$BACKUP_DIR"/*.db 2>/dev/null)
+  done < <(ls -t "$BACKUP_DIR"/*.zip "$BACKUP_DIR"/*.db 2>/dev/null)
 
   echo ""
   read -p "복원할 번호를 입력하세요 (취소: Enter): " SEL
@@ -803,7 +805,20 @@ elif [ "$CHOICE" = "4" ]; then
   [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "취소되었습니다."; exit 0; }
 
   info "백업 파일 복원 중: $(basename "$SELECTED")"
-  docker cp "$SELECTED" sheltercare-backend:/app/data/dev.db || err "복원 실패"
+  docker exec sheltercare-backend rm -f /app/data/dev.db-wal /app/data/dev.db-shm 2>/dev/null || true
+  if [[ "$SELECTED" == *.zip ]]; then
+    TMP_RESTORE="/tmp/care_restore_${ts}"
+    rm -rf "$TMP_RESTORE" && mkdir -p "$TMP_RESTORE"
+    unzip -qo "$SELECTED" -d "$TMP_RESTORE" || err "ZIP 압축 해제 실패 (unzip 패키지가 필요합니다)"
+    [ -f "$TMP_RESTORE/dev.db" ] || err "ZIP 파일 안에 dev.db가 없습니다."
+    docker cp "$TMP_RESTORE/dev.db" sheltercare-backend:/app/data/dev.db || err "DB 복원 실패"
+    if [ -d "$TMP_RESTORE/uploads" ]; then
+      docker cp "$TMP_RESTORE/uploads/." sheltercare-backend:/app/uploads/ || warn "업로드 사진 복원 중 일부 경고 발생"
+    fi
+    rm -rf "$TMP_RESTORE"
+  else
+    docker cp "$SELECTED" sheltercare-backend:/app/data/dev.db || err "복원 실패"
+  fi
 
   info "백엔드 재시작 중..."
   docker compose restart backend

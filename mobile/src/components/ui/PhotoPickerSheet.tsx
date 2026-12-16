@@ -84,7 +84,7 @@ export default function PhotoPickerSheet() {
       }),
     ]).start(() => {
       setVisible(false);
-      if (afterClose) afterClose();
+      if (afterClose) setTimeout(afterClose, 220);
     });
   };
 

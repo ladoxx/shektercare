@@ -28,12 +28,18 @@ client.interceptors.request.use(async (config) => {
   return config;
 });
 
+let onUnauthorizedListener: (() => void) | null = null;
+export function setUnauthorizedListener(listener: (() => void) | null) {
+  onUnauthorizedListener = listener;
+}
+
 client.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
       await secureStorage.removeItem('auth_token');
       await secureStorage.removeItem('auth_user');
+      onUnauthorizedListener?.();
     }
     return Promise.reject(error);
   }

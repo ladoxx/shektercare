@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { AppState } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { authApi } from '../api/auth';
+import { setUnauthorizedListener } from '../api/client';
 import { secureStorage } from '../utils/secureStorage';
 import { User, Permissions } from '../types';
 
@@ -34,9 +35,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     initAuth();
+    setUnauthorizedListener(() => {
+      setToken(null);
+      setUser(null);
+      setPermissions(null);
+    });
+    return () => setUnauthorizedListener(null);
   }, []);
 
-  const syncSessionFromServer = async () => {
+  const syncSessionFromServer = useCallback(async () => {
     const [meRes, permsData] = await Promise.all([
       authApi.getMe().catch(() => null),
       authApi.getPermissions(),
@@ -48,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (permsData?.permissions) {
       setPermissions(permsData.permissions);
     }
-  };
+  }, []);
 
   // Live-sync user role + permissions whenever app returns to foreground so web 권한 관리 / 역할 변경 changes apply immediately
   useEffect(() => {
@@ -59,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => sub.remove();
-  }, [token]);
+  }, [token, syncSessionFromServer]);
 
   const initAuth = async () => {
     try {
@@ -130,9 +137,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPermissions(null);
   };
 
-  const refreshPermissions = async () => {
+  const refreshPermissions = useCallback(async () => {
     await syncSessionFromServer();
-  };
+  }, [syncSessionFromServer]);
 
   return (
     <AuthContext.Provider

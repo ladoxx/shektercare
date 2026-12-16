@@ -124,25 +124,22 @@ export default function SystemPage() {
 
   useEffect(() => {
     if (!isLoading && user) {
-      if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.SHELTER_ADMIN) {
+      if (user.role !== UserRole.SUPER_ADMIN) {
         router.push('/shelter/dashboard');
       }
     }
   }, [isLoading, user]);
 
   useEffect(() => {
-    if (!user) return;
-    const isAdminUser = user.role === UserRole.SUPER_ADMIN || user.role === UserRole.SHELTER_ADMIN;
-    if (!isAdminUser) return;
+    if (!user || user.role !== UserRole.SUPER_ADMIN) return;
     loadBackups();
-    if (user.role === UserRole.SUPER_ADMIN) {
-      api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
-      loadEmailTemplates();
-      loadBackupSchedule();
-      loadServerConfig();
-      // Restore ongoing or recent update logs on page load
-      api.get('/system/update-status').then(r => {
-        const st: UpdateState = r.data;
+    api.get('/system/status').then(r => setGitInfo(r.data)).catch(() => {});
+    loadEmailTemplates();
+    loadBackupSchedule();
+    loadServerConfig();
+    // Restore ongoing or recent update logs on page load
+    api.get('/system/update-status').then(r => {
+      const st: UpdateState = r.data;
         if (st && Array.isArray(st.logs) && st.logs.length > 0) {
           setUpdateLogs(st.logs);
           setUpdateStep(st.step);
@@ -156,7 +153,6 @@ export default function SystemPage() {
           }
         }
       }).catch(() => {});
-    }
   }, [user?.role]);
 
   const loadEmailTemplates = async () => {
@@ -435,15 +431,21 @@ export default function SystemPage() {
   const startPolling = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     let reconnectTicks = 0;
+    let inFlight = false;
+    let stopped = false;
     pollRef.current = setInterval(async () => {
+      if (inFlight || stopped) return;
+      inFlight = true;
       try {
         const res = await api.get('/system/update-status');
+        if (stopped) return;
         reconnectTicks = 0;
         const state: UpdateState = res.data;
         setUpdateLogs([...(state.logs || [])]);
         setUpdateStep(state.step);
         if (state.done) {
-          clearInterval(pollRef.current!);
+          stopped = true;
+          if (pollRef.current) clearInterval(pollRef.current);
           pollRef.current = null;
           if (state.upToDate) {
             setUpdatePhase('up_to_date');
@@ -460,15 +462,19 @@ export default function SystemPage() {
           setUpdatePhase('running');
         }
       } catch {
+        if (stopped) return;
         // Backend briefly drops connection while restarting into the new container — keep waiting
         reconnectTicks += 1;
         setUpdateStep('restarting');
         if (reconnectTicks > 45) {
-          clearInterval(pollRef.current!);
+          stopped = true;
+          if (pollRef.current) clearInterval(pollRef.current);
           pollRef.current = null;
           setUpdatePhase('error');
           setUpdateLogs(prev => [...prev, '❌ 서버 재연결 시간이 초과되었습니다. 페이지를 새로고침해 주세요.']);
         }
+      } finally {
+        inFlight = false;
       }
     }, 1500);
   };

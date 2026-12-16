@@ -69,7 +69,7 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     const isSecure =
       req.secure ||
       req.headers['x-forwarded-proto'] === 'https' ||
-      process.env.NODE_ENV === 'production';
+      (process.env.FRONTEND_URL || '').startsWith('https://');
 
     res.cookie('auth_token', token, {
       httpOnly: true,
@@ -132,7 +132,7 @@ router.post('/logout', (req: Request, res: Response): void => {
   const isSecure =
     req.secure ||
     req.headers['x-forwarded-proto'] === 'https' ||
-    process.env.NODE_ENV === 'production';
+    (process.env.FRONTEND_URL || '').startsWith('https://');
   res.clearCookie('auth_token', {
     httpOnly: true,
     secure: isSecure,

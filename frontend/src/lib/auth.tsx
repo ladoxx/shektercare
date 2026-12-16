@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { authApi, permissionsApi } from './api';
 import { User, PermissionMap, PERMISSION_KEYS } from '@/types';
 
@@ -20,9 +21,11 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<PermissionMap>(EMPTY_PERMISSIONS);
   const [isLoading, setIsLoading] = useState(true);
+  const authProbedRef = useRef(false);
 
   const loadPermissions = async () => {
     try {
@@ -34,17 +37,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    const isPublicOnly =
+      pathname === '/adopt' || pathname === '/forgot-password' || pathname === '/reset-password';
+    if (isPublicOnly) {
+      if (!authProbedRef.current) setIsLoading(false);
+      return;
+    }
+    if (authProbedRef.current) return;
+    authProbedRef.current = true;
+
     const initAuth = async () => {
-      // Clean up any legacy localStorage token/user left over from older versions
+      setIsLoading(true);
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('auth_token');
-        localStorage.removeItem('auth_user');
-      }
-      // Skip /auth/me probe on purely public pages unless navigating to shelter/login
-      const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
-      if (pathname === '/adopt' || pathname === '/forgot-password' || pathname === '/reset-password') {
-        setIsLoading(false);
-        return;
+        try {
+          localStorage.removeItem('auth_token');
+          localStorage.removeItem('auth_user');
+        } catch {}
       }
       try {
         const userData = await authApi.getMe();
@@ -58,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
     initAuth();
-  }, []);
+  }, [pathname]);
 
   const login = async (email: string, password: string): Promise<User> => {
     const response = await authApi.login(email, password);

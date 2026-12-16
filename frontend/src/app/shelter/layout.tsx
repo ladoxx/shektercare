@@ -56,7 +56,7 @@ const navItems: NavItem[] = [
   { href: '/shelter/users', label: '사용자 관리', icon: Users, group: 'admin', roles: ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'] },
   { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, group: 'admin', roles: ['SUPER_ADMIN'] },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3, group: 'admin', permission: 'report_excel' },
-  { href: '/shelter/system', label: '시스템 관리', icon: Settings, group: 'admin', roles: ['SUPER_ADMIN', 'SHELTER_ADMIN'] },
+  { href: '/shelter/system', label: '시스템 관리', icon: Settings, group: 'admin', roles: ['SUPER_ADMIN'] },
   { href: '/shelter/profile', label: '내 프로필', icon: UserCircle, group: 'admin' },
 ];
 

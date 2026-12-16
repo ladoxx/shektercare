@@ -945,8 +945,52 @@ elif [ "$CHOICE" = "5" ]; then
       ok "Java 확인: $(java -version 2>&1 | head -1)"
     fi
 
+    # Android SDK 자동 확인 및 설치
+    ANDROID_SDK_DIR="${ANDROID_HOME:-/opt/android-sdk}"
+    if [ ! -d "$ANDROID_SDK_DIR/platforms/android-36" ] && [ ! -d "$ANDROID_SDK_DIR/platform-tools" ]; then
+      warn "Android SDK가 설치되어 있지 않습니다 ($ANDROID_SDK_DIR)."
+      read -p "지금 Android SDK (약 4GB)를 자동으로 설치하시겠습니까? (Y/n): " DO_SDK
+      if [[ ! "$DO_SDK" =~ ^[Nn]$ ]]; then
+        info "필수 유틸리티(unzip, wget) 설치 중..."
+        apt-get update -qq && apt-get install -y unzip wget 2>&1 | tail -3
+        mkdir -p "$ANDROID_SDK_DIR/cmdline-tools"
+        if [ ! -x "$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+          info "Android Command-line Tools 다운로드 중..."
+          wget -q "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -O /tmp/android-cmdline-tools.zip \
+            || err "Android Command-line Tools 다운로드 실패"
+          rm -rf "$ANDROID_SDK_DIR/cmdline-tools/latest" "$ANDROID_SDK_DIR/cmdline-tools/cmdline-tools"
+          unzip -q /tmp/android-cmdline-tools.zip -d "$ANDROID_SDK_DIR/cmdline-tools"
+          mv "$ANDROID_SDK_DIR/cmdline-tools/cmdline-tools" "$ANDROID_SDK_DIR/cmdline-tools/latest"
+          rm -f /tmp/android-cmdline-tools.zip
+        fi
+        export ANDROID_HOME="$ANDROID_SDK_DIR"
+        export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
+        export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+        info "Android SDK 라이선스 동의 및 필수 패키지 설치 중... (약 3~5분 소요)"
+        yes | sdkmanager --licenses >/dev/null 2>&1 || true
+        sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" 2>&1 | tail -10 \
+          || err "Android SDK 패키지 설치 실패"
+        if ! grep -q "ANDROID_HOME=" ~/.bashrc 2>/dev/null; then
+          echo "export ANDROID_HOME=$ANDROID_SDK_DIR" >> ~/.bashrc
+          echo 'export ANDROID_SDK_ROOT=$ANDROID_HOME' >> ~/.bashrc
+          echo 'export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"' >> ~/.bashrc
+        fi
+        ok "Android SDK 설치 완료: $ANDROID_SDK_DIR"
+      else
+        err "Android SDK가 필요합니다. 설치 후 다시 시도하세요."
+      fi
+    else
+      export ANDROID_HOME="$ANDROID_SDK_DIR"
+      export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
+      export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+      ok "Android SDK 확인: $ANDROID_SDK_DIR"
+    fi
+
     info "Expo prebuild 실행 중 (android 네이티브 프로젝트 생성)..."
     npx expo prebuild --platform android --clean 2>&1 | tail -10
+
+    # local.properties에 sdk.dir 명시 (Gradle SDK 경로 인식 보장)
+    echo "sdk.dir=$ANDROID_HOME" > "$MOBILE_DIR/android/local.properties"
 
     # Gradle 메모리(OOM 방지) 및 arm64-v8a 최적화 적용
     if [ -f "$MOBILE_DIR/android/gradle.properties" ]; then

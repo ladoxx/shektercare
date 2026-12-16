@@ -1,7 +1,8 @@
-import React from 'react';
-import { View, Text, Pressable, Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, Pressable, Platform, StyleSheet, Animated } from 'react-native';
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LayoutDashboard, Building2, PawPrint, Stethoscope, Settings2, HeartHandshake } from 'lucide-react-native';
 import { useAuth } from '../contexts/AuthContext';
@@ -74,23 +75,41 @@ function FloatingGlassTabBar({ state, descriptors, navigation }: BottomTabBarPro
     {
       backgroundColor: isDark
         ? Platform.OS === 'android'
-          ? 'rgba(17, 23, 54, 0.96)'
-          : 'rgba(17, 23, 54, 0.84)'
+          ? 'rgba(15, 20, 52, 0.90)'
+          : 'rgba(15, 20, 52, 0.78)'
         : Platform.OS === 'android'
-          ? 'rgba(255, 255, 255, 0.97)'
-          : 'rgba(255, 255, 255, 0.90)',
-      borderColor: colors.glassBorder,
+          ? 'rgba(255, 255, 255, 0.92)'
+          : 'rgba(255, 255, 255, 0.84)',
+      borderColor: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(45,48,130,0.14)',
     },
   ];
+
+  const specularLine = (
+    <LinearGradient
+      pointerEvents="none"
+      colors={
+        isDark
+          ? ['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.28)', 'rgba(45,212,191,0.22)', 'rgba(255,255,255,0.0)']
+          : ['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.95)', 'rgba(79,86,232,0.18)', 'rgba(255,255,255,0.0)']
+      }
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 0 }}
+      style={styles.specularTop}
+    />
+  );
 
   return (
     <View style={[styles.tabOuter, { bottom: bottomOffset }]} pointerEvents="box-none">
       {Platform.OS === 'ios' ? (
-        <BlurView intensity={isDark ? 65 : 80} tint={isDark ? 'dark' : 'light'} style={barStyle}>
+        <BlurView intensity={isDark ? 72 : 85} tint={isDark ? 'dark' : 'light'} style={barStyle}>
+          {specularLine}
           {tabItems}
         </BlurView>
       ) : (
-        <View style={barStyle}>{tabItems}</View>
+        <View style={barStyle}>
+          {specularLine}
+          {tabItems}
+        </View>
       )}
     </View>
   );
@@ -117,6 +136,17 @@ function TabItemButton({
   inactiveColor: string;
   pillBg: string;
 }) {
+  const scaleAnim = useRef(new Animated.Value(isFocused ? 1.05 : 1)).current;
+
+  useEffect(() => {
+    Animated.spring(scaleAnim, {
+      toValue: isFocused ? 1.06 : 1,
+      speed: 32,
+      bounciness: 8,
+      useNativeDriver: true,
+    }).start();
+  }, [isFocused]);
+
   const iconColor = isFocused ? activeColor : inactiveColor;
   const IconComp =
     routeName === 'Dashboard'
@@ -137,10 +167,15 @@ function TabItemButton({
       hitSlop={6}
       style={({ pressed }) => [styles.tabBtn, pressed && { opacity: 0.78 }]}
     >
-      <View
+      <Animated.View
         style={[
           styles.tabPill,
-          isFocused && { backgroundColor: pillBg },
+          isFocused && {
+            backgroundColor: pillBg,
+            borderWidth: 1,
+            borderColor: 'rgba(129, 140, 248, 0.32)',
+          },
+          { transform: [{ scale: scaleAnim }] },
         ]}
       >
         <IconComp size={20} color={iconColor} strokeWidth={isFocused ? 2.4 : 1.9} />
@@ -153,7 +188,7 @@ function TabItemButton({
         >
           {label}
         </Text>
-      </View>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -226,7 +261,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderRadius: 26,
+    borderRadius: 28,
     borderWidth: 1,
     paddingHorizontal: 6,
     paddingVertical: 6,
@@ -239,9 +274,17 @@ const styles = StyleSheet.create({
         shadowRadius: 20,
       },
       android: {
-        elevation: 12,
+        elevation: 14,
       },
     }),
+  },
+  specularTop: {
+    position: 'absolute',
+    top: 0,
+    left: 22,
+    right: 22,
+    height: 1.5,
+    borderRadius: 1,
   },
   tabBtn: {
     flex: 1,

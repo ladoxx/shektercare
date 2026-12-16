@@ -117,6 +117,10 @@ export default function DashboardScreen() {
       ]
     : [];
 
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour < 12 ? '좋은 아침이에요' : hour < 18 ? '활기찬 오후예요' : '오늘도 수고 많으셨어요';
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <ScrollView
@@ -138,7 +142,7 @@ export default function DashboardScreen() {
                 <Sparkles size={12} color="#2dd4bf" />
                 <Text style={styles.rolePillText}>{getRoleLabel(user?.role || '')}</Text>
               </View>
-              <Text style={styles.greeting}>안녕하세요, {user?.name || '관리자'}님</Text>
+              <Text style={styles.greeting}>{timeGreeting}, {user?.name || '관리자'}님</Text>
               <Text style={styles.subGreeting}>
                 {user?.shelter?.name ? `${user.shelter.name} · ` : ''}CARE 보호소 통합 운영 현황
               </Text>

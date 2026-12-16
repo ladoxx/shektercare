@@ -1,15 +1,12 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleProp, ViewStyle, View } from 'react-native';
-import Animated, {
-  FadeInDown,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
-  withTiming,
+import React, { useEffect, useRef } from 'react';
+import {
+  Pressable,
+  StyleProp,
+  ViewStyle,
+  View,
+  Animated,
   Easing,
-} from 'react-native-reanimated';
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 export function hapticTap(type: 'light' | 'medium' | 'success' | 'warning' = 'light') {
@@ -28,8 +25,6 @@ export function hapticTap(type: 'light' | 'medium' | 'success' | 'warning' = 'li
   }
 }
 
-const AnimatedPressableBase = Animated.createAnimatedComponent(Pressable);
-
 interface SpringPressableProps {
   children: React.ReactNode;
   onPress?: () => void;
@@ -39,6 +34,9 @@ interface SpringPressableProps {
   scaleTo?: number;
 }
 
+/**
+ * 60fps Native-Driver tactile pressable (zero Reanimated worklet overhead on Android lists)
+ */
 export function SpringPressable({
   children,
   onPress,
@@ -47,32 +45,79 @@ export function SpringPressable({
   haptic = 'light',
   scaleTo = 0.96,
 }: SpringPressableProps) {
-  const scale = useSharedValue(1);
+  const scale = useRef(new Animated.Value(1)).current;
 
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  const handlePressIn = () => {
+    Animated.spring(scale, {
+      toValue: scaleTo,
+      useNativeDriver: true,
+      speed: 45,
+      bounciness: 4,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 35,
+      bounciness: 6,
+    }).start();
+  };
 
   return (
-    <AnimatedPressableBase
+    <Pressable
       disabled={disabled}
-      onPressIn={() => {
-        scale.value = withSpring(scaleTo, { damping: 16, stiffness: 320 });
-      }}
-      onPressOut={() => {
-        scale.value = withSpring(1, { damping: 14, stiffness: 280 });
-      }}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       onPress={() => {
         if (haptic !== 'none') hapticTap(haptic);
         onPress?.();
       }}
-      style={[animStyle, style]}
     >
-      {children}
-    </AnimatedPressableBase>
+      <Animated.View style={[{ transform: [{ scale }] }, style]}>
+        {children}
+      </Animated.View>
+    </Pressable>
   );
 }
 
+/**
+ * Ultra-fast pressable for long FlatLists (zero Animated node allocation per row)
+ */
+export function FastRowPressable({
+  children,
+  onPress,
+  disabled,
+  style,
+  haptic = 'light',
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  haptic?: 'light' | 'medium' | 'none';
+}) {
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={() => {
+        if (haptic !== 'none') hapticTap(haptic);
+        onPress?.();
+      }}
+      style={({ pressed }) => [
+        style,
+        pressed && { opacity: 0.84, transform: [{ scale: 0.985 }] },
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/**
+ * GPU-only entrance animation for hero & section cards (useNativeDriver: true)
+ */
 export function FadeSlideIn({
   children,
   index = 0,
@@ -82,58 +127,70 @@ export function FadeSlideIn({
   index?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const delay = Math.min(index * 55, 330);
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(16)).current;
+
+  useEffect(() => {
+    const delay = Math.min(index * 45, 220);
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 280,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 320,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
   return (
-    <Animated.View
-      entering={FadeInDown.delay(delay).springify().damping(18).stiffness(160)}
-      style={style}
-    >
+    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
       {children}
     </Animated.View>
   );
 }
 
+/**
+ * Lightweight glowing status dot (native driver pulse)
+ */
 export function PulseDot({ color = '#f43f5e', size = 8 }: { color?: string; size?: number }) {
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(0.8);
+  const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    scale.value = withRepeat(
-      withSequence(
-        withTiming(1.9, { duration: 950, easing: Easing.out(Easing.quad) }),
-        withTiming(1, { duration: 100 })
-      ),
-      -1,
-      false
+    const loop = Animated.loop(
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      })
     );
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0, { duration: 950, easing: Easing.out(Easing.quad) }),
-        withTiming(0.8, { duration: 100 })
-      ),
-      -1,
-      false
-    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
-  const ringStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
+  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [1, 2.0] });
+  const opacity = anim.interpolate({ inputRange: [0, 0.75, 1], outputRange: [0.75, 0.15, 0] });
 
   return (
     <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
       <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: color,
-          },
-          ringStyle,
-        ]}
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          transform: [{ scale }],
+          opacity,
+        }}
       />
       <View
         style={{
@@ -160,22 +217,28 @@ export function ShimmerBlock({
   isDark?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const opacity = useSharedValue(0.35);
+  const opacity = useRef(new Animated.Value(0.38)).current;
 
   useEffect(() => {
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.75, { duration: 750, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.35, { duration: 750, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      true
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 0.78,
+          duration: 700,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 0.38,
+          duration: 700,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
     );
+    loop.start();
+    return () => loop.stop();
   }, []);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
 
   return (
     <Animated.View
@@ -185,69 +248,70 @@ export function ShimmerBlock({
           height,
           borderRadius,
           backgroundColor: isDark ? '#253064' : '#dde1f0',
+          opacity,
         },
-        animStyle,
         style,
       ]}
     />
   );
 }
 
+/**
+ * Smooth GPU-composited floating ambient orbs for hero headers
+ */
 export function AmbientOrbs() {
-  const orb1Y = useSharedValue(0);
-  const orb2Y = useSharedValue(0);
+  const orb1 = useRef(new Animated.Value(0)).current;
+  const orb2 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    orb1Y.value = withRepeat(
-      withSequence(
-        withTiming(-18, { duration: 4200, easing: Easing.inOut(Easing.sin) }),
-        withTiming(18, { duration: 4200, easing: Easing.inOut(Easing.sin) })
-      ),
-      -1,
-      true
+    const l1 = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orb1, { toValue: 1, duration: 4200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(orb1, { toValue: 0, duration: 4200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])
     );
-    orb2Y.value = withRepeat(
-      withSequence(
-        withTiming(22, { duration: 5200, easing: Easing.inOut(Easing.sin) }),
-        withTiming(-22, { duration: 5200, easing: Easing.inOut(Easing.sin) })
-      ),
-      -1,
-      true
+    const l2 = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orb2, { toValue: 1, duration: 5400, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(orb2, { toValue: 0, duration: 5400, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])
     );
+    l1.start();
+    l2.start();
+    return () => {
+      l1.stop();
+      l2.stop();
+    };
   }, []);
 
-  const s1 = useAnimatedStyle(() => ({ transform: [{ translateY: orb1Y.value }] }));
-  const s2 = useAnimatedStyle(() => ({ transform: [{ translateY: orb2Y.value }] }));
+  const y1 = orb1.interpolate({ inputRange: [0, 1], outputRange: [-14, 14] });
+  const y2 = orb2.interpolate({ inputRange: [0, 1], outputRange: [16, -16] });
 
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' }}>
       <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            top: -80,
-            right: -60,
-            width: 260,
-            height: 260,
-            borderRadius: 130,
-            backgroundColor: 'rgba(129, 140, 248, 0.24)',
-          },
-          s1,
-        ]}
+        style={{
+          position: 'absolute',
+          top: -75,
+          right: -55,
+          width: 240,
+          height: 240,
+          borderRadius: 120,
+          backgroundColor: 'rgba(129, 140, 248, 0.24)',
+          transform: [{ translateY: y1 }],
+        }}
       />
       <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            bottom: -90,
-            left: -70,
-            width: 280,
-            height: 280,
-            borderRadius: 140,
-            backgroundColor: 'rgba(45, 212, 191, 0.16)',
-          },
-          s2,
-        ]}
+        style={{
+          position: 'absolute',
+          bottom: -85,
+          left: -65,
+          width: 250,
+          height: 250,
+          borderRadius: 125,
+          backgroundColor: 'rgba(45, 212, 191, 0.16)',
+          transform: [{ translateY: y2 }],
+        }}
       />
     </View>
   );

@@ -18,7 +18,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Dog } from '../../types';
 import {
-  FadeSlideIn,
+  FastRowPressable,
   ShimmerBlock,
   SpringPressable,
 } from '../../components/ui/AnimatedPrimitives';
@@ -153,32 +153,30 @@ export default function AdoptionListScreen() {
               </Text>
             </View>
           }
-          renderItem={({ item, index }) => {
+          renderItem={({ item }) => {
             const photo = resolveMediaUrl(item.photo || item.photoUrl);
             return (
-              <FadeSlideIn index={Math.min(index, 8)}>
-                <SpringPressable
-                  onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id }, initial: false })}
-                  style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                >
-                  {photo ? (
-                    <Image source={{ uri: photo }} style={styles.photo} />
-                  ) : (
-                    <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
-                      <PawPrint size={22} color={colors.textMuted} />
-                    </View>
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.name, { color: colors.text }]}>{item.name}</Text>
-                    <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
-                      {[item.shelter?.name, item.breed, item.gender === 'MALE' ? '수컷' : '암컷']
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
+              <FastRowPressable
+                onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id }, initial: false })}
+                style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                {photo ? (
+                  <Image source={{ uri: photo }} style={styles.photo} />
+                ) : (
+                  <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
+                    <PawPrint size={22} color={colors.textMuted} />
                   </View>
-                  <ChevronRight size={18} color={colors.textMuted} />
-                </SpringPressable>
-              </FadeSlideIn>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.name, { color: colors.text }]}>{item.name}</Text>
+                  <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                    {[item.shelter?.name, item.breed, item.gender === 'MALE' ? '수컷' : '암컷']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textMuted} />
+              </FastRowPressable>
             );
           }}
         />

@@ -7,6 +7,7 @@ import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import PhotoPickerSheet from './src/components/ui/PhotoPickerSheet';
 import AppUpdateModal from './src/components/ui/AppUpdateModal';
+import WelcomeSplash from './src/components/ui/WelcomeSplash';
 
 function ThemedApp() {
   const { isDark, colors } = useTheme();
@@ -18,6 +19,7 @@ function ThemedApp() {
           <RootNavigator />
           <PhotoPickerSheet />
           <AppUpdateModal />
+          <WelcomeSplash />
         </AuthProvider>
       </FontSizeProvider>
     </>

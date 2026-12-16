@@ -567,8 +567,8 @@ interface MobileVersionConfig {
 }
 
 const DEFAULT_MOBILE_VERSION: MobileVersionConfig = {
-  version: '2.1.0',
-  releaseNotes: '역할·권한별 동적 하단 메뉴, 웹과 동일한 관리자 메뉴(사용자 관리·권한·보고서·시스템·앱 배포), 실시간 권한 동기화가 추가되었습니다.',
+  version: '2.2.0',
+  releaseNotes: '안드로이드 60fps 성능 최적화(끊김 제거), 웰컴 스플래시 애니메이션, 리퀴드 글래스 하단 바 및 부드러운 화면 전환이 적용되었습니다.',
   downloadUrl: 'https://carekorea.cloud/CARE-v2.apk',
   forceUpdate: false,
 };

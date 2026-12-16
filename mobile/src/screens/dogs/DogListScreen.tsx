@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, memo } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Image,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,8 +21,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Dog, Shelter } from '../../types';
 import {
-  FadeSlideIn,
-  PulseDot,
+  FastRowPressable,
   ShimmerBlock,
   SpringPressable,
 } from '../../components/ui/AnimatedPrimitives';
@@ -52,18 +52,24 @@ export default function DogListScreen() {
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [shelterFilter, setShelterFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const canCreate = Boolean(permissions?.dog_create) || user?.role === 'SUPER_ADMIN';
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 220);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const loadDogs = useCallback(async () => {
     try {
       const params: any = { limit: 150 };
       if (statusFilter) params.status = statusFilter;
       if (shelterFilter) params.shelterId = shelterFilter;
-      if (search.trim()) params.search = search.trim();
+      if (debouncedSearch) params.search = debouncedSearch;
       const [res, shelterList] = await Promise.all([
         dogsApi.getAll(params),
         shelters.length > 0 ? Promise.resolve(shelters) : sheltersApi.getAll().catch(() => []),
@@ -76,7 +82,7 @@ export default function DogListScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [statusFilter, shelterFilter, search]);
+  }, [statusFilter, shelterFilter, debouncedSearch]);
 
   useFocusEffect(
     useCallback(() => {
@@ -205,6 +211,10 @@ export default function DogListScreen() {
         <FlatList
           data={dogs}
           keyExtractor={(item) => item.id}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 10 }}
           refreshControl={
             <RefreshControl
@@ -224,56 +234,72 @@ export default function DogListScreen() {
               </Text>
             </View>
           }
-          renderItem={({ item, index }) => {
-            const photo = resolveMediaUrl(item.photo || item.photoUrl);
-            const st = STATUS_META[item.status] || { label: item.status, color: '#64748b' };
-            return (
-              <FadeSlideIn index={Math.min(index, 8)}>
-                <SpringPressable
-                  onPress={() => navigation.navigate('DogDetail', { dogId: item.id })}
-                  style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                >
-                  {photo ? (
-                    <Image source={{ uri: photo }} style={styles.photo} />
-                  ) : (
-                    <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
-                      <PawPrint size={22} color={colors.textMuted} />
-                    </View>
-                  )}
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
-                        {item.name}
-                      </Text>
-                      <View style={[styles.badge, { backgroundColor: `${st.color}22` }]}>
-                        {item.status === 'HOSPITAL' && <PulseDot color={st.color} size={6} />}
-                        <Text style={{ fontSize: 10, fontWeight: '800', color: st.color }}>{st.label}</Text>
-                      </View>
-                      {item.specialCare && (
-                        <View style={[styles.badge, { backgroundColor: 'rgba(244,63,94,0.18)' }]}>
-                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#f43f5e' }}>특별</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text numberOfLines={1} style={{ fontSize: 12, color: colors.textMuted }}>
-                      {[item.breed || '품종 미상', item.gender === 'MALE' ? '수컷' : '암컷', item.age ? `${item.age}살` : '', item.weight ? `${item.weight}kg` : '']
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.brandLight, fontWeight: '600' }}>
-                      {item.shelter?.name || '보호소 미지정'}
-                    </Text>
-                  </View>
-                  <ChevronRight size={18} color={colors.textMuted} />
-                </SpringPressable>
-              </FadeSlideIn>
-            );
-          }}
+          renderItem={({ item }) => (
+            <DogRowCard
+              item={item}
+              colors={colors}
+              onPress={() => navigation.navigate('DogDetail', { dogId: item.id })}
+            />
+          )}
         />
       )}
     </View>
   );
 }
+
+const DogRowCard = memo(function DogRowCard({
+  item,
+  colors,
+  onPress,
+}: {
+  item: Dog;
+  colors: any;
+  onPress: () => void;
+}) {
+  const photo = resolveMediaUrl(item.photo || item.photoUrl);
+  const st = STATUS_META[item.status] || { label: item.status, color: '#64748b' };
+  return (
+    <FastRowPressable
+      onPress={onPress}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+    >
+      {photo ? (
+        <Image source={{ uri: photo }} style={styles.photo} />
+      ) : (
+        <View style={[styles.photo, { backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' }]}>
+          <PawPrint size={22} color={colors.textMuted} />
+        </View>
+      )}
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+            {item.name}
+          </Text>
+          <View style={[styles.badge, { backgroundColor: `${st.color}22` }]}>
+            {item.status === 'HOSPITAL' && (
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: st.color }} />
+            )}
+            <Text style={{ fontSize: 10, fontWeight: '800', color: st.color }}>{st.label}</Text>
+          </View>
+          {item.specialCare && (
+            <View style={[styles.badge, { backgroundColor: 'rgba(244,63,94,0.18)' }]}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: '#f43f5e' }}>특별</Text>
+            </View>
+          )}
+        </View>
+        <Text numberOfLines={1} style={{ fontSize: 12, color: colors.textMuted }}>
+          {[item.breed || '품종 미상', item.gender === 'MALE' ? '수컷' : '암컷', item.age ? `${item.age}살` : '', item.weight ? `${item.weight}kg` : '']
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
+        <Text numberOfLines={1} style={{ fontSize: 11, color: colors.brandLight, fontWeight: '600' }}>
+          {item.shelter?.name || '보호소 미지정'}
+        </Text>
+      </View>
+      <ChevronRight size={18} color={colors.textMuted} />
+    </FastRowPressable>
+  );
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1 },

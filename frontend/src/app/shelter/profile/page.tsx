@@ -2,9 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
-import { authApi } from '@/lib/api';
-import { contentApi } from '@/lib/api';
-import { Eye, EyeOff, KeyRound, User, Pencil } from 'lucide-react';
+import api, { authApi, contentApi } from '@/lib/api';
+import { Eye, EyeOff, KeyRound, User, Pencil, Smartphone, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const DEFAULT_ROLE_LABELS: Record<string, string> = {
@@ -33,6 +32,15 @@ export default function ProfilePage() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
+  // 모바일 앱 다운로드 정보 (SUPER_ADMIN이 시스템 관리에서 설정)
+  const [mobileApp, setMobileApp] = useState<{
+    version?: string;
+    releaseNotes?: string;
+    downloadUrl?: string;
+    iosUrl?: string;
+    showDownloadSection?: boolean;
+  } | null>(null);
+
   useEffect(() => {
     contentApi.getAll().then((data: any) => {
       const raw = (data.content || []).find((c: any) => c.section === 'app_settings');
@@ -42,6 +50,10 @@ export default function ProfilePage() {
           if (parsed.roleLabels) setRoleLabels({ ...DEFAULT_ROLE_LABELS, ...parsed.roleLabels });
         } catch {}
       }
+    }).catch(() => {});
+
+    api.get('/system/mobile-version').then((res) => {
+      if (res.data) setMobileApp(res.data);
     }).catch(() => {});
   }, []);
 
@@ -246,6 +258,55 @@ export default function ProfilePage() {
           </button>
         </form>
       </div>
+
+      {/* CARE 모바일 앱 다운로드 */}
+      {mobileApp?.showDownloadSection !== false && (mobileApp?.downloadUrl || mobileApp?.iosUrl) && (
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#23266d] to-[#14b8a6] text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h2 className="font-semibold text-gray-900">CARE 모바일 앱 다운로드</h2>
+                {mobileApp.version && (
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                    v{mobileApp.version}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 mt-0.5">
+                {mobileApp.releaseNotes || '직원 · 관리자 전용 보호소 통합 관리 앱'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {mobileApp.downloadUrl && (
+              <a
+                href={mobileApp.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 min-w-[160px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#2d3082] hover:bg-[#1e2163] text-white text-sm font-semibold transition-colors shadow-sm"
+              >
+                <Download className="w-4 h-4" />
+                Android 앱 다운로드 (APK)
+              </a>
+            )}
+            {mobileApp.iosUrl && (
+              <a
+                href={mobileApp.iosUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 min-w-[140px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gray-900 hover:bg-black text-white text-sm font-semibold transition-colors shadow-sm"
+              >
+                <Download className="w-4 h-4" />
+                iOS 다운로드
+              </a>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

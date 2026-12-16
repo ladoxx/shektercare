@@ -4,9 +4,9 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { PawPrint, Eye, EyeOff, LogIn, Smartphone, Download } from 'lucide-react';
+import { PawPrint, Eye, EyeOff, LogIn } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { contentApi } from '@/lib/api';
+import { contentApi } from '@/lib/api';
 
 const REMEMBER_KEY = 'remembered_email';
 
@@ -19,13 +19,6 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginPage, setLoginPage] = useState<{ title?: string; subtitle?: string; logoUrl?: string }>({});
-  const [mobileApp, setMobileApp] = useState<{
-    version?: string;
-    releaseNotes?: string;
-    downloadUrl?: string;
-    iosUrl?: string;
-    showDownloadSection?: boolean;
-  } | null>(null);
 
   // 저장된 이메일 불러오기 (보안상 비밀번호는 저장하지 않음)
   useEffect(() => {
@@ -44,10 +37,6 @@ export default function LoginPage() {
       if (item) {
         try { setLoginPage(JSON.parse(item.content || '{}')); } catch {}
       }
-    }).catch(() => {});
-
-    api.get('/system/mobile-version').then((res) => {
-      if (res.data) setMobileApp(res.data);
     }).catch(() => {});
   }, []);
 
@@ -175,54 +164,6 @@ export default function LoginPage() {
             </div>
           </form>
         </div>
-
-        {/* CARE 모바일 앱 다운로드 섹션 (최고 관리자가 시스템 관리에서 설정) */}
-        {mobileApp?.showDownloadSection !== false && (mobileApp?.downloadUrl || mobileApp?.iosUrl) && (
-          <div className="mt-4 bg-white/95 backdrop-blur-sm rounded-2xl shadow-lg border border-white/60 p-4">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#23266d] to-[#14b8a6] text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-                <Smartphone className="w-5 h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-bold text-gray-900">CARE 모바일 앱 다운로드</p>
-                  {mobileApp.version && (
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                      v{mobileApp.version}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-gray-500 truncate mt-0.5">
-                  {mobileApp.releaseNotes || '직원 · 관리자 전용 보호소 통합 관리 앱'}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {mobileApp.downloadUrl && (
-                <a
-                  href={mobileApp.downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 min-w-[140px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2d3082] hover:bg-[#1e2163] text-white text-xs font-bold transition-colors shadow-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  Android 앱 다운로드 (APK)
-                </a>
-              )}
-              {mobileApp.iosUrl && (
-                <a
-                  href={mobileApp.iosUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 min-w-[120px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold transition-colors shadow-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  iOS 다운로드
-                </a>
-              )}
-            </div>
-          </div>
-        )}
 
       </div>
     </div>

@@ -128,7 +128,7 @@ export default function HospitalListScreen() {
             return (
               <FadeSlideIn index={Math.min(index, 8)}>
                 <SpringPressable
-                  onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id } })}
+                  onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: item.id }, initial: false })}
                   style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 >
                   {photo ? (

@@ -393,7 +393,7 @@ export default function ShelterListScreen() {
                 return (
                   <FadeSlideIn key={dog.id} index={Math.min(idx + 1, 8)}>
                     <SpringPressable
-                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
+                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id }, initial: false })}
                       style={[styles.dogRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
                     >
                       {photo ? (

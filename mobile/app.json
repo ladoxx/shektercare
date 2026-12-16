@@ -2,7 +2,7 @@
   "expo": {
     "name": "CARE 보호소 관리",
     "slug": "care-shelter",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

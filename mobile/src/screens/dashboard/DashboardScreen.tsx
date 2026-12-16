@@ -103,17 +103,17 @@ export default function DashboardScreen() {
   const canViewShelter = Boolean(permissions?.cage_view) || isSuper;
   const goShelter = () =>
     isAdoptionTeam
-      ? navigation.navigate('Management', { screen: 'ShelterQuick' })
+      ? navigation.navigate('Management', { screen: 'ShelterQuick', initial: false })
       : navigation.navigate('Tab2');
 
   const statCards = stats
     ? [
         { label: '전체 보호소', value: stats.totalShelters ?? 0, icon: Building2, color: '#3b82f6', onPress: canViewShelter ? goShelter : undefined },
-        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', onPress: () => navigation.navigate('Dogs') },
-        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', onPress: () => navigation.navigate('Dogs') },
-        { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', onPress: canViewHospital ? () => navigation.navigate('Hospital') : undefined },
-        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', onPress: () => navigation.navigate('Dogs') },
-        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', onPress: () => navigation.navigate('Dogs') },
+        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
+        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
+        { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', onPress: canViewHospital ? () => navigation.navigate('Hospital', { screen: 'HospitalList' }) : undefined },
+        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
+        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', onPress: () => navigation.navigate('Dogs', { screen: 'DogList' }) },
       ]
     : [];
 
@@ -151,7 +151,7 @@ export default function DashboardScreen() {
           {/* Quick Actions Bar */}
           <View style={styles.quickRow}>
             <SpringPressable
-              onPress={() => navigation.navigate('Dogs', { screen: 'QRScan' })}
+              onPress={() => navigation.navigate('Dogs', { screen: 'QRScan', initial: false })}
               style={styles.quickBtn}
             >
               <QrCode size={18} color="#2dd4bf" />
@@ -159,7 +159,7 @@ export default function DashboardScreen() {
             </SpringPressable>
             {(permissions?.dog_create || user?.role === 'SUPER_ADMIN') && (
               <SpringPressable
-                onPress={() => navigation.navigate('Dogs', { screen: 'DogAdd' })}
+                onPress={() => navigation.navigate('Dogs', { screen: 'DogAdd', initial: false })}
                 style={styles.quickBtn}
               >
                 <PlusCircle size={18} color="#818cf8" />
@@ -310,7 +310,7 @@ export default function DashboardScreen() {
             <FadeSlideIn index={4} style={{ marginTop: 22 }}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>최근 등록 강아지</Text>
-                <SpringPressable onPress={() => navigation.navigate('Dogs')}>
+                <SpringPressable onPress={() => navigation.navigate('Dogs', { screen: 'DogList' })}>
                   <Text style={[styles.sectionMore, { color: colors.brandLight }]}>전체 보기 →</Text>
                 </SpringPressable>
               </View>
@@ -320,7 +320,7 @@ export default function DashboardScreen() {
                   return (
                     <SpringPressable
                       key={dog.id}
-                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id } })}
+                      onPress={() => navigation.navigate('Dogs', { screen: 'DogDetail', params: { dogId: dog.id }, initial: false })}
                       style={[
                         styles.dogChipCard,
                         { backgroundColor: colors.surface, borderColor: colors.border },

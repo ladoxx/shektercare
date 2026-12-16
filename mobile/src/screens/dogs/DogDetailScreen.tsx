@@ -467,56 +467,152 @@ export default function DogDetailScreen() {
             </View>
           </View>
 
-          {/* Name & Shelter Overlay */}
+          {/* Name, Status Badge & Shelter Overlay */}
           <View style={styles.heroBottom}>
-            <Text style={styles.heroName}>{dog.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={styles.heroName}>{dog.name}</Text>
+              <View
+                style={[
+                  styles.statusHeroBadge,
+                  {
+                    backgroundColor:
+                      dog.status === 'IN_SHELTER'
+                        ? 'rgba(34,197,94,0.28)'
+                        : dog.status === 'HOSPITAL'
+                        ? 'rgba(245,158,11,0.32)'
+                        : dog.status === 'FOSTER'
+                        ? 'rgba(168,85,247,0.32)'
+                        : dog.status === 'ADOPTED'
+                        ? 'rgba(59,130,246,0.32)'
+                        : 'rgba(100,116,139,0.45)',
+                    borderColor:
+                      dog.status === 'IN_SHELTER'
+                        ? 'rgba(74,222,128,0.55)'
+                        : dog.status === 'HOSPITAL'
+                        ? 'rgba(251,191,36,0.6)'
+                        : dog.status === 'FOSTER'
+                        ? 'rgba(192,132,252,0.6)'
+                        : dog.status === 'ADOPTED'
+                        ? 'rgba(96,165,250,0.6)'
+                        : 'rgba(148,163,184,0.5)',
+                  },
+                ]}
+              >
+                <Text style={styles.statusHeroText}>{STATUS_KR[dog.status] || dog.status}</Text>
+              </View>
+            </View>
             <Text style={styles.heroMeta}>
-              {[dog.shelter?.name, dog.breed, dog.gender === 'MALE' ? '수컷' : '암컷', dog.age ? `${dog.age}살` : '', dog.weight ? `${dog.weight}kg` : '']
-                .filter(Boolean)
-                .join(' · ')}
+              {[dog.shelter?.name, dog.breed].filter(Boolean).join(' · ')}
             </Text>
           </View>
         </View>
 
-        <View style={styles.content}>
-          {/* Quick Action Strip (Light/Dark safe colors) */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
-            {canEdit && (
-              <SpringPressable onPress={openEditModal} style={[styles.actionChip, { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}44` }]}>
-                <Pencil size={14} color={colors.brandLight} />
-                <Text style={{ color: isDark ? colors.brandLight : colors.brand, fontSize: 12, fontWeight: '700' }}>정보 수정</Text>
-              </SpringPressable>
-            )}
-            {canTransfer && (
-              <SpringPressable onPress={() => setShowTransfer(true)} style={[styles.actionChip, { backgroundColor: `${colors.blue}18`, borderColor: `${colors.blue}44` }]}>
-                <ArrowRightLeft size={14} color={colors.blue} />
-                <Text style={{ color: colors.blue, fontSize: 12, fontWeight: '700' }}>보호소 이동</Text>
-              </SpringPressable>
-            )}
-            {dog.status === 'HOSPITAL' && canDischarge ? (
-              <SpringPressable onPress={handleDischarge} style={[styles.actionChip, { backgroundColor: `${colors.green}18`, borderColor: `${colors.green}44` }]}>
-                <CheckCircle2 size={14} color={colors.green} />
-                <Text style={{ color: colors.green, fontSize: 12, fontWeight: '700' }}>퇴원 처리</Text>
-              </SpringPressable>
-            ) : canHospital && !['HOSPITAL', 'DECEASED', 'ADOPTED'].includes(dog.status) ? (
-              <SpringPressable onPress={() => setShowHospital(true)} style={[styles.actionChip, { backgroundColor: `${colors.amber}18`, borderColor: `${colors.amber}44` }]}>
-                <Stethoscope size={14} color={colors.amber} />
-                <Text style={{ color: colors.amber, fontSize: 12, fontWeight: '700' }}>병원 이동</Text>
-              </SpringPressable>
-            ) : null}
-            {canPortal && !['ADOPTED', 'DECEASED'].includes(dog.status) && (
-              <SpringPressable onPress={handleSendToPortal} style={[styles.actionChip, { backgroundColor: `${colors.purple}18`, borderColor: `${colors.purple}44` }]}>
-                <Globe size={14} color={colors.purple} />
-                <Text style={{ color: colors.purple, fontSize: 12, fontWeight: '700' }}>입양 포털 전송</Text>
-              </SpringPressable>
-            )}
-            {canDeceased && dog.status !== 'DECEASED' && (
-              <SpringPressable onPress={handleDeceased} style={[styles.actionChip, { backgroundColor: `${colors.red}16`, borderColor: `${colors.red}40` }]}>
-                <Skull size={14} color={colors.red} />
-                <Text style={{ color: colors.red, fontSize: 12, fontWeight: '700' }}>사망 처리</Text>
-              </SpringPressable>
-            )}
-          </ScrollView>
+        <View style={[styles.sheetBody, { backgroundColor: colors.bg }]}>
+          {/* 4-Column Quick Spec Bento Strip */}
+          <View style={styles.specRow}>
+            {[
+              { label: '성별', value: dog.gender === 'MALE' ? '수컷 ♂' : '암컷 ♀', accent: dog.gender === 'MALE' ? '#60a5fa' : '#f472b6' },
+              { label: '나이', value: dog.age ? `${dog.age}살` : '-', accent: '#818cf8' },
+              { label: '체중', value: dog.weight ? `${dog.weight}kg` : '-', accent: '#2dd4bf' },
+              { label: '중성화', value: dog.neutered ? '완료' : '미완료', accent: dog.neutered ? '#22c55e' : '#f59e0b' },
+            ].map((sp) => (
+              <View
+                key={sp.label}
+                style={[styles.specCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.textMuted }}>{sp.label}</Text>
+                <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '800', color: sp.accent, marginTop: 3 }}>
+                  {sp.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          {/* Organized Wrap Grid for ALL Action Buttons (Zero Cutoff!) */}
+          {(canEdit || canTransfer || canHospital || canDischarge || canPortal || canDeceased) && (
+            <View style={[styles.actionsCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.sectionMicroTitle, { color: colors.textMuted }]}>빠른 관리</Text>
+              <View style={styles.actionsGrid}>
+                {canEdit && (
+                  <SpringPressable
+                    onPress={openEditModal}
+                    style={[styles.actionTile, { backgroundColor: colors.brandSoft, borderColor: `${colors.brand}38` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.brand}26` }]}>
+                      <Pencil size={15} color={colors.brandLight} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: isDark ? '#e0e7ff' : colors.brand }]}>
+                      정보 수정
+                    </Text>
+                  </SpringPressable>
+                )}
+                {canTransfer && (
+                  <SpringPressable
+                    onPress={() => setShowTransfer(true)}
+                    style={[styles.actionTile, { backgroundColor: `${colors.blue}15`, borderColor: `${colors.blue}38` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.blue}24` }]}>
+                      <ArrowRightLeft size={15} color={colors.blue} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: colors.blue }]}>
+                      보호소 이동
+                    </Text>
+                  </SpringPressable>
+                )}
+                {dog.status === 'HOSPITAL' && canDischarge ? (
+                  <SpringPressable
+                    onPress={handleDischarge}
+                    style={[styles.actionTile, { backgroundColor: `${colors.green}15`, borderColor: `${colors.green}38` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.green}24` }]}>
+                      <CheckCircle2 size={15} color={colors.green} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: colors.green }]}>
+                      퇴원 처리
+                    </Text>
+                  </SpringPressable>
+                ) : canHospital && !['HOSPITAL', 'DECEASED', 'ADOPTED'].includes(dog.status) ? (
+                  <SpringPressable
+                    onPress={() => setShowHospital(true)}
+                    style={[styles.actionTile, { backgroundColor: `${colors.amber}15`, borderColor: `${colors.amber}38` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.amber}24` }]}>
+                      <Stethoscope size={15} color={colors.amber} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: colors.amber }]}>
+                      병원 이동
+                    </Text>
+                  </SpringPressable>
+                ) : null}
+                {canPortal && !['ADOPTED', 'DECEASED'].includes(dog.status) && (
+                  <SpringPressable
+                    onPress={handleSendToPortal}
+                    style={[styles.actionTile, { backgroundColor: `${colors.purple}15`, borderColor: `${colors.purple}38` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.purple}24` }]}>
+                      <Globe size={15} color={colors.purple} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: colors.purple }]}>
+                      입양 포털 전송
+                    </Text>
+                  </SpringPressable>
+                )}
+                {canDeceased && dog.status !== 'DECEASED' && (
+                  <SpringPressable
+                    onPress={handleDeceased}
+                    style={[styles.actionTile, { backgroundColor: `${colors.red}12`, borderColor: `${colors.red}35` }]}
+                  >
+                    <View style={[styles.actionTileIcon, { backgroundColor: `${colors.red}20` }]}>
+                      <Skull size={15} color={colors.red} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.actionTileText, { color: colors.red }]}>
+                      사망 처리
+                    </Text>
+                  </SpringPressable>
+                )}
+              </View>
+            </View>
+          )}
 
           {/* Foster Eligible Switch */}
           <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border, opacity: canToggleFoster ? 1 : 0.72 }]}>
@@ -830,21 +926,82 @@ const styles = StyleSheet.create({
   },
   heroBottom: {
     position: 'absolute',
-    bottom: 18,
+    bottom: 34,
     left: 18,
     right: 18,
   },
-  heroName: { fontSize: 28, fontWeight: '800', color: '#fff' },
-  heroMeta: { fontSize: 13, color: 'rgba(224,231,255,0.88)', marginTop: 3 },
-  content: { padding: 16 },
-  actionChip: {
+  heroName: { fontSize: 28, fontWeight: '900', color: '#fff', letterSpacing: -0.5 },
+  heroMeta: { fontSize: 13, color: 'rgba(224,231,255,0.88)', marginTop: 4, fontWeight: '600' },
+  statusHeroBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  statusHeroText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  sheetBody: {
+    marginTop: -20,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 16,
+    paddingTop: 18,
+  },
+  specRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  specCard: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  actionsCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 13,
+    marginBottom: 14,
+  },
+  sectionMicroTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    marginBottom: 10,
+  },
+  actionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  actionTile: {
+    width: '48.6%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
+    gap: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
+  },
+  actionTileIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionTileText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    flex: 1,
   },
   switchRow: {
     flexDirection: 'row',

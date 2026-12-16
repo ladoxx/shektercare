@@ -35,9 +35,15 @@ export default function HospitalListScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const canViewHospital = Boolean(permissions?.hospital_view) || user?.role === 'SUPER_ADMIN';
   const canDischarge = Boolean(permissions?.hospital_discharge) || user?.role === 'SUPER_ADMIN';
 
   const loadHospital = useCallback(async () => {
+    if (!canViewHospital) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const res = await dogsApi.getHospitalList();
       setDogs(Array.isArray(res) ? res : res?.dogs || []);
@@ -45,7 +51,7 @@ export default function HospitalListScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [canViewHospital]);
 
   useFocusEffect(
     useCallback(() => {

@@ -96,14 +96,24 @@ export default function DashboardScreen() {
     loadData();
   };
 
+  const isSuper = user?.role === 'SUPER_ADMIN';
+  const isAdoptionTeam = user?.role === 'ADOPTION_TEAM';
+  const canViewHospital = Boolean(permissions?.hospital_view) || isSuper;
+  const canViewPortal = Boolean(permissions?.adopt_portal_view) || isSuper;
+  const canViewShelter = Boolean(permissions?.cage_view) || isSuper;
+  const goShelter = () =>
+    isAdoptionTeam
+      ? navigation.navigate('Management', { screen: 'ShelterQuick' })
+      : navigation.navigate('Tab2');
+
   const statCards = stats
     ? [
-        { label: '전체 보호소', value: stats.totalShelters ?? 0, icon: Building2, color: '#3b82f6', tab: 'Tab2' },
-        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', tab: 'Dogs' },
-        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', tab: 'Dogs' },
-        { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', tab: 'Hospital' },
-        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', tab: 'Dogs' },
-        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', tab: 'Dogs' },
+        { label: '전체 보호소', value: stats.totalShelters ?? 0, icon: Building2, color: '#3b82f6', onPress: canViewShelter ? goShelter : undefined },
+        { label: '전체 강아지', value: stats.totalDogs ?? 0, icon: PawPrint, color: '#22c55e', onPress: () => navigation.navigate('Dogs') },
+        { label: '보호 중', value: stats.inShelterDogs ?? 0, icon: ShieldCheck, color: '#14b8a6', onPress: () => navigation.navigate('Dogs') },
+        { label: '병원 입원', value: stats.hospitalDogs ?? 0, icon: Stethoscope, color: '#f59e0b', onPress: canViewHospital ? () => navigation.navigate('Hospital') : undefined },
+        { label: '임시 보호', value: stats.fosterDogs ?? 0, icon: HandHeart, color: '#a855f7', onPress: () => navigation.navigate('Dogs') },
+        { label: '입양 완료', value: stats.adoptedDogs ?? 0, icon: Heart, color: '#f43f5e', onPress: () => navigation.navigate('Dogs') },
       ]
     : [];
 
@@ -156,29 +166,33 @@ export default function DashboardScreen() {
                 <Text style={styles.quickLabel}>강아지 등록</Text>
               </SpringPressable>
             )}
-            <SpringPressable
-              onPress={() => navigation.navigate('Tab2')}
-              style={styles.quickBtn}
-            >
-              <Pill size={18} color="#fbbf24" />
-              <Text style={styles.quickLabel}>투약 일정</Text>
-            </SpringPressable>
-            <SpringPressable
-              onPress={() => navigation.navigate('Hospital')}
-              style={styles.quickBtn}
-            >
-              <Stethoscope size={18} color="#fb7185" />
-              <Text style={styles.quickLabel}>병원 현황</Text>
-            </SpringPressable>
+            {canViewShelter && (
+              <SpringPressable
+                onPress={goShelter}
+                style={styles.quickBtn}
+              >
+                <Pill size={18} color="#fbbf24" />
+                <Text style={styles.quickLabel}>투약 일정</Text>
+              </SpringPressable>
+            )}
+            {canViewHospital && (
+              <SpringPressable
+                onPress={() => navigation.navigate('Hospital')}
+                style={styles.quickBtn}
+              >
+                <Stethoscope size={18} color="#fb7185" />
+                <Text style={styles.quickLabel}>병원 현황</Text>
+              </SpringPressable>
+            )}
           </View>
         </LinearGradient>
 
         <View style={styles.body}>
           {/* Urgent Medication Alert Banner */}
-          {urgentMeds.length > 0 && (
+          {canViewShelter && urgentMeds.length > 0 && (
             <FadeSlideIn index={0}>
               <SpringPressable
-                onPress={() => navigation.navigate('Tab2')}
+                onPress={goShelter}
                 style={[
                   styles.alertBanner,
                   {
@@ -228,7 +242,8 @@ export default function DashboardScreen() {
                 return (
                   <FadeSlideIn key={c.label} index={idx} style={{ width: '48%' }}>
                     <SpringPressable
-                      onPress={() => navigation.navigate(c.tab)}
+                      onPress={c.onPress}
+                      disabled={!c.onPress}
                       style={[
                         styles.statCard,
                         { backgroundColor: colors.surface, borderColor: colors.border },
@@ -246,8 +261,8 @@ export default function DashboardScreen() {
             </View>
           )}
 
-          {/* Adopt Portal Summary Card */}
-          {stats?.adoptPortal && (
+          {/* Adopt Portal Summary Card (only for roles with adopt_portal_view) */}
+          {canViewPortal && stats?.adoptPortal && (
             <FadeSlideIn index={3}>
               <LinearGradient
                 colors={isDark ? ['#1f2559', '#2b2459'] : ['#eef0fb', '#f5f3ff']}

@@ -32,5 +32,9 @@ Thumbs.db
 
 # Generated files
 *.pdf
+*.apk
 frontend/tsconfig.tsbuildinfo
 excel_import/
+mobile/node_modules/
+mobile/android/
+mobile/ios/

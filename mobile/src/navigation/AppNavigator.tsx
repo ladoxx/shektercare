@@ -132,23 +132,27 @@ function TabItemButton({
 }
 
 export default function AppNavigator() {
-  const { user } = useAuth();
+  const { user, permissions } = useAuth();
   const role = user?.role || '';
+  const isSuper = role === UserRole.SUPER_ADMIN;
   const isAdoptionTeam = role === UserRole.ADOPTION_TEAM;
+  const canViewHospital = Boolean(permissions?.hospital_view) || isSuper;
 
   const tab2Component = isAdoptionTeam ? AdoptionStackNavigator : ShelterStackNavigator;
   const tab2Label = isAdoptionTeam ? '입양 관리' : '보호소';
 
   return (
     <Tab.Navigator
-      key={role}
+      key={`${role}_${canViewHospital}`}
       tabBar={(props) => <FloatingGlassTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: '대시보드' }} />
       <Tab.Screen name="Tab2" component={tab2Component} options={{ tabBarLabel: tab2Label }} />
       <Tab.Screen name="Dogs" component={DogStackNavigator} options={{ tabBarLabel: '강아지' }} />
-      <Tab.Screen name="Hospital" component={HospitalStackNavigator} options={{ tabBarLabel: '병원' }} />
+      {canViewHospital && (
+        <Tab.Screen name="Hospital" component={HospitalStackNavigator} options={{ tabBarLabel: '병원' }} />
+      )}
       <Tab.Screen name="Management" component={ManagementStackNavigator} options={{ tabBarLabel: '관리' }} />
     </Tab.Navigator>
   );

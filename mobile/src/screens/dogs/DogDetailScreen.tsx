@@ -87,6 +87,7 @@ export default function DogDetailScreen() {
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [tab, setTab] = useState<'info' | 'medical'>('info');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
@@ -128,17 +129,18 @@ export default function DogDetailScreen() {
   });
 
   const loadAll = useCallback(async () => {
+    setLoadError(null);
     try {
-      const [dogData, medData, shelterList] = await Promise.all([
+      const [dogData, shelterList] = await Promise.all([
         dogsApi.getById(dogId),
-        dogsApi.getHospitalRecords(dogId).catch(() => []),
         sheltersApi.getAll().catch(() => []),
       ]);
       setDog(dogData);
-      setRecords(Array.isArray(medData) ? medData : medData?.records || []);
+      setRecords(Array.isArray(dogData?.hospitalRecords) ? dogData.hospitalRecords : []);
       setShelters(Array.isArray(shelterList) ? shelterList : []);
-    } catch {
-      Alert.alert('오류', '강아지 정보를 불러오지 못했습니다.');
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || '강아지 정보를 불러올 권한이 없거나 찾을 수 없습니다.';
+      setLoadError(msg);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -374,7 +376,7 @@ export default function DogDetailScreen() {
     ]);
   };
 
-  if (loading || !dog) {
+  if (loading) {
     return (
       <View style={[styles.root, { backgroundColor: colors.bg, padding: 20, paddingTop: insets.top + 20, gap: 14 }]}>
         <ShimmerBlock height={240} borderRadius={24} isDark={isDark} />
@@ -384,15 +386,32 @@ export default function DogDetailScreen() {
     );
   }
 
+  if (!dog) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center', padding: 28, gap: 14 }]}>
+        <PawPrint size={42} color={colors.textMuted} />
+        <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800', textAlign: 'center' }}>
+          {loadError || '강아지 정보를 불러올 수 없습니다.'}
+        </Text>
+        <SpringPressable onPress={() => navigation.goBack()} style={[styles.saveBtn, { backgroundColor: colors.brand, paddingHorizontal: 28 }]}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>돌아가기</Text>
+        </SpringPressable>
+      </View>
+    );
+  }
+
   const photoUrl = resolveMediaUrl(dog.photo || dog.photoUrl);
   const isSuper = user?.role === 'SUPER_ADMIN';
   const canEdit = Boolean(permissions?.dog_edit) || isSuper;
-  const canTransfer = Boolean(permissions?.cage_transfer) || isSuper;
+  const canTransfer = (Boolean(permissions?.cage_transfer) || isSuper) && shelters.length > 1;
+  const canViewHospital = Boolean(permissions?.hospital_view) || isSuper;
   const canHospital = Boolean(permissions?.hospital_admit) || isSuper;
   const canDischarge = Boolean(permissions?.hospital_discharge) || isSuper;
   const canMedicalNotes = Boolean(permissions?.hospital_notes) || isSuper;
   const canPortal = Boolean(permissions?.adopt_portal_manage) || isSuper;
-  const canPhoto = Boolean(permissions?.dog_photo) || isSuper;
+  const canPhoto = (Boolean(permissions?.dog_photo) && Boolean(permissions?.dog_edit)) || isSuper;
+  const canToggleFoster = Boolean(permissions?.foster_eligible_toggle) || isSuper;
+  const canDeceased = ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'].includes(user?.role || '');
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -479,19 +498,19 @@ export default function DogDetailScreen() {
                 <CheckCircle2 size={14} color={colors.green} />
                 <Text style={{ color: colors.green, fontSize: 12, fontWeight: '700' }}>퇴원 처리</Text>
               </SpringPressable>
-            ) : canHospital ? (
+            ) : canHospital && !['HOSPITAL', 'DECEASED', 'ADOPTED'].includes(dog.status) ? (
               <SpringPressable onPress={() => setShowHospital(true)} style={[styles.actionChip, { backgroundColor: `${colors.amber}18`, borderColor: `${colors.amber}44` }]}>
                 <Stethoscope size={14} color={colors.amber} />
                 <Text style={{ color: colors.amber, fontSize: 12, fontWeight: '700' }}>병원 이동</Text>
               </SpringPressable>
             ) : null}
-            {canPortal && (
+            {canPortal && !['ADOPTED', 'DECEASED'].includes(dog.status) && (
               <SpringPressable onPress={handleSendToPortal} style={[styles.actionChip, { backgroundColor: `${colors.purple}18`, borderColor: `${colors.purple}44` }]}>
                 <Globe size={14} color={colors.purple} />
                 <Text style={{ color: colors.purple, fontSize: 12, fontWeight: '700' }}>입양 포털 전송</Text>
               </SpringPressable>
             )}
-            {dog.status !== 'DECEASED' && (
+            {canDeceased && dog.status !== 'DECEASED' && (
               <SpringPressable onPress={handleDeceased} style={[styles.actionChip, { backgroundColor: `${colors.red}16`, borderColor: `${colors.red}40` }]}>
                 <Skull size={14} color={colors.red} />
                 <Text style={{ color: colors.red, fontSize: 12, fontWeight: '700' }}>사망 처리</Text>
@@ -500,15 +519,16 @@ export default function DogDetailScreen() {
           </ScrollView>
 
           {/* Foster Eligible Switch */}
-          <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.switchRow, { backgroundColor: colors.surface, borderColor: colors.border, opacity: canToggleFoster ? 1 : 0.72 }]}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>임시 보호 가능</Text>
               <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 1 }}>
-                임시보호 모집 가능 대상으로 표시합니다
+                {canToggleFoster ? '임시보호 모집 가능 대상으로 표시합니다' : '조회 전용 (권한 필요)'}
               </Text>
             </View>
             <Switch
               value={Boolean(dog.fosterEligible)}
+              disabled={!canToggleFoster}
               onValueChange={handleToggleFoster}
               trackColor={{ false: colors.surface2, true: '#14b8a6' }}
               thumbColor="#fff"
@@ -516,19 +536,21 @@ export default function DogDetailScreen() {
           </View>
 
           {/* Segmented Tab Switcher */}
-          <View style={[styles.segWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {(['info', 'medical'] as const).map((t) => (
-              <SpringPressable
-                key={t}
-                onPress={() => setTab(t)}
-                style={[styles.segBtn, tab === t && { backgroundColor: colors.brand }]}
-              >
-                <Text style={{ fontSize: 13, fontWeight: '700', color: tab === t ? '#fff' : colors.textMuted }}>
-                  {t === 'info' ? '기본 정보' : `병원 · 검사 (${records.length})`}
-                </Text>
-              </SpringPressable>
-            ))}
-          </View>
+          {canViewHospital && (
+            <View style={[styles.segWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {(['info', 'medical'] as const).map((t) => (
+                <SpringPressable
+                  key={t}
+                  onPress={() => setTab(t)}
+                  style={[styles.segBtn, tab === t && { backgroundColor: colors.brand }]}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: tab === t ? '#fff' : colors.textMuted }}>
+                    {t === 'info' ? '기본 정보' : `병원 · 검사 (${records.length})`}
+                  </Text>
+                </SpringPressable>
+              ))}
+            </View>
+          )}
 
           {tab === 'info' ? (
             <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>

@@ -46,14 +46,18 @@ export default function ManagementScreen() {
     biometricAvailable,
     biometricEnabled,
     setBiometricEnabled,
+    refreshPermissions,
     logout,
   } = useAuth();
   const { colors, mode, setMode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
-  const canViewPortal = Boolean(permissions?.adopt_portal_view) || user?.role === 'SUPER_ADMIN';
-  const canManagePortal = Boolean(permissions?.adopt_portal_manage) || user?.role === 'SUPER_ADMIN';
+  const isSuper = user?.role === 'SUPER_ADMIN';
+  const canViewPortal = Boolean(permissions?.adopt_portal_view) || isSuper;
+  const canManagePortal = Boolean(permissions?.adopt_portal_manage) || isSuper;
+  const canViewAdoption = Boolean(permissions?.adoption_view) || isSuper;
+  const canViewShelter = Boolean(permissions?.cage_view) || isSuper;
   const [applications, setApplications] = useState<AdoptApplication[]>([]);
   const [selectedApp, setSelectedApp] = useState<AdoptApplication | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -61,14 +65,16 @@ export default function ManagementScreen() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const loadPortal = useCallback(async () => {
-    if (!canViewPortal) return;
     try {
-      const ws = await adoptPortalApi.getWorkspace();
-      setApplications((ws.applications || []).slice(0, 20));
+      await refreshPermissions().catch(() => {});
+      if (canViewPortal) {
+        const ws = await adoptPortalApi.getWorkspace();
+        setApplications((ws.applications || []).slice(0, 20));
+      }
     } catch {} finally {
       setRefreshing(false);
     }
-  }, [canViewPortal]);
+  }, [canViewPortal, refreshPermissions]);
 
   const handleUpdateAppStatus = async (appId: string, newStatus: string) => {
     setUpdatingStatus(true);
@@ -175,27 +181,33 @@ export default function ManagementScreen() {
           />
         }
       >
-        {/* Quick Navigation Shortcuts (Fixes Adoption <-> Shelter Access for All Roles) */}
-        <FadeSlideIn index={0}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <SpringPressable
-              onPress={() => navigation.navigate('AdoptionList')}
-              style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
-              <HeartHandshake size={18} color={colors.purple} />
-              <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>입양·임보 관리</Text>
-              <ChevronRight size={16} color={colors.textMuted} />
-            </SpringPressable>
-            <SpringPressable
-              onPress={() => navigation.navigate('ShelterQuick')}
-              style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
-              <Building2 size={18} color={colors.teal} />
-              <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>보호소·투약</Text>
-              <ChevronRight size={16} color={colors.textMuted} />
-            </SpringPressable>
-          </View>
-        </FadeSlideIn>
+        {/* Quick Navigation Shortcuts (Permission-gated so zero 403 traps) */}
+        {(canViewAdoption || canViewShelter) && (
+          <FadeSlideIn index={0}>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {canViewAdoption && (
+                <SpringPressable
+                  onPress={() => navigation.navigate('AdoptionList')}
+                  style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <HeartHandshake size={18} color={colors.purple} />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>입양·임보 관리</Text>
+                  <ChevronRight size={16} color={colors.textMuted} />
+                </SpringPressable>
+              )}
+              {canViewShelter && (
+                <SpringPressable
+                  onPress={() => navigation.navigate('ShelterQuick')}
+                  style={[styles.shortcutCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <Building2 size={18} color={colors.teal} />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 }}>보호소·투약</Text>
+                  <ChevronRight size={16} color={colors.textMuted} />
+                </SpringPressable>
+              )}
+            </View>
+          </FadeSlideIn>
+        )}
 
         {/* Adopt Portal Applications (for authorized staff) */}
         {canViewPortal && (

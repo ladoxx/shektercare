@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { AppState } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { authApi } from '../api/auth';
 import { secureStorage } from '../utils/secureStorage';
@@ -34,6 +35,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     initAuth();
   }, []);
+
+  // Live-sync permissions whenever app returns to foreground so web 권한 관리 changes apply immediately
+  useEffect(() => {
+    if (!token) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        authApi.getPermissions().then((d) => setPermissions(d.permissions)).catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [token]);
 
   const initAuth = async () => {
     try {

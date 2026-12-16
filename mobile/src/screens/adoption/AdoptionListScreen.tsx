@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Heart, HandHeart, PawPrint, ChevronRight } from 'lucide-react-native';
 import { dogsApi } from '../../api/dogs';
 import { resolveMediaUrl } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Dog } from '../../types';
 import {
@@ -25,16 +26,23 @@ import {
 type AdoptTab = 'foster_eligible' | 'FOSTER' | 'ADOPTED';
 
 export default function AdoptionListScreen() {
+  const { user, permissions } = useAuth();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
 
+  const canViewAdoption = Boolean(permissions?.adoption_view) || user?.role === 'SUPER_ADMIN';
   const [tab, setTab] = useState<AdoptTab>('foster_eligible');
   const [dogs, setDogs] = useState<Dog[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadDogs = useCallback(async () => {
+    if (!canViewAdoption) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const params: any = { limit: 150 };
       if (tab === 'foster_eligible') params.fosterEligible = 'true';
@@ -45,7 +53,7 @@ export default function AdoptionListScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [tab]);
+  }, [tab, canViewAdoption]);
 
   useFocusEffect(
     useCallback(() => {
@@ -124,7 +132,7 @@ export default function AdoptionListScreen() {
             <View style={{ alignItems: 'center', paddingVertical: 64 }}>
               <HandHeart size={38} color={colors.textMuted} />
               <Text style={{ color: colors.textMuted, marginTop: 10, fontSize: 14 }}>
-                해당 목록에 강아지가 없습니다.
+                {canViewAdoption ? '해당 목록에 강아지가 없습니다.' : '입양 · 임시보호 조회 권한이 없습니다.'}
               </Text>
             </View>
           }

@@ -51,7 +51,7 @@ export const dogsApi = {
   uploadMedicalPhoto: async (dogId: string, uri: string): Promise<{ url: string; name: string }> => {
     const token = await secureStorage.getItem('auth_token');
     const formData = new FormData();
-    formData.append('file', {
+    formData.append('files', {
       uri,
       type: 'image/jpeg',
       name: `medical_${dogId}_${Date.now()}.jpg`,
@@ -67,7 +67,8 @@ export const dogsApi = {
     });
     const uploadData = await uploadRes.json();
     if (!uploadRes.ok) throw new Error(uploadData.error || '서류 업로드 실패');
-    return { url: uploadData.url, name: uploadData.name || '검사 사진' };
+    const first = Array.isArray(uploadData.files) ? uploadData.files[0] : uploadData;
+    return { url: first?.url || '', name: first?.name || '검사 사진' };
   },
 };
 

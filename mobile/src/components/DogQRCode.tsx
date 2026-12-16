@@ -1,3 +1,4 @@
+﻿import { appAlert } from './ui/AppDialogModal';
 import React, { useRef, useMemo } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Pressable, Share, Alert, Linking } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -27,12 +28,12 @@ export default function DogQRCode({ dogId, dogName, visible, onClose }: Props) {
         url: qrValue,
       });
     } catch {
-      Alert.alert('오류', '공유에 실패했습니다.');
+      appAlert('오류', '공유에 실패했습니다.');
     }
   };
 
   const handleOpenBrowser = () => {
-    Linking.openURL(qrValue).catch(() => Alert.alert('오류', '브라우저를 열 수 없습니다.'));
+    Linking.openURL(qrValue).catch(() => appAlert('오류', '브라우저를 열 수 없습니다.'));
   };
 
   return (

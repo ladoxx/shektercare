@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -48,7 +49,7 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     if (!email.trim() || !password) {
       hapticTap('warning');
-      Alert.alert('입력 오류', '이메일과 비밀번호를 입력해 주세요.');
+      appAlert('입력 오류', '이메일과 비밀번호를 입력해 주세요.');
       return;
     }
     setLoading(true);
@@ -58,7 +59,7 @@ export default function LoginScreen() {
     } catch (e: any) {
       hapticTap('warning');
       const msg = e?.response?.data?.error || '이메일 또는 비밀번호가 올바르지 않습니다.';
-      Alert.alert('로그인 실패', msg);
+      appAlert('로그인 실패', msg);
     } finally {
       setLoading(false);
     }
@@ -72,11 +73,11 @@ export default function LoginScreen() {
         hapticTap('success');
       } else {
         hapticTap('warning');
-        Alert.alert('생체 인증', '먼저 이메일과 비밀번호로 1회 로그인해 주세요.');
+        appAlert('생체 인증', '먼저 이메일과 비밀번호로 1회 로그인해 주세요.');
       }
     } catch {
       hapticTap('warning');
-      Alert.alert('로그인 실패', '생체 인증 로그인에 실패했습니다.');
+      appAlert('로그인 실패', '생체 인증 로그인에 실패했습니다.');
     } finally {
       setLoading(false);
     }

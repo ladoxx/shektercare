@@ -6,6 +6,7 @@ import { FontSizeProvider } from './src/contexts/FontSizeContext';
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import PhotoPickerSheet from './src/components/ui/PhotoPickerSheet';
+import AppDialogModal from './src/components/ui/AppDialogModal';
 import AppUpdateModal from './src/components/ui/AppUpdateModal';
 import WelcomeSplash from './src/components/ui/WelcomeSplash';
 
@@ -18,6 +19,7 @@ function ThemedApp() {
         <AuthProvider>
           <RootNavigator />
           <PhotoPickerSheet />
+          <AppDialogModal />
           <AppUpdateModal />
           <WelcomeSplash />
         </AuthProvider>

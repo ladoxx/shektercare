@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useCallback } from 'react';
 import {
   View,
@@ -60,7 +61,7 @@ export default function HospitalListScreen() {
   );
 
   const handleDischarge = (dog: Dog) => {
-    Alert.alert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
+    appAlert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
       { text: '취소', style: 'cancel' },
       {
         text: '퇴원 처리',
@@ -71,7 +72,7 @@ export default function HospitalListScreen() {
             await loadHospital();
           } catch {
             hapticTap('warning');
-            Alert.alert('오류', '퇴원 처리에 실패했습니다.');
+            appAlert('오류', '퇴원 처리에 실패했습니다.');
           }
         },
       },

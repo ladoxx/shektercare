@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useCallback } from 'react';
 import {
   View,
@@ -168,7 +169,7 @@ export default function DogDetailScreen() {
 
   const handleSaveEdit = async () => {
     if (!editName.trim()) {
-      Alert.alert('입력 확인', '강아지 이름은 필수입니다.');
+      appAlert('입력 확인', '강아지 이름은 필수입니다.');
       return;
     }
     setSavingAction(true);
@@ -188,7 +189,7 @@ export default function DogDetailScreen() {
       await loadAll();
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('저장 실패', e?.response?.data?.error || '정보 수정에 실패했습니다.');
+      appAlert('저장 실패', e?.response?.data?.error || '정보 수정에 실패했습니다.');
     } finally {
       setSavingAction(false);
     }
@@ -203,7 +204,7 @@ export default function DogDetailScreen() {
         await loadAll();
       } catch (e: any) {
         hapticTap('warning');
-        Alert.alert('업로드 실패', e?.message || '사진을 업로드하지 못했습니다.');
+        appAlert('업로드 실패', e?.message || '사진을 업로드하지 못했습니다.');
       } finally {
         setUploadingPhoto(false);
       }
@@ -217,10 +218,10 @@ export default function DogDetailScreen() {
       hapticTap('success');
       setShowTransfer(false);
       await loadAll();
-      Alert.alert('이동 완료', '보호소 이동이 완료되었습니다.');
+      appAlert('이동 완료', '보호소 이동이 완료되었습니다.');
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('오류', e?.response?.data?.error || '이동에 실패했습니다.');
+      appAlert('오류', e?.response?.data?.error || '이동에 실패했습니다.');
     } finally {
       setSavingAction(false);
     }
@@ -228,7 +229,7 @@ export default function DogDetailScreen() {
 
   const handleSendToHospital = async () => {
     if (!hospReason.trim()) {
-      Alert.alert('입력 확인', '입원/진료 사유를 입력해 주세요.');
+      appAlert('입력 확인', '입원/진료 사유를 입력해 주세요.');
       return;
     }
     setSavingAction(true);
@@ -244,7 +245,7 @@ export default function DogDetailScreen() {
       await loadAll();
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('오류', e?.response?.data?.error || '병원 이동 실패');
+      appAlert('오류', e?.response?.data?.error || '병원 이동 실패');
     } finally {
       setSavingAction(false);
     }
@@ -252,7 +253,7 @@ export default function DogDetailScreen() {
 
   const handleDischarge = () => {
     if (!dog) return;
-    Alert.alert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
+    appAlert('퇴원 처리', `"${dog.name}" 개체를 보호소로 복귀(퇴원) 처리하시겠습니까?`, [
       { text: '취소', style: 'cancel' },
       {
         text: '퇴원 처리',
@@ -262,7 +263,7 @@ export default function DogDetailScreen() {
             hapticTap('success');
             await loadAll();
           } catch {
-            Alert.alert('오류', '퇴원 처리에 실패했습니다.');
+            appAlert('오류', '퇴원 처리에 실패했습니다.');
           }
         },
       },
@@ -275,13 +276,13 @@ export default function DogDetailScreen() {
       hapticTap('light');
       setDog((prev) => (prev ? { ...prev, fosterEligible: val } : prev));
     } catch {
-      Alert.alert('오류', '상태 변경 권한이 없습니다.');
+      appAlert('오류', '상태 변경 권한이 없습니다.');
     }
   };
 
   const handleDeceased = () => {
     if (!dog) return;
-    Alert.alert(
+    appAlert(
       '사망 처리 확인',
       `"${dog.name}" 개체를 사망 처리하시겠습니까?\n잘못 누르셨다면 취소를 눌러주세요.`,
       [
@@ -295,7 +296,7 @@ export default function DogDetailScreen() {
               hapticTap('warning');
               await loadAll();
             } catch {
-              Alert.alert('오류', '사망 처리에 실패했습니다.');
+              appAlert('오류', '사망 처리에 실패했습니다.');
             }
           },
         },
@@ -307,10 +308,10 @@ export default function DogDetailScreen() {
     try {
       await adoptPortalApi.importDog(dogId);
       hapticTap('success');
-      Alert.alert('등록 완료', '공개 입양 포털(/adopt)에 등록되었습니다.');
+      appAlert('등록 완료', '공개 입양 포털(/adopt)에 등록되었습니다.');
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('안내', e?.response?.data?.error || '이미 등록되었거나 권한이 없습니다.');
+      appAlert('안내', e?.response?.data?.error || '이미 등록되었거나 권한이 없습니다.');
     }
   };
 
@@ -322,7 +323,7 @@ export default function DogDetailScreen() {
         setMedAttachments((prev) => [...prev, uploaded]);
         hapticTap('success');
       } catch (e: any) {
-        Alert.alert('업로드 실패', e?.message || '사진 업로드 실패');
+        appAlert('업로드 실패', e?.message || '사진 업로드 실패');
       } finally {
         setSavingAction(false);
       }
@@ -331,7 +332,7 @@ export default function DogDetailScreen() {
 
   const handleSaveMedicalRecord = async () => {
     if (!medHospital.trim() && !medDiag.trim() && !medTreat.trim()) {
-      Alert.alert('입력 확인', '병원명, 진단 또는 처치 내용을 입력해 주세요.');
+      appAlert('입력 확인', '병원명, 진단 또는 처치 내용을 입력해 주세요.');
       return;
     }
     setSavingAction(true);
@@ -351,14 +352,14 @@ export default function DogDetailScreen() {
       setMedAttachments([]);
       await loadAll();
     } catch (e: any) {
-      Alert.alert('오류', e?.response?.data?.error || '저장 실패');
+      appAlert('오류', e?.response?.data?.error || '저장 실패');
     } finally {
       setSavingAction(false);
     }
   };
 
   const handleDeleteMedicalRecord = (rec: HospitalRecord) => {
-    Alert.alert('진료 기록 삭제', `"${rec.hospitalName || '동물병원'}" 기록을 삭제하시겠습니까?`, [
+    appAlert('진료 기록 삭제', `"${rec.hospitalName || '동물병원'}" 기록을 삭제하시겠습니까?`, [
       { text: '취소', style: 'cancel' },
       {
         text: '삭제',
@@ -369,7 +370,7 @@ export default function DogDetailScreen() {
             hapticTap('medium');
             await loadAll();
           } catch {
-            Alert.alert('오류', '기록을 삭제하지 못했습니다.');
+            appAlert('오류', '기록을 삭제하지 못했습니다.');
           }
         },
       },

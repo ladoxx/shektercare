@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -37,7 +38,7 @@ export default function QRScanScreen() {
     if (dogId) {
       navigation.replace('DogDetail', { dogId });
     } else {
-      Alert.alert('인식 실패', '올바른 강아지 QR 코드가 아닙니다.', [
+      appAlert('인식 실패', '올바른 강아지 QR 코드가 아닙니다.', [
         { text: '다시 시도', onPress: () => setScanned(false) },
         { text: '돌아가기', onPress: () => navigation.goBack() },
       ]);

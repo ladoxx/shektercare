@@ -1,3 +1,4 @@
+﻿import { appAlert } from './AppDialogModal';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
@@ -93,7 +94,7 @@ export default function PhotoPickerSheet() {
       try {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('권한 필요', '카메라 접근 권한을 허용해 주세요.');
+          appAlert('권한 필요', '카메라 접근 권한을 허용해 주세요.');
           return;
         }
         const res = await ImagePicker.launchCameraAsync({
@@ -104,7 +105,7 @@ export default function PhotoPickerSheet() {
           cb(res.assets[0].uri);
         }
       } catch {
-        Alert.alert('오류', '카메라를 실행할 수 없습니다.');
+        appAlert('오류', '카메라를 실행할 수 없습니다.');
       }
     });
   };
@@ -121,7 +122,7 @@ export default function PhotoPickerSheet() {
           cb(res.assets[0].uri);
         }
       } catch {
-        Alert.alert('오류', '앨범을 열 수 없습니다.');
+        appAlert('오류', '앨범을 열 수 없습니다.');
       }
     });
   };

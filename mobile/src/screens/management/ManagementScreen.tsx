@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useCallback } from 'react';
 import {
   View,
@@ -134,10 +135,10 @@ export default function ManagementScreen() {
     try {
       await refreshPermissions();
       hapticTap('success');
-      Alert.alert('동기화 완료', '최신 역할 및 권한 정보가 반영되었습니다.');
+      appAlert('동기화 완료', '최신 역할 및 권한 정보가 반영되었습니다.');
     } catch {
       hapticTap('warning');
-      Alert.alert('동기화 실패', '서버에서 권한 정보를 불러오지 못했습니다.');
+      appAlert('동기화 실패', '서버에서 권한 정보를 불러오지 못했습니다.');
     } finally {
       setSyncingPerms(false);
     }
@@ -165,10 +166,10 @@ export default function ManagementScreen() {
       });
       hapticTap('success');
       setShowVersionModal(false);
-      Alert.alert('배포 설정 완료', `v${pubVersion.trim()} 업데이트 팝업이 활성화되었습니다.`);
+      appAlert('배포 설정 완료', `v${pubVersion.trim()} 업데이트 팝업이 활성화되었습니다.`);
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('저장 실패', e?.response?.data?.error || '버전 설정을 저장하지 못했습니다.');
+      appAlert('저장 실패', e?.response?.data?.error || '버전 설정을 저장하지 못했습니다.');
     } finally {
       setSavingVersion(false);
     }
@@ -183,7 +184,7 @@ export default function ManagementScreen() {
       await loadPortal();
     } catch {
       hapticTap('warning');
-      Alert.alert('오류', '신청 상태를 변경하지 못했습니다.');
+      appAlert('오류', '신청 상태를 변경하지 못했습니다.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -210,18 +211,18 @@ export default function ManagementScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(result.uri, { mimeType: 'application/pdf' });
       } else {
-        Alert.alert('저장 완료', 'PDF 파일이 저장되었습니다.');
+        appAlert('저장 완료', 'PDF 파일이 저장되었습니다.');
       }
     } catch {
       hapticTap('warning');
-      Alert.alert('오류', '신청서 PDF를 불러오지 못했습니다.');
+      appAlert('오류', '신청서 PDF를 불러오지 못했습니다.');
     } finally {
       setDownloadingId(null);
     }
   };
 
   const handleLogout = () => {
-    Alert.alert('로그아웃', '정말 로그아웃하시겠습니까?', [
+    appAlert('로그아웃', '정말 로그아웃하시겠습니까?', [
       { text: '취소', style: 'cancel' },
       {
         text: '로그아웃',

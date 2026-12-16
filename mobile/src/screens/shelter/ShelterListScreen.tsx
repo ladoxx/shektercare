@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useState, useCallback } from 'react';
 import {
   View,
@@ -135,17 +136,17 @@ export default function ShelterListScreen() {
       const res = await sheltersApi.saveMedications(selectedShelterId, updated);
       setMedications([...(res.medications || [])].sort((a, b) => a.nextDate.localeCompare(b.nextDate)));
       hapticTap('success');
-      Alert.alert('투약 완료', `"${item.name}" 투약 완료!\n다음 예정일: ${nextDate}`);
+      appAlert('투약 완료', `"${item.name}" 투약 완료!\n다음 예정일: ${nextDate}`);
     } catch {
       hapticTap('warning');
-      Alert.alert('오류', '투약 일정을 저장하지 못했습니다.');
+      appAlert('오류', '투약 일정을 저장하지 못했습니다.');
     }
   };
 
   const handleAddMedication = async () => {
     if (!selectedShelterId || !medName.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(medDate.trim())) {
       hapticTap('warning');
-      Alert.alert('입력 확인', '약품 이름과 날짜(YYYY-MM-DD)를 정확히 입력해 주세요.');
+      appAlert('입력 확인', '약품 이름과 날짜(YYYY-MM-DD)를 정확히 입력해 주세요.');
       return;
     }
     setSavingMed(true);
@@ -169,7 +170,7 @@ export default function ShelterListScreen() {
       setShowAddMed(false);
     } catch {
       hapticTap('warning');
-      Alert.alert('저장 실패', '관리자 권한이 없거나 네트워크 오류입니다.');
+      appAlert('저장 실패', '관리자 권한이 없거나 네트워크 오류입니다.');
     } finally {
       setSavingMed(false);
     }
@@ -177,7 +178,7 @@ export default function ShelterListScreen() {
 
   const handleDeleteMed = (item: ShelterMedicationItem) => {
     if (!selectedShelterId || !canManageMeds) return;
-    Alert.alert('일정 삭제', `"${item.name}" 일정을 삭제하시겠습니까?`, [
+    appAlert('일정 삭제', `"${item.name}" 일정을 삭제하시겠습니까?`, [
       { text: '취소', style: 'cancel' },
       {
         text: '삭제',

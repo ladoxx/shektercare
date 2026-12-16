@@ -1,3 +1,4 @@
+﻿import { appAlert } from '../../components/ui/AppDialogModal';
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -56,12 +57,12 @@ export default function DogAddScreen() {
   const handleSave = async () => {
     if (!name.trim()) {
       hapticTap('warning');
-      Alert.alert('입력 오류', '강아지 이름을 입력해 주세요.');
+      appAlert('입력 오류', '강아지 이름을 입력해 주세요.');
       return;
     }
     if (!shelterId) {
       hapticTap('warning');
-      Alert.alert('입력 오류', '보호소를 선택해 주세요.');
+      appAlert('입력 오류', '보호소를 선택해 주세요.');
       return;
     }
 
@@ -86,11 +87,11 @@ export default function DogAddScreen() {
       }
 
       hapticTap('success');
-      Alert.alert('등록 완료', `"${name.trim()}" 강아지가 등록되었습니다.`);
+      appAlert('등록 완료', `"${name.trim()}" 강아지가 등록되었습니다.`);
       navigation.goBack();
     } catch (e: any) {
       hapticTap('warning');
-      Alert.alert('등록 실패', e?.response?.data?.error || '등록 중 오류가 발생했습니다.');
+      appAlert('등록 실패', e?.response?.data?.error || '등록 중 오류가 발생했습니다.');
     } finally {
       setSaving(false);
     }

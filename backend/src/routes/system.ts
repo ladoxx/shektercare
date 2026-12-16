@@ -562,16 +562,25 @@ interface MobileVersionConfig {
   version: string;
   releaseNotes: string;
   downloadUrl: string;
+  iosUrl: string;
+  showDownloadSection: boolean;
   forceUpdate: boolean;
   updatedAt?: string;
 }
 
 const DEFAULT_MOBILE_VERSION: MobileVersionConfig = {
-  version: '2.2.0',
-  releaseNotes: '안드로이드 60fps 성능 최적화(끊김 제거), 웰컴 스플래시 애니메이션, 리퀴드 글래스 하단 바 및 부드러운 화면 전환이 적용되었습니다.',
+  version: '2.2.4',
+  releaseNotes: 'CARE 보호소 통합 관리 전용 앱 최신 버전입니다.',
   downloadUrl: 'https://carekorea.cloud/CARE-v2.apk',
+  iosUrl: '',
+  showDownloadSection: true,
   forceUpdate: false,
 };
+
+function isValidDownloadUrl(url: string): boolean {
+  if (!url) return false;
+  return url.startsWith('https://') || (url.startsWith('/') && !url.startsWith('//'));
+}
 
 async function readMobileVersionConfig(): Promise<MobileVersionConfig> {
   const row = await prisma.websiteContent.findFirst({
@@ -581,12 +590,14 @@ async function readMobileVersionConfig(): Promise<MobileVersionConfig> {
   if (!row?.content) return DEFAULT_MOBILE_VERSION;
   try {
     const parsed = JSON.parse(row.content);
+    const rawAndroid = typeof parsed.downloadUrl === 'string' ? parsed.downloadUrl.trim() : '';
+    const rawIos = typeof parsed.iosUrl === 'string' ? parsed.iosUrl.trim() : '';
     return {
       version: typeof parsed.version === 'string' && parsed.version.trim() ? parsed.version.trim() : DEFAULT_MOBILE_VERSION.version,
       releaseNotes: typeof parsed.releaseNotes === 'string' ? parsed.releaseNotes : DEFAULT_MOBILE_VERSION.releaseNotes,
-      downloadUrl: typeof parsed.downloadUrl === 'string' && parsed.downloadUrl.startsWith('https://')
-        ? parsed.downloadUrl.trim()
-        : DEFAULT_MOBILE_VERSION.downloadUrl,
+      downloadUrl: isValidDownloadUrl(rawAndroid) ? rawAndroid : '',
+      iosUrl: isValidDownloadUrl(rawIos) ? rawIos : '',
+      showDownloadSection: typeof parsed.showDownloadSection === 'boolean' ? parsed.showDownloadSection : true,
       forceUpdate: Boolean(parsed.forceUpdate),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -595,7 +606,7 @@ async function readMobileVersionConfig(): Promise<MobileVersionConfig> {
   }
 }
 
-// GET /api/system/mobile-version (공개 — 로그인 전에도 최신 앱 버전 확인 가능)
+// GET /api/system/mobile-version (공개 — 로그인 전에도 최신 앱 버전 및 다운로드 링크 확인 가능)
 router.get('/mobile-version', async (_req, res: Response): Promise<void> => {
   try {
     const config = await readMobileVersionConfig();
@@ -606,28 +617,35 @@ router.get('/mobile-version', async (_req, res: Response): Promise<void> => {
   }
 });
 
-// PUT /api/system/mobile-version (SUPER_ADMIN 전용 — 새 APK 배포 시 버전/URL 갱신)
+// PUT /api/system/mobile-version (SUPER_ADMIN 전용 — 새 APK/iOS 배포 시 버전/URL 갱신)
 router.put(
   '/mobile-version',
   authenticateToken,
   requireRole(UserRole.SUPER_ADMIN),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const { version, releaseNotes, downloadUrl, forceUpdate } = req.body || {};
+      const { version, releaseNotes, downloadUrl, iosUrl, showDownloadSection, forceUpdate } = req.body || {};
       const cleanVersion = typeof version === 'string' ? version.trim() : '';
       if (!/^\d+\.\d+\.\d+$/.test(cleanVersion)) {
-        res.status(400).json({ error: '버전 형식이 올바르지 않습니다. (예: 2.0.2)' });
+        res.status(400).json({ error: '버전 형식이 올바르지 않습니다. (예: 2.2.4)' });
         return;
       }
-      const cleanUrl = typeof downloadUrl === 'string' ? downloadUrl.trim() : DEFAULT_MOBILE_VERSION.downloadUrl;
-      if (!cleanUrl.startsWith('https://')) {
-        res.status(400).json({ error: '다운로드 URL은 https:// 로 시작해야 합니다.' });
+      const cleanAndroid = typeof downloadUrl === 'string' ? downloadUrl.trim() : '';
+      if (cleanAndroid && !isValidDownloadUrl(cleanAndroid)) {
+        res.status(400).json({ error: 'Android 다운로드 URL은 https:// 또는 / 로 시작해야 합니다.' });
+        return;
+      }
+      const cleanIos = typeof iosUrl === 'string' ? iosUrl.trim() : '';
+      if (cleanIos && !isValidDownloadUrl(cleanIos)) {
+        res.status(400).json({ error: 'iOS 다운로드 URL은 https:// 또는 / 로 시작해야 합니다.' });
         return;
       }
       const payload: MobileVersionConfig = {
         version: cleanVersion,
         releaseNotes: typeof releaseNotes === 'string' ? releaseNotes.trim().slice(0, 1000) : '',
-        downloadUrl: cleanUrl,
+        downloadUrl: cleanAndroid,
+        iosUrl: cleanIos,
+        showDownloadSection: typeof showDownloadSection === 'boolean' ? showDownloadSection : true,
         forceUpdate: Boolean(forceUpdate),
       };
 

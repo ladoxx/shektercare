@@ -9,7 +9,7 @@ import { UserRole } from '@/types';
 import { getRoleText } from '@/lib/utils';
 import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
-  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff, Send, Users,
+  Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff, Send, Users, Smartphone,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -51,6 +51,15 @@ export default function SystemPage() {
   const [smtpFrom, setSmtpFrom] = useState('');
   const [smtpBackupEmail, setSmtpBackupEmail] = useState('');
   const [serverConfigSaving, setServerConfigSaving] = useState(false);
+
+  // Mobile app download & update config (SUPER_ADMIN)
+  const [mobileVersion, setMobileVersion] = useState('2.2.4');
+  const [mobileAndroidUrl, setMobileAndroidUrl] = useState('');
+  const [mobileIosUrl, setMobileIosUrl] = useState('');
+  const [mobileReleaseNotes, setMobileReleaseNotes] = useState('');
+  const [mobileShowWeb, setMobileShowWeb] = useState(true);
+  const [mobileForceUpdate, setMobileForceUpdate] = useState(false);
+  const [mobileSaving, setMobileSaving] = useState(false);
 
   // Backup schedule state (SUPER_ADMIN)
   const [scheduleId, setScheduleId] = useState<string | null>(null);
@@ -217,6 +226,15 @@ export default function SystemPage() {
 
   const loadServerConfig = async () => {
     try {
+      const mobileRes = await api.get('/system/mobile-version').catch(() => null);
+      if (mobileRes?.data) {
+        setMobileVersion(mobileRes.data.version || '2.2.4');
+        setMobileAndroidUrl(mobileRes.data.downloadUrl || '');
+        setMobileIosUrl(mobileRes.data.iosUrl || '');
+        setMobileReleaseNotes(mobileRes.data.releaseNotes || '');
+        setMobileShowWeb(typeof mobileRes.data.showDownloadSection === 'boolean' ? mobileRes.data.showDownloadSection : true);
+        setMobileForceUpdate(Boolean(mobileRes.data.forceUpdate));
+      }
       const res = await api.get('/system/server-config');
       const d = res.data;
       setServerDomain(d.domain || '');
@@ -231,6 +249,25 @@ export default function SystemPage() {
         setSmtpBackupEmail(d.smtp.backupEmail || '');
       }
     } catch {}
+  };
+
+  const handleSaveMobileAppConfig = async () => {
+    setMobileSaving(true);
+    try {
+      await api.put('/system/mobile-version', {
+        version: mobileVersion.trim(),
+        downloadUrl: mobileAndroidUrl.trim(),
+        iosUrl: mobileIosUrl.trim(),
+        releaseNotes: mobileReleaseNotes.trim(),
+        showDownloadSection: mobileShowWeb,
+        forceUpdate: mobileForceUpdate,
+      });
+      toast.success('모바일 앱 다운로드 및 업데이트 설정이 저장되었습니다.');
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || '저장에 실패했습니다.');
+    } finally {
+      setMobileSaving(false);
+    }
   };
 
   const handleSaveServerConfig = async () => {
@@ -1238,6 +1275,118 @@ export default function SystemPage() {
           {serverConfigTab !== 'email' && (
             <p className="text-xs text-gray-400 mt-2">저장 후 서버가 약 10초 내 재시작됩니다.</p>
           )}
+        </div>
+      )}
+
+      {/* ── 모바일 앱 다운로드 & 업데이트 링크 관리 (SUPER_ADMIN 전용) ── */}
+      {user?.role === UserRole.SUPER_ADMIN && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <div className="flex items-start justify-between gap-4 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-gray-900">모바일 앱 다운로드 · 배포 링크 관리</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  실제 운영 서버의 APK / iOS 다운로드 주소를 설정하면 웹사이트 다운로드 버튼과 앱 내 업데이트 팝업에 즉시 반영됩니다.
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 flex-shrink-0">
+              최고 관리자 전용
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">최신 앱 버전</label>
+              <input
+                type="text"
+                value={mobileVersion}
+                onChange={(e) => setMobileVersion(e.target.value)}
+                placeholder="2.2.4"
+                className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Android APK 다운로드 URL</label>
+              <input
+                type="text"
+                value={mobileAndroidUrl}
+                onChange={(e) => setMobileAndroidUrl(e.target.value)}
+                placeholder="https://carekorea.cloud/downloads/CARE-v2.apk 또는 /CARE-v2.apk"
+                className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">iOS 다운로드 URL (선택)</label>
+              <input
+                type="text"
+                value={mobileIosUrl}
+                onChange={(e) => setMobileIosUrl(e.target.value)}
+                placeholder="https://testflight.apple.com/... (비워두면 Android만 표시)"
+                className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">업데이트 안내 문구</label>
+              <input
+                type="text"
+                value={mobileReleaseNotes}
+                onChange={(e) => setMobileReleaseNotes(e.target.value)}
+                placeholder="예: UI 개선 및 버그 수정이 포함되었습니다."
+                className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={mobileShowWeb}
+                onChange={(e) => setMobileShowWeb(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 text-korean-600 focus:ring-korean-500"
+              />
+              <span className="text-sm font-medium text-gray-700">웹사이트에 앱 다운로드 섹션 표시</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={mobileForceUpdate}
+                onChange={(e) => setMobileForceUpdate(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 text-rose-600 focus:ring-rose-500"
+              />
+              <span className="text-sm font-medium text-gray-700">모바일 앱 강제 업데이트 팝업</span>
+            </label>
+          </div>
+
+          <div className="mt-5 flex items-center gap-3 flex-wrap">
+            <button
+              type="button"
+              onClick={handleSaveMobileAppConfig}
+              disabled={mobileSaving}
+              className="flex items-center gap-2 px-5 py-2.5 bg-korean-600 hover:bg-korean-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+            >
+              {mobileSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              앱 링크 저장
+            </button>
+            {mobileAndroidUrl && (
+              <a
+                href={mobileAndroidUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium text-korean-600 hover:underline"
+              >
+                현재 Android 링크 테스트 →
+              </a>
+            )}
+          </div>
         </div>
       )}
 

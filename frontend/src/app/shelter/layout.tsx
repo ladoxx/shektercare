@@ -25,10 +25,12 @@ import {
   UserCircle,
   Globe,
   ExternalLink,
+  Smartphone,
+  Download,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
-import { contentApi } from '@/lib/api';
+import api, { contentApi } from '@/lib/api';
 
 interface NavItem {
   href: string;
@@ -66,6 +68,12 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<any>({});
+  const [mobileApp, setMobileApp] = useState<{
+    version?: string;
+    downloadUrl?: string;
+    iosUrl?: string;
+    showDownloadSection?: boolean;
+  } | null>(null);
 
   // Must be called unconditionally — before any early return
   const staffPerms = usePermissions([
@@ -121,6 +129,13 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
             setAppSettings(JSON.parse(raw.content || '{}'));
           } catch {}
         }
+      })
+      .catch(() => {});
+
+    api
+      .get('/system/mobile-version')
+      .then((res) => {
+        if (res.data) setMobileApp(res.data);
       })
       .catch(() => {});
   }, []);
@@ -338,6 +353,23 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
                 <p className="text-[11px] text-indigo-200/75 truncate">{user?.email}</p>
               </div>
             </Link>
+
+            {mobileApp?.showDownloadSection !== false && (mobileApp?.downloadUrl || mobileApp?.iosUrl) && (
+              <a
+                href={mobileApp.downloadUrl || mobileApp.iosUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-teal-100 hover:text-white bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/25 rounded-xl transition-all"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>모바일 앱 다운로드</span>
+                {mobileApp.version && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/15 text-white">
+                    v{mobileApp.version}
+                  </span>
+                )}
+              </a>
+            )}
 
             <button
               type="button"

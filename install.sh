@@ -469,7 +469,7 @@ echo "  1) 새로 설치       (처음 설치하는 경우)"
 echo "  2) 시스템 업데이트  (이미 설치된 경우 — 데이터 유지)"
 echo "  3) 백업 만들기     (DB + 업로드 파일 로컬 저장)"
 echo "  4) 백업에서 복원   (저장된 백업으로 DB 되돌리기)"
-echo "  5) 모바일 앱 빌드  (Android APK 생성)"
+echo "  5) 모바일 앱 빌드  (Android APK / iOS EAS 빌드)"
 echo "  6) 로그 보기       (백엔드 / 프론트엔드 로그)"
 echo "  7) IP 접근 관리    (포트 3000/3001 열기 · 닫기)"
 echo "  8) SSL 인증서 설치  (Let's Encrypt HTTPS 설정)"
@@ -901,11 +901,12 @@ elif [ "$CHOICE" = "5" ]; then
   echo ""
   echo -e "${BOLD}━━━ 빌드 방식 선택 ━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo ""
-  echo "  a) EAS Build (Expo 클라우드 빌드) — Expo 계정 필요"
-  echo "  b) 로컬 빌드 (expo prebuild + gradle) — Android SDK 필요"
+  echo "  a) Android — EAS Build (Expo 클라우드 빌드) — Expo 계정 필요"
+  echo "  b) Android — 로컬 빌드 (expo prebuild + gradle) — Android SDK 필요"
   echo "  c) Expo Go용 개발 서버만 시작 (빌드 없이 즉시 테스트)"
+  echo "  d) iOS — EAS Cloud Build (TestFlight / App Store용 .ipa, Apple Developer 계정 필요)"
   echo ""
-  read -p "선택 (a/b/c): " BUILD_TYPE
+  read -p "선택 (a/b/c/d): " BUILD_TYPE
   echo ""
 
   if [ "$BUILD_TYPE" = "a" ]; then
@@ -1003,8 +1004,32 @@ elif [ "$CHOICE" = "5" ]; then
     echo ""
     npx expo start --clear
 
+  elif [ "$BUILD_TYPE" = "d" ]; then
+    # ── iOS EAS Cloud Build (TestFlight / App Store) ──
+    echo -e "${YELLOW}iOS 빌드는 Expo 계정 + Apple Developer 계정(연 \$99)이 필요합니다.${NC}"
+    echo ""
+    info "EAS 로그인 (계정이 없으면 https://expo.dev 에서 무료 가입)..."
+    eas login || err "EAS 로그인 실패"
+    ok "EAS 로그인 완료"
+
+    info "iOS (.ipa) 클라우드 빌드 시작 중... (약 10~20분 소요)"
+    eas build --platform ios --profile production 2>&1 || \
+      err "iOS EAS 빌드 실패. https://expo.dev 대시보드를 확인하세요."
+
+    echo ""
+    echo -e "${GREEN}${BOLD}╔══════════════════════════════════════════╗${NC}"
+    echo -e "${GREEN}${BOLD}║     iOS EAS 빌드 완료! ✓                 ║${NC}"
+    echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
+    echo ""
+    echo -e "  ${YELLOW}TestFlight 배포 방법:${NC}"
+    echo -e "  1) ${BOLD}eas submit --platform ios --latest${NC} 로 App Store Connect에 업로드"
+    echo -e "  2) TestFlight 공개/내부 링크를 생성"
+    echo -e "  3) 웹 관리자 → ${BOLD}시스템 관리 → 모바일 앱 다운로드 · 배포 링크 관리${NC}의"
+    echo -e "     ${CYAN}iOS 다운로드 URL${NC} 칸에 TestFlight 링크를 저장하세요."
+    echo ""
+
   else
-    warn "잘못된 선택입니다. a/b/c 중에서 입력하세요."
+    warn "잘못된 선택입니다. a/b/c/d 중에서 입력하세요."
     exit 1
   fi
 

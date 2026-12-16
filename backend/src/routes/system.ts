@@ -261,7 +261,7 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
         return;
       }
 
-      // 2. Verify docker compose is available
+      // 2. Verify docker compose is available & auto-detect live compose project name + host path
       updateState.step = 'docker_build';
       persistUpdateState(updateState);
       const composeCheck = await runCommandStreaming('docker', ['compose', 'version'], projectDir);
@@ -277,11 +277,35 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
         return;
       }
 
+      // Auto-detect exact compose project name & host mount path from running container (prevents volume/container_name conflict!)
+      const liveProject = await new Promise<string>((resolve) => {
+        execFile(
+          'docker',
+          ['inspect', 'sheltercare-backend', '--format', '{{index .Config.Labels "com.docker.compose.project"}}'],
+          (err, stdout) => resolve(!err && stdout.trim() ? stdout.trim() : 'shektercare')
+        );
+      });
+      const hostProjectDir = await new Promise<string>((resolve) => {
+        execFile(
+          'docker',
+          ['inspect', 'sheltercare-backend', '--format', '{{range .Mounts}}{{if eq .Destination "/project"}}{{.Source}}{{end}}{{end}}'],
+          (err, stdout) => resolve(!err && stdout.trim() ? stdout.trim() : projectDir)
+        );
+      });
+      const backendImage = await new Promise<string>((resolve) => {
+        execFile(
+          'docker',
+          ['inspect', 'sheltercare-backend', '--format', '{{.Config.Image}}'],
+          (err, stdout) => resolve(!err && stdout.trim() ? stdout.trim() : `${liveProject}-backend`)
+        );
+      });
+      appendLog(`📦 Compose 프로젝트 감지: ${liveProject} (${hostProjectDir})`);
+
       // 3. Build backend & frontend images FIRST while backend stays alive to stream 100% of logs
       appendLog('🐳 Docker 이미지 빌드 시작 (약 2~4분 소요)...');
       const buildArgs = forceRebuild
-        ? ['compose', 'build', '--no-cache', '--progress=plain', 'backend', 'frontend']
-        : ['compose', 'build', '--progress=plain', 'backend', 'frontend'];
+        ? ['compose', '-p', liveProject, 'build', '--no-cache', '--progress=plain', 'backend', 'frontend']
+        : ['compose', '-p', liveProject, 'build', '--progress=plain', 'backend', 'frontend'];
       const buildRes = await runCommandStreaming('docker', buildArgs, projectDir);
       if (buildRes.code !== 0) {
         appendLog(`❌ Docker 빌드 실패 (종료 코드: ${buildRes.code})`);
@@ -295,9 +319,9 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
       }
       appendLog('✅ Docker 이미지 빌드 완료!');
 
-      // 4. Recreate frontend & nginx first (backend stays alive so logs keep streaming)
+      // 4. Recreate frontend first (backend stays alive so logs keep streaming)
       appendLog('🚀 프론트엔드 컨테이너를 새 버전으로 교체 중...');
-      const feUp = await runCommandStreaming('docker', ['compose', 'up', '-d', '--no-deps', 'frontend'], projectDir);
+      const feUp = await runCommandStreaming('docker', ['compose', '-p', liveProject, 'up', '-d', '--no-deps', '--force-recreate', 'frontend'], projectDir);
       if (feUp.code !== 0) {
         appendLog(`❌ 프론트엔드 재시작 실패 (종료 코드: ${feUp.code})`);
         updateState.running = false;
@@ -310,17 +334,25 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
       }
       appendLog('✅ 프론트엔드 업데이트 완료!');
 
-      // 5. Persist 'restarting' state BEFORE recreating backend so new backend marks 'complete' on boot
+      // 5. Persist 'restarting' state BEFORE recreating backend via an independent sibling helper container (never self-kills!)
       updateState.step = 'restarting';
       appendLog('🔄 백엔드 서버를 새 버전으로 재시작합니다... (약 10~15초 후 완료 알림이 표시됩니다)');
       persistUpdateState(updateState);
 
       setTimeout(() => {
-        const bg = spawn('docker', ['compose', 'up', '-d', '--no-deps', 'backend'], {
-          cwd: projectDir,
-          detached: true,
-          stdio: 'ignore',
-        });
+        const bg = spawn(
+          'docker',
+          [
+            'run', '--rm', '-d',
+            '-v', '/var/run/docker.sock:/var/run/docker.sock',
+            '-v', `${hostProjectDir}:/project`,
+            '-w', '/project',
+            '--entrypoint', 'docker',
+            backendImage,
+            'compose', '-p', liveProject, 'up', '-d', '--no-deps', '--force-recreate', 'backend',
+          ],
+          { cwd: projectDir, detached: true, stdio: 'ignore' }
+        );
         bg.unref();
       }, 600);
     } catch (err: any) {
@@ -450,13 +482,31 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
     // Respond before restart so client gets the response
     res.json({ success: true, message: '설정이 저장되었습니다. 서버가 재시작됩니다.' });
 
-    // `up -d` (not restart) so docker re-reads .env and applies new env vars
+    // Launch sibling helper container so backend recreation never self-kills
     setTimeout(() => {
-      spawn('docker', ['compose', 'up', '-d', 'backend', 'frontend'], {
-        cwd: projectDir,
-        detached: true,
-        stdio: 'ignore',
-      }).unref();
+      execFile(
+        'docker',
+        ['inspect', 'sheltercare-backend', '--format', '{{index .Config.Labels "com.docker.compose.project"}}|{{range .Mounts}}{{if eq .Destination "/project"}}{{.Source}}{{end}}{{end}}|{{.Config.Image}}'],
+        (err, stdout) => {
+          const [proj, hostDir, img] = (!err ? stdout.trim() : '').split('|');
+          const liveProject = proj || 'shektercare';
+          const hostProjectDir = hostDir || projectDir;
+          const backendImage = img || `${liveProject}-backend`;
+          spawn(
+            'docker',
+            [
+              'run', '--rm', '-d',
+              '-v', '/var/run/docker.sock:/var/run/docker.sock',
+              '-v', `${hostProjectDir}:/project`,
+              '-w', '/project',
+              '--entrypoint', 'docker',
+              backendImage,
+              'compose', '-p', liveProject, 'up', '-d', 'backend', 'frontend',
+            ],
+            { cwd: projectDir, detached: true, stdio: 'ignore' }
+          ).unref();
+        }
+      );
     }, 300);
   } catch (error: any) {
     console.error('Server config update error:', error);

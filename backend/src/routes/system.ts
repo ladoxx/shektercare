@@ -626,9 +626,9 @@ interface MobileVersionConfig {
 }
 
 const DEFAULT_MOBILE_VERSION: MobileVersionConfig = {
-  version: '2.2.4',
+  version: '2.3.1',
   releaseNotes: 'CARE 보호소 통합 관리 전용 앱 최신 버전입니다.',
-  downloadUrl: 'https://carekorea.cloud/CARE-v2.apk',
+  downloadUrl: 'https://carekorea.cloud/api/system/mobile-apk',
   iosUrl: '',
   showDownloadSection: true,
   forceUpdate: false,
@@ -671,6 +671,31 @@ router.get('/mobile-version', async (_req, res: Response): Promise<void> => {
   } catch (error) {
     console.error('Get mobile version error:', error);
     res.json(DEFAULT_MOBILE_VERSION);
+  }
+});
+
+// GET /api/system/mobile-apk (공개 — 호스트에 빌드된 CARE-v2.apk 직접 스트리밍, 프론트엔드 재빌드 불필요)
+router.get('/mobile-apk', (_req, res: Response): void => {
+  const projectDir = getProjectDir();
+  const candidates = [
+    path.join(projectDir, 'frontend', 'public', 'CARE-v2.apk'),
+    path.join(projectDir, 'mobile', 'CARE-v2.apk'),
+  ];
+  const apkFile = candidates.find((p) => fs.existsSync(p));
+  if (!apkFile) {
+    res.status(404).json({ error: 'APK 파일이 서버에 없습니다. install.sh → 5번으로 먼저 빌드해 주세요.' });
+    return;
+  }
+  try {
+    const stat = fs.statSync(apkFile);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="CARE-v2.apk"');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', 'no-cache');
+    fs.createReadStream(apkFile).pipe(res);
+  } catch (error) {
+    console.error('Stream mobile APK error:', error);
+    res.status(500).json({ error: 'APK 파일 전송 중 오류가 발생했습니다.' });
   }
 });
 

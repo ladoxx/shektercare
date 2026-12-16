@@ -1,7 +1,14 @@
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { triggerPhotoPickerSheet } from '../components/ui/PhotoPickerSheet';
 
 export function pickImageWithChoice(onSelected: (uri: string) => void) {
+  // 커스텀 바텀 시트가 마운트되어 있으면 사용
+  if (triggerPhotoPickerSheet(onSelected)) {
+    return;
+  }
+
+  // 폴백 (마운트 전 호출 시)
   Alert.alert('사진 추가', '촬영하거나 앨범에서 선택하세요.', [
     {
       text: '카메라로 촬영',

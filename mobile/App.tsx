@@ -5,6 +5,8 @@ import { AuthProvider } from './src/contexts/AuthContext';
 import { FontSizeProvider } from './src/contexts/FontSizeContext';
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import RootNavigator from './src/navigation/RootNavigator';
+import PhotoPickerSheet from './src/components/ui/PhotoPickerSheet';
+import AppUpdateModal from './src/components/ui/AppUpdateModal';
 
 function ThemedApp() {
   const { isDark, colors } = useTheme();
@@ -14,6 +16,8 @@ function ThemedApp() {
       <FontSizeProvider>
         <AuthProvider>
           <RootNavigator />
+          <PhotoPickerSheet />
+          <AppUpdateModal />
         </AuthProvider>
       </FontSizeProvider>
     </>

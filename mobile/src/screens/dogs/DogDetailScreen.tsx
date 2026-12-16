@@ -659,7 +659,7 @@ export default function DogDetailScreen() {
 
       {/* Edit Dog Modal */}
       <Modal visible={showEdit} transparent animationType="fade" onRequestClose={() => setShowEdit(false)}>
-        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior="padding">
           <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border, maxHeight: '85%' }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>강아지 정보 수정</Text>
@@ -725,14 +725,15 @@ export default function DogDetailScreen() {
 
       {/* Send to Hospital Modal */}
       <Modal visible={showHospital} transparent animationType="fade" onRequestClose={() => setShowHospital(false)}>
-        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior="padding">
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border, maxHeight: '85%' }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>병원 이동</Text>
               <SpringPressable onPress={() => setShowHospital(false)}>
                 <X size={20} color={colors.textMuted} />
               </SpringPressable>
             </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <TextInput
               value={hospName}
               onChangeText={setHospName}
@@ -750,20 +751,22 @@ export default function DogDetailScreen() {
             <SpringPressable onPress={handleSendToHospital} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
               <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '처리 중...' : '병원 이동 확정'}</Text>
             </SpringPressable>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* Add Medical Record Modal */}
       <Modal visible={showAddMedical} transparent animationType="fade" onRequestClose={() => setShowAddMedical(false)}>
-        <KeyboardAvoidingView style={styles.modalBg} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <KeyboardAvoidingView style={styles.modalBg} behavior="padding">
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border, maxHeight: '85%' }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>진료 · 검사 기록 추가</Text>
               <SpringPressable onPress={() => setShowAddMedical(false)}>
                 <X size={20} color={colors.textMuted} />
               </SpringPressable>
             </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <TextInput
               value={medHospital}
               onChangeText={setMedHospital}
@@ -798,6 +801,7 @@ export default function DogDetailScreen() {
             <SpringPressable onPress={handleSaveMedicalRecord} disabled={savingAction} style={[styles.saveBtn, { backgroundColor: colors.brand }]}>
               <Text style={{ color: '#fff', fontWeight: '800' }}>{savingAction ? '저장 중...' : '기록 저장'}</Text>
             </SpringPressable>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

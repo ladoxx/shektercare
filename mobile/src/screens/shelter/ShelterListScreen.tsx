@@ -428,15 +428,15 @@ export default function ShelterListScreen() {
 
       {/* Admin Add Medication Modal */}
       <Modal visible={showAddMed} transparent animationType="fade" onRequestClose={() => setShowAddMed(false)}>
-        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={[styles.modalBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior="padding">
+          <View style={[styles.modalBox, { backgroundColor: colors.surface, borderColor: colors.border, maxHeight: '85%' }]}>
             <View style={styles.modalHead}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>정기 투약 일정 추가</Text>
               <SpringPressable onPress={() => setShowAddMed(false)}>
                 <X size={20} color={colors.textMuted} />
               </SpringPressable>
             </View>
-
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <Text style={[styles.mLabel, { color: colors.textMuted }]}>약품명 *</Text>
             <TextInput
               value={medName}
@@ -492,6 +492,7 @@ export default function ShelterListScreen() {
             >
               <Text style={styles.saveMedBtnText}>{savingMed ? '저장 중...' : '일정 저장'}</Text>
             </SpringPressable>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

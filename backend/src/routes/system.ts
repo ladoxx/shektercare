@@ -1,5 +1,7 @@
 import { Router, Response } from 'express';
 import { execFile, spawn } from 'child_process';
+import { PrismaClient } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken, requireRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 import {
@@ -14,6 +16,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 
 const router = Router();
+const prisma = new PrismaClient();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -549,5 +552,124 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
     res.status(500).json({ error: error?.message || '테스트 메일 발송에 실패했습니다.' });
   }
 });
+
+// ══════════════════════════════════════════════════════════════════
+// 모바일 앱 인앱 업데이트 버전 관리
+// ══════════════════════════════════════════════════════════════════
+const MOBILE_VERSION_SECTION = 'mobile_app_version';
+
+interface MobileVersionConfig {
+  version: string;
+  releaseNotes: string;
+  downloadUrl: string;
+  forceUpdate: boolean;
+  updatedAt?: string;
+}
+
+const DEFAULT_MOBILE_VERSION: MobileVersionConfig = {
+  version: '2.0.1',
+  releaseNotes: '인앱 업데이트 팝업, 커스텀 사진 선택 시트, 안드로이드 키보드 레이아웃이 개선되었습니다.',
+  downloadUrl: 'https://carekorea.cloud/CARE-v2.apk',
+  forceUpdate: false,
+};
+
+async function readMobileVersionConfig(): Promise<MobileVersionConfig> {
+  const row = await prisma.websiteContent.findFirst({
+    where: { section: MOBILE_VERSION_SECTION },
+    orderBy: { updatedAt: 'desc' },
+  });
+  if (!row?.content) return DEFAULT_MOBILE_VERSION;
+  try {
+    const parsed = JSON.parse(row.content);
+    return {
+      version: typeof parsed.version === 'string' && parsed.version.trim() ? parsed.version.trim() : DEFAULT_MOBILE_VERSION.version,
+      releaseNotes: typeof parsed.releaseNotes === 'string' ? parsed.releaseNotes : DEFAULT_MOBILE_VERSION.releaseNotes,
+      downloadUrl: typeof parsed.downloadUrl === 'string' && parsed.downloadUrl.startsWith('https://')
+        ? parsed.downloadUrl.trim()
+        : DEFAULT_MOBILE_VERSION.downloadUrl,
+      forceUpdate: Boolean(parsed.forceUpdate),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  } catch {
+    return DEFAULT_MOBILE_VERSION;
+  }
+}
+
+// GET /api/system/mobile-version (공개 — 로그인 전에도 최신 앱 버전 확인 가능)
+router.get('/mobile-version', async (_req, res: Response): Promise<void> => {
+  try {
+    const config = await readMobileVersionConfig();
+    res.json(config);
+  } catch (error) {
+    console.error('Get mobile version error:', error);
+    res.json(DEFAULT_MOBILE_VERSION);
+  }
+});
+
+// PUT /api/system/mobile-version (SUPER_ADMIN 전용 — 새 APK 배포 시 버전/URL 갱신)
+router.put(
+  '/mobile-version',
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { version, releaseNotes, downloadUrl, forceUpdate } = req.body || {};
+      const cleanVersion = typeof version === 'string' ? version.trim() : '';
+      if (!/^\d+\.\d+\.\d+$/.test(cleanVersion)) {
+        res.status(400).json({ error: '버전 형식이 올바르지 않습니다. (예: 2.0.2)' });
+        return;
+      }
+      const cleanUrl = typeof downloadUrl === 'string' ? downloadUrl.trim() : DEFAULT_MOBILE_VERSION.downloadUrl;
+      if (!cleanUrl.startsWith('https://')) {
+        res.status(400).json({ error: '다운로드 URL은 https:// 로 시작해야 합니다.' });
+        return;
+      }
+      const payload: MobileVersionConfig = {
+        version: cleanVersion,
+        releaseNotes: typeof releaseNotes === 'string' ? releaseNotes.trim().slice(0, 1000) : '',
+        downloadUrl: cleanUrl,
+        forceUpdate: Boolean(forceUpdate),
+      };
+
+      const existing = await prisma.websiteContent.findMany({
+        where: { section: MOBILE_VERSION_SECTION },
+        orderBy: { updatedAt: 'desc' },
+      });
+
+      if (existing.length > 0) {
+        const [primary, ...duplicates] = existing;
+        await prisma.websiteContent.update({
+          where: { id: primary.id },
+          data: {
+            title: `Mobile App v${cleanVersion}`,
+            content: JSON.stringify(payload),
+            isVisible: false,
+          },
+        });
+        if (duplicates.length > 0) {
+          await prisma.websiteContent.deleteMany({
+            where: { id: { in: duplicates.map((d) => d.id) } },
+          });
+        }
+      } else {
+        await prisma.websiteContent.create({
+          data: {
+            id: uuidv4(),
+            section: MOBILE_VERSION_SECTION,
+            title: `Mobile App v${cleanVersion}`,
+            content: JSON.stringify(payload),
+            isVisible: false,
+            order: 0,
+          },
+        });
+      }
+
+      res.json({ success: true, ...(await readMobileVersionConfig()) });
+    } catch (error) {
+      console.error('Update mobile version error:', error);
+      res.status(500).json({ error: '모바일 앱 버전 설정 저장에 실패했습니다.' });
+    }
+  }
+);
 
 export default router;

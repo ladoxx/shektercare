@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
   StyleSheet,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   Alert,
@@ -24,6 +25,25 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const passwordRef = useRef<TextInput>(null);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvent, () => {
+      setKeyboardOpen(true);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const subHide = Keyboard.addListener(hideEvent, () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -67,16 +87,24 @@ export default function LoginScreen() {
       <AmbientOrbs />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'android' ? 12 : 0}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          ref={scrollRef}
+          contentContainerStyle={[
+            styles.scrollContent,
+            keyboardOpen && styles.scrollContentKeyboard,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* CARE Logo Hero */}
-          <Animated.View entering={ZoomIn.springify().damping(15)} style={styles.logoWrap}>
-            <View style={styles.logoRing}>
+          <Animated.View
+            entering={ZoomIn.springify().damping(15)}
+            style={[styles.logoWrap, keyboardOpen && styles.logoWrapCompact]}
+          >
+            <View style={[styles.logoRing, keyboardOpen && styles.logoRingCompact]}>
               <Image
                 source={require('../../../assets/icon.png')}
                 style={styles.logoImg}
@@ -84,8 +112,10 @@ export default function LoginScreen() {
               />
             </View>
             <Text style={styles.brandBadge}>CARE INTERNAL · V2</Text>
-            <Text style={styles.title}>보호소 통합 관리</Text>
-            <Text style={styles.subtitle}>동물권단체 케어 직원 · 관리자 전용 앱</Text>
+            <Text style={[styles.title, keyboardOpen && { fontSize: 22 }]}>보호소 통합 관리</Text>
+            {!keyboardOpen && (
+              <Text style={styles.subtitle}>동물권단체 케어 직원 · 관리자 전용 앱</Text>
+            )}
           </Animated.View>
 
           {/* Glassmorphism Login Card */}
@@ -104,6 +134,8 @@ export default function LoginScreen() {
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
+                    returnKeyType="next"
+                    onSubmitEditing={() => passwordRef.current?.focus()}
                   />
                 </View>
               </View>
@@ -113,12 +145,15 @@ export default function LoginScreen() {
                 <View style={styles.inputRow}>
                   <Lock size={18} color="#a5b4fc" />
                   <TextInput
+                    ref={passwordRef}
                     style={styles.input}
                     value={password}
                     onChangeText={setPassword}
                     placeholder="비밀번호 입력"
                     placeholderTextColor="rgba(255,255,255,0.4)"
                     secureTextEntry={!showPw}
+                    returnKeyType="done"
+                    onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)}
                     onSubmitEditing={handleLogin}
                   />
                   <SpringPressable onPress={() => setShowPw((v) => !v)} haptic="light">
@@ -184,9 +219,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingVertical: 40,
   },
+  scrollContentKeyboard: {
+    justifyContent: 'flex-start',
+    paddingTop: 28,
+    paddingBottom: 32,
+  },
   logoWrap: {
     alignItems: 'center',
     marginBottom: 28,
+  },
+  logoWrapCompact: {
+    marginBottom: 14,
   },
   logoRing: {
     width: 88,
@@ -200,6 +243,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 20,
     elevation: 10,
+  },
+  logoRingCompact: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    marginBottom: 8,
   },
   logoImg: {
     width: '100%',

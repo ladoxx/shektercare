@@ -113,8 +113,8 @@ export default function DogAddScreen() {
         </View>
       </LinearGradient>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110, gap: 14 }} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? 16 : 0}>
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 160, gap: 14 }} keyboardShouldPersistTaps="handled">
         <SpringPressable
           onPress={handlePickPhoto}
           style={[styles.photoPicker, { backgroundColor: colors.surface, borderColor: colors.border }]}

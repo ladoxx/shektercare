@@ -35,6 +35,7 @@ const INTERNAL_ONLY_SECTIONS = new Set([
   'email_adopt_application',
   'backup_schedule',
   'app_settings',
+  'mobile_app_version',
 ]);
 
 function isInternalSection(section: string): boolean {

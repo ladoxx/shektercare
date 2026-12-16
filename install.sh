@@ -174,18 +174,28 @@ cleanup_admin_vars() {
   fi
 }
 
-# ── 모바일 앱 IP 업데이트 ────────────────────────────────
+# ── 모바일 앱 서버 주소 업데이트 (v2 WEB_BASE_URL 지원) ────
 update_mobile_config() {
-  local ip="$1"
+  local target="$1"
   if [ ! -f "$MOBILE_CLIENT" ]; then
     warn "모바일 설정 파일이 없습니다: $MOBILE_CLIENT (건너뜁니다)"
     return
   fi
 
-  # API_BASE_URL 과 WEB_BASE_URL 의 IP:PORT 부분만 교체
-  sed -i "s|http://[0-9.]*:3001/api|http://${ip}:3001/api|g" "$MOBILE_CLIENT"
-  sed -i "s|http://[0-9.]*:3000|http://${ip}:3000|g"         "$MOBILE_CLIENT"
-  ok "모바일 앱 서버 주소 업데이트 완료 → http://${ip}:3001"
+  local base_url="$target"
+  if [[ "$base_url" != http://* && "$base_url" != https://* ]]; then
+    base_url="http://${base_url}:3000"
+  fi
+  base_url="${base_url%/}"
+
+  if grep -q "export const WEB_BASE_URL" "$MOBILE_CLIENT"; then
+    sed -i "s|export const WEB_BASE_URL = '[^']*'|export const WEB_BASE_URL = '${base_url}'|g" "$MOBILE_CLIENT"
+    sed -i "s|export const WEB_BASE_URL = \"[^\"]*\"|export const WEB_BASE_URL = '${base_url}'|g" "$MOBILE_CLIENT"
+  else
+    sed -i "s|http://[0-9.]*:3001/api|${base_url}/api|g" "$MOBILE_CLIENT"
+    sed -i "s|http://[0-9.]*:3000|${base_url}|g" "$MOBILE_CLIENT"
+  fi
+  ok "모바일 앱 서버 주소 업데이트 완료 → ${base_url}"
 }
 
 # ── UFW 방화벽 설정 ─────────────────────────────────────
@@ -592,6 +602,15 @@ EOF
   echo -e "  이메일:         ${BOLD}${ADMIN_EMAIL}${NC}"
   echo -e "  비밀번호:       (입력하신 비밀번호)"
   echo ""
+  echo -e "${BOLD}━━━ 주요 파일 경로 안내 ━━━━━━━━━━━━━━━━━━━━${NC}"
+  echo -e "  프로젝트 폴더:      ${CYAN}$(pwd)${NC}"
+  echo -e "  환경설정 (.env):    ${CYAN}$(pwd)/.env${NC}"
+  echo -e "  백업 저장 폴더:     ${CYAN}$(pwd)/backups${NC}"
+  echo -e "  업로드 사진 폴더:   ${CYAN}$(pwd)/backend/uploads${NC}"
+  echo -e "  모바일 APK 배포 위치: ${CYAN}${BOLD}$(pwd)/frontend/public/CARE-v2.apk${NC}"
+  echo -e "  앱 다운로드 링크:   ${GREEN}${BOLD}https://<내도메인>/CARE-v2.apk${NC} (또는 ${CYAN}/CARE-v2.apk${NC})"
+  echo -e "  ${YELLOW}※ 시스템 관리 → '모바일 앱 다운로드 · 배포 링크 관리'에서 위 링크를 입력하세요.${NC}"
+  echo ""
   echo -e "  ${YELLOW}모바일 APK를 빌드하려면: ${BOLD}sudo bash install.sh → 5번${NC}"
   echo ""
 
@@ -703,11 +722,11 @@ SSLNGINXEOF
     fi
   fi
 
-  # .env에서 IP를 읽어 모바일 앱 설정 자동 동기화
-  STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
-  if [ -n "$STORED_IP" ]; then
+  # .env에서 FRONTEND_URL을 읽어 모바일 앱 설정 자동 동기화
+  STORED_URL=$(grep "^FRONTEND_URL=" .env | cut -d'=' -f2- | tr -d '[:space:]' 2>/dev/null || echo "")
+  if [ -n "$STORED_URL" ]; then
     info "모바일 앱 서버 주소 동기화 중..."
-    update_mobile_config "$STORED_IP"
+    update_mobile_config "$STORED_URL"
   fi
 
   info "Docker 이미지 재빌드 및 재시작 중..."
@@ -836,26 +855,27 @@ elif [ "$CHOICE" = "5" ]; then
   # mobile 폴더 존재 확인
   [ -d "$MOBILE_DIR" ] || err "mobile/ 폴더가 없습니다. 저장소 루트에서 실행하세요."
 
-  # .env에서 IP 읽기
+  # .env에서 서버 주소 (https://도메인 또는 http://IP:3000) 읽기
+  STORED_URL=""
   if [ -f .env ]; then
-    STORED_IP=$(grep "^FRONTEND_URL=" .env | sed 's|FRONTEND_URL=http://||' | sed 's/:3000.*//' 2>/dev/null || echo "")
+    STORED_URL=$(grep "^FRONTEND_URL=" .env | cut -d'=' -f2- | tr -d '[:space:]' 2>/dev/null || echo "")
   fi
 
-  # IP 확인 / 수동 입력
-  if [ -n "$STORED_IP" ]; then
-    echo -e "  현재 서버 IP: ${CYAN}${BOLD}${STORED_IP}${NC}"
-    read -p "이 IP를 사용하시겠습니까? (Y/n): " USE_STORED
+  # 서버 URL 확인 / 수동 입력
+  if [ -n "$STORED_URL" ]; then
+    echo -e "  현재 서버 주소: ${CYAN}${BOLD}${STORED_URL}${NC}"
+    read -p "이 서버 주소를 사용하시겠습니까? (Y/n): " USE_STORED
     if [[ "$USE_STORED" =~ ^[Nn]$ ]]; then
-      read -p "새 서버 IP를 입력하세요: " STORED_IP
+      read -p "새 서버 주소를 입력하세요 (예: https://carekorea.cloud): " STORED_URL
     fi
   else
-    read -p "서버 IP 주소를 입력하세요 (예: 192.168.1.100): " STORED_IP
-    [ -n "$STORED_IP" ] || err "IP 주소는 필수입니다."
+    read -p "서버 주소를 입력하세요 (예: https://carekorea.cloud): " STORED_URL
+    [ -n "$STORED_URL" ] || err "서버 주소는 필수입니다."
   fi
 
   # 모바일 설정 업데이트
   info "모바일 앱 서버 주소 업데이트 중..."
-  update_mobile_config "$STORED_IP"
+  update_mobile_config "$STORED_URL"
 
   # npm install
   info "모바일 패키지 설치 중..."
@@ -912,25 +932,38 @@ elif [ "$CHOICE" = "5" ]; then
     info "Expo prebuild 실행 중 (android 네이티브 프로젝트 생성)..."
     npx expo prebuild --platform android --clean 2>&1 | tail -10
 
+    # Gradle 메모리(OOM 방지) 및 arm64-v8a 최적화 적용
+    if [ -f "$MOBILE_DIR/android/gradle.properties" ]; then
+      sed -i 's|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m|g' "$MOBILE_DIR/android/gradle.properties"
+      sed -i 's|^reactNativeArchitectures=.*|reactNativeArchitectures=arm64-v8a|g' "$MOBILE_DIR/android/gradle.properties"
+      ok "Gradle 빌드 최적화 완료 (Xmx4096m / arm64-v8a)"
+    fi
+
     info "Gradle APK 빌드 중... (처음에는 시간이 걸립니다)"
     cd android
-    ./gradlew assembleRelease 2>&1 | tail -20
+    ./gradlew assembleRelease --no-daemon 2>&1 | tail -20
     cd ..
 
     APK_PATH="$MOBILE_DIR/android/app/build/outputs/apk/release/app-release.apk"
+    ROOT_DIR="$(dirname "$MOBILE_DIR")"
+    PUBLIC_APK="$ROOT_DIR/frontend/public/CARE-v2.apk"
     if [ -f "$APK_PATH" ]; then
-      cp "$APK_PATH" "$MOBILE_DIR/ShelterCare.apk"
+      cp "$APK_PATH" "$MOBILE_DIR/CARE-v2.apk"
+      mkdir -p "$ROOT_DIR/frontend/public"
+      cp "$APK_PATH" "$PUBLIC_APK"
+      CLEAN_URL="${STORED_URL%/}"
       echo ""
       echo -e "${GREEN}${BOLD}╔══════════════════════════════════════════╗${NC}"
-      echo -e "${GREEN}${BOLD}║       APK 빌드 완료! ✓                   ║${NC}"
+      echo -e "${GREEN}${BOLD}║       APK 빌드 및 배포 준비 완료! ✓      ║${NC}"
       echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════╝${NC}"
       echo ""
-      echo -e "  APK 위치: ${CYAN}${BOLD}mobile/ShelterCare.apk${NC}"
+      echo -e "  원본 APK 위치:      ${CYAN}${BOLD}${MOBILE_DIR}/CARE-v2.apk${NC}"
+      echo -e "  웹 배포 APK 위치:   ${CYAN}${BOLD}${PUBLIC_APK}${NC}"
+      echo -e "  다운로드 링크:      ${GREEN}${BOLD}${CLEAN_URL}/CARE-v2.apk${NC}"
       echo ""
-      echo -e "  ${YELLOW}설치 방법:${NC}"
-      echo -e "  1) APK 파일을 Android 기기로 전송"
-      echo -e "  2) 기기에서 '알 수 없는 앱 설치 허용' 활성화"
-      echo -e "  3) APK 파일을 열어 설치"
+      echo -e "  ${YELLOW}적용 방법:${NC}"
+      echo -e "  1) 웹 관리자 → ${BOLD}시스템 관리 → 모바일 앱 다운로드 · 배포 링크 관리${NC}에 위 링크 저장"
+      echo -e "  2) 직원들은 ${BOLD}내 프로필${NC} 페이지 또는 앱 내 업데이트 팝업에서 바로 다운로드 가능"
       echo ""
     else
       err "APK 파일을 찾을 수 없습니다. Gradle 빌드 로그를 확인하세요."

@@ -38,3 +38,6 @@ excel_import/
 mobile/node_modules/
 mobile/android/
 mobile/ios/
+mobile-ai/node_modules/
+mobile-ai/android/
+mobile-ai/ios/

@@ -699,6 +699,31 @@ router.get('/mobile-apk', (_req, res: Response): void => {
   }
 });
 
+// GET /api/system/mobile-ai-apk (공개 — 독립 CARE AI 앱 APK 직접 스트리밍)
+router.get('/mobile-ai-apk', (_req, res: Response): void => {
+  const projectDir = getProjectDir();
+  const candidates = [
+    path.join(projectDir, 'frontend', 'public', 'CARE-AI.apk'),
+    path.join(projectDir, 'mobile-ai', 'CARE-AI.apk'),
+  ];
+  const apkFile = candidates.find((p) => fs.existsSync(p));
+  if (!apkFile) {
+    res.status(404).json({ error: 'CARE-AI.apk 파일이 서버에 없습니다.' });
+    return;
+  }
+  try {
+    const stat = fs.statSync(apkFile);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="CARE-AI.apk"');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', 'no-cache');
+    fs.createReadStream(apkFile).pipe(res);
+  } catch (error) {
+    console.error('Stream mobile AI APK error:', error);
+    res.status(500).json({ error: 'CARE AI APK 전송 중 오류가 발생했습니다.' });
+  }
+});
+
 // PUT /api/system/mobile-version (SUPER_ADMIN 전용 — 새 APK/iOS 배포 시 버전/URL 갱신)
 router.put(
   '/mobile-version',

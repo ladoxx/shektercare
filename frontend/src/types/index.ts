@@ -216,6 +216,7 @@ export const PERMISSION_KEYS = [
   'adopt_portal_view', 'adopt_portal_manage',
   'report_excel', 'report_system',
   'user_view', 'user_create', 'user_delete',
+  'ai_assistant',
 ] as const;
 
 export type PermissionKey = typeof PERMISSION_KEYS[number];

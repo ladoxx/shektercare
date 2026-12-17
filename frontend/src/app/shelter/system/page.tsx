@@ -11,6 +11,7 @@ import {
   RefreshCw, CheckCircle, AlertCircle, GitBranch, Loader2,
   Database, Download, RotateCcw, Trash2, Terminal, ShieldCheck, Plus, Mail, Clock, Globe, Eye, EyeOff, Send, Users, Smartphone,
 } from 'lucide-react';
+import AiSystemConfigCard from '@/components/AiSystemConfigCard';
 import toast from 'react-hot-toast';
 
 type UpdatePhase = 'idle' | 'starting' | 'running' | 'up_to_date' | 'done' | 'error';
@@ -1395,6 +1396,9 @@ export default function SystemPage() {
           </div>
         </div>
       )}
+
+      {/* CARE AI 어시스턴트 설정 (SUPER_ADMIN 전용) */}
+      {user?.role === UserRole.SUPER_ADMIN && <AiSystemConfigCard />}
 
     </div>
   );

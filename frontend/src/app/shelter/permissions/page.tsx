@@ -10,7 +10,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
-import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck, PawPrint, Building2, Stethoscope, Heart, Globe, FileBarChart2, Lock } from 'lucide-react';
+import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck, PawPrint, Building2, Stethoscope, Heart, Globe, FileBarChart2, Lock, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
@@ -74,6 +74,12 @@ const PERMISSION_CATEGORIES = [
       { key: 'user_view', label: '조회' },
       { key: 'user_create', label: '사용자 생성' },
       { key: 'user_delete', label: '사용자 삭제' },
+    ],
+  },
+  {
+    key: 'ai', label: 'CARE AI 어시스턴트', icon: Sparkles, iconTone: 'bg-cyan-50 text-cyan-700 border-cyan-100',
+    permissions: [
+      { key: 'ai_assistant', label: 'CARE AI 모바일 앱 사용' },
     ],
   },
 ] as const;

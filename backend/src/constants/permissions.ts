@@ -14,6 +14,8 @@ export const PERMISSION_KEYS = [
   'report_excel', 'report_system',
   // User Management
   'user_view', 'user_create', 'user_delete',
+  // AI Assistant
+  'ai_assistant',
 ] as const;
 
 export type PermissionKey = typeof PERMISSION_KEYS[number];
@@ -30,6 +32,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: true, report_system: true,
     user_view: true, user_create: true, user_delete: true,
+    ai_assistant: true,
   },
   SHELTER_ADMIN: {
     dog_view: true, dog_create: true, dog_edit: true, dog_delete: true, dog_photo: true,
@@ -39,6 +42,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: true, report_system: true,
     user_view: true, user_create: true, user_delete: true,
+    ai_assistant: true,
   },
   SHELTER_MANAGER: {
     dog_view: true, dog_create: true, dog_edit: true, dog_delete: false, dog_photo: true,
@@ -48,6 +52,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: true, report_system: false,
     user_view: true, user_create: true, user_delete: false,
+    ai_assistant: true,
   },
   ADOPTION_TEAM: {
     dog_view: true, dog_create: false, dog_edit: false, dog_delete: false, dog_photo: false,
@@ -57,6 +62,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: true, adopt_portal_manage: true,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
+    ai_assistant: false,
   },
   READ_ONLY: {
     dog_view: true, dog_create: false, dog_edit: false, dog_delete: false, dog_photo: false,
@@ -66,6 +72,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
+    ai_assistant: false,
   },
   STAFF: {
     dog_view: true, dog_create: false, dog_edit: false, dog_delete: false, dog_photo: false,
@@ -75,6 +82,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionMap> = {
     adopt_portal_view: false, adopt_portal_manage: false,
     report_excel: false, report_system: false,
     user_view: false, user_create: false, user_delete: false,
+    ai_assistant: false,
   },
 };
 

@@ -36,6 +36,8 @@ const INTERNAL_ONLY_SECTIONS = new Set([
   'backup_schedule',
   'app_settings',
   'mobile_app_version',
+  'ai_config',
+  'ai_audit_logs',
 ]);
 
 function isInternalSection(section: string): boolean {

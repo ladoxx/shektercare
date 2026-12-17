@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "CARE AI",
+    "slug": "care-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#070914"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "kr.or.animalrights.careai",
+      "infoPlist": {
+        "NSCameraUsageDescription": "병원 영수증, 검사 결과지, 강아지 사진을 분석하기 위해 카메라 접근 권한이 필요합니다.",
+        "NSPhotoLibraryUsageDescription": "강아지 사진 및 진료 기록 사진을 분석하기 위해 앨범 접근 권한이 필요합니다.",
+        "NSFaceIDUsageDescription": "CARE AI에 빠르게 로그인하기 위해 Face ID를 사용합니다."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#070914"
+      },
+      "package": "kr.or.animalrights.careai",
+      "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-local-authentication",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "강아지 및 진료 서류 사진을 분석하기 위해 사진 접근이 필요합니다.",
+          "cameraPermission": "강아지 및 병원 영수증 촬영을 위해 카메라 권한이 필요합니다."
+        }
+      ]
+    ]
+  }
+}

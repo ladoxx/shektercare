@@ -23,6 +23,7 @@ import fosterRouter from './routes/foster.js';
 import backupRouter, { createBackup, sendBackupEmail } from './routes/backup.js';
 import permissionsRouter from './routes/permissions.js';
 import adoptPortalRouter from './routes/adoptPortal.js';
+import aiRouter from './routes/ai.js';
 import { authenticateToken } from './middleware/auth.js';
 import { PrismaClient } from '@prisma/client';
 
@@ -219,6 +220,7 @@ app.use('/api/foster', fosterRouter);
 app.use('/api/backup', backupRouter);
 app.use('/api/permissions', permissionsRouter);
 app.use('/api/adopt-portal', adoptPortalRouter);
+app.use('/api/ai', express.json({ limit: '15mb' }), aiRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });

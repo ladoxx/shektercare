@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, checkPermission, requireRole } from '../middleware/auth.js';
+import { authenticateToken, checkPermission, requireRole, isShelterScopedRole } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
@@ -38,7 +38,7 @@ router.get('/', authenticateToken, checkPermission('user_view'), async (req: Aut
     const where: any = {};
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
       where.role = UserRole.STAFF;
-      where.shelterId = req.user.shelterId;
+      where.shelterId = req.user.shelterId || '__NONE__';
     }
 
     const users = await (prisma.user as any).findMany({
@@ -67,7 +67,8 @@ router.post('/', authenticateToken, checkPermission('user_create'), async (req: 
       res.status(400).json({ error: '비밀번호는 최소 8자 이상이어야 합니다.' });
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
       return;
     }
@@ -77,41 +78,48 @@ router.post('/', authenticateToken, checkPermission('user_create'), async (req: 
       return;
     }
 
-    // SUPER_ADMIN: can create any role
-    // SHELTER_ADMIN: can only create roles with rank > 2 (not SUPER_ADMIN or SHELTER_ADMIN)
-    // SHELTER_MANAGER: can only create STAFF / READ_ONLY (ADOPTION_TEAM requires SUPER_ADMIN/SHELTER_ADMIN)
     const managerAllowedRoles = [UserRole.READ_ONLY, UserRole.STAFF];
-    if (req.user?.role === UserRole.SHELTER_MANAGER) {
-      if (role && !managerAllowedRoles.includes(role as UserRole)) {
+    const resolvedRole = role
+      ? String(role)
+      : req.user?.role === UserRole.SHELTER_MANAGER
+        ? UserRole.STAFF
+        : UserRole.READ_ONLY;
+
+    if (req.user?.role !== UserRole.SUPER_ADMIN) {
+      const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
+      const requestedRank = ROLE_RANK[resolvedRole] ?? 99;
+      if (requestedRank <= myRank) {
+        res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 생성할 수 없습니다.' });
+        return;
+      }
+      if (req.user?.role === UserRole.SHELTER_MANAGER && !managerAllowedRoles.includes(resolvedRole as UserRole)) {
         res.status(403).json({ error: '보호소 담당자는 읽기 전용 또는 케어 직원 역할만 생성할 수 있습니다.' });
         return;
       }
     }
-    if (req.user?.role === UserRole.SHELTER_ADMIN) {
-      const requestedRank = ROLE_RANK[role] ?? 99;
-      if (requestedRank <= 2) {
-        res.status(403).json({ error: '보호소 관리자는 시스템 관리자 또는 보호소 관리자를 생성할 수 없습니다.' });
+
+    let resolvedShelterId = shelterId;
+    if (isShelterScopedRole(req.user?.role)) {
+      if (!req.user?.shelterId) {
+        res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
         return;
       }
+      resolvedShelterId = req.user.shelterId;
     }
 
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing) {
       res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
       return;
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    const resolvedShelterId = req.user?.role === UserRole.SHELTER_MANAGER ? req.user.shelterId : shelterId;
-    const resolvedRole = req.user?.role === UserRole.SHELTER_MANAGER
-      ? (role && managerAllowedRoles.includes(role as UserRole) ? role : UserRole.STAFF)
-      : (role || 'READ_ONLY');
 
     const user = await (prisma.user as any).create({
       data: {
         id: uuidv4(),
         name,
-        email,
+        email: normalizedEmail,
         password: hashedPassword,
         phone,
         role: resolvedRole,
@@ -122,7 +130,11 @@ router.post('/', authenticateToken, checkPermission('user_create'), async (req: 
     });
 
     res.status(201).json(user);
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
+      return;
+    }
     console.error('Create user error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
@@ -171,8 +183,12 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     // SHELTER_MANAGER can only toggle isActive of their STAFF
     if (req.user?.role === UserRole.SHELTER_MANAGER) {
       const target = targetForEdit;
-      if (!target || target.role !== UserRole.STAFF || target.shelterId !== req.user.shelterId) {
+      if (!req.user.shelterId || !target || target.role !== UserRole.STAFF || target.shelterId !== req.user.shelterId) {
         res.status(403).json({ error: '권한이 없습니다.' });
+        return;
+      }
+      if (typeof isActive !== 'boolean') {
+        res.status(400).json({ error: 'isActive 값은 boolean이어야 합니다.' });
         return;
       }
       await prisma.user.update({ where: { id }, data: { isActive } });
@@ -184,11 +200,12 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
     if (email !== undefined) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
         return;
       }
-      updateData.email = email;
+      updateData.email = normalizedEmail;
     }
     if (phone !== undefined) updateData.phone = phone;
     if (isActive !== undefined) updateData.isActive = isActive;
@@ -220,7 +237,11 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     });
 
     res.json(user);
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
+      return;
+    }
     console.error('Update user error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
@@ -239,7 +260,7 @@ router.delete('/:id', authenticateToken, checkPermission('user_delete'), async (
 
     // SUPER_ADMIN can delete any user (except self)
     // Others: can only delete users with a strictly lower rank
-    const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+    const target = await prisma.user.findUnique({ where: { id }, select: { role: true, shelterId: true } });
     if (!target) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
     if (req.user?.role !== UserRole.SUPER_ADMIN) {
       const myRank = ROLE_RANK[req.user?.role || ''] ?? 99;
@@ -247,6 +268,12 @@ router.delete('/:id', authenticateToken, checkPermission('user_delete'), async (
       if (targetRank <= myRank) {
         res.status(403).json({ error: '동일하거나 상위 역할의 사용자는 삭제할 수 없습니다.' });
         return;
+      }
+      if (isShelterScopedRole(req.user?.role)) {
+        if (!req.user?.shelterId || target.shelterId !== req.user.shelterId || target.role !== UserRole.STAFF) {
+          res.status(403).json({ error: '권한이 없습니다.' });
+          return;
+        }
       }
     }
 

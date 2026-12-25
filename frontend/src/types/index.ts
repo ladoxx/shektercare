@@ -214,6 +214,7 @@ export const PERMISSION_KEYS = [
   'hospital_view', 'hospital_admit', 'hospital_discharge', 'hospital_notes',
   'adoption_view', 'adoption_start', 'adoption_approve', 'foster_eligible_toggle',
   'adopt_portal_view', 'adopt_portal_manage',
+  'sponsor_portal_view', 'sponsor_portal_manage',
   'report_excel', 'report_system',
   'user_view', 'user_create', 'user_delete',
 ] as const;

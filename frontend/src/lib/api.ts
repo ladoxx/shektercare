@@ -218,13 +218,53 @@ export const contentApi = {
     api.delete(`/content/${id}`, { params: { type } }).then(r => r.data),
 };
 
+// Client-side image compression for high-res mobile camera photos (shrinks >1.5MB photos to <=1600px JPEG)
+async function compressImageForUpload(file: File): Promise<File> {
+  if (typeof window === 'undefined' || !file.type.startsWith('image/') || file.type === 'image/gif') {
+    return file;
+  }
+  if (file.size <= 1.5 * 1024 * 1024 && /\.(jpe?g|png|webp)$/i.test(file.name)) {
+    return file;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = objectUrl;
+      });
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, width, height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+      if (!blob) return file;
+      const base = file.name.replace(/\.[^.]+$/, '') || 'photo';
+      return new File([blob], `${base}.jpg`, { type: 'image/jpeg' });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return file;
+  }
+}
+
 // Upload
 export const uploadApi = {
-  uploadImage: (file: File) => {
+  uploadImage: async (file: File) => {
+    const prepared = await compressImageForUpload(file);
     const formData = new FormData();
-    formData.append('image', file);
+    formData.append('image', prepared, prepared.name || 'photo.jpg');
     return api.post('/upload/image', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: { 'Content-Type': undefined },
     }).then(r => r.data);
   },
   rotateImage: (filename: string, degrees: 90 | 180 | 270) =>
@@ -261,6 +301,28 @@ export const adoptPortalApi = {
   createTask: (data: any) => api.post('/adopt-portal/tasks', data).then(r => r.data),
   completeTask: (id: string, data: any) => api.post(`/adopt-portal/tasks/${id}/complete`, data).then(r => r.data),
   deleteTask: (id: string) => api.delete(`/adopt-portal/tasks/${id}`).then(r => r.data),
+};
+
+// CARE SPONSOR Portal (대모·대부 관리)
+export const sponsorPortalApi = {
+  getPublicPosts: () => api.get('/sponsor-portal/public/posts').then(r => r.data),
+  getPublicPost: (id: string) => api.get(`/sponsor-portal/public/posts/${encodeURIComponent(id)}`).then(r => r.data),
+  getAdminPosts: () => api.get('/sponsor-portal/posts').then(r => r.data),
+  getSettings: () => api.get('/sponsor-portal/settings').then(r => r.data),
+  updateSettings: (data: any) => api.put('/sponsor-portal/settings', data).then(r => r.data),
+  createPost: (data: any) => api.post('/sponsor-portal/posts', data).then(r => r.data),
+  importDog: (dogId: string) => api.post('/sponsor-portal/posts/import-dog', { dogId }).then(r => r.data),
+  updatePost: (id: string, data: any) => api.put(`/sponsor-portal/posts/${id}`, data).then(r => r.data),
+  pinPost: (id: string) => api.put(`/sponsor-portal/posts/${id}/pin`).then(r => r.data),
+  deletePost: (id: string) => api.delete(`/sponsor-portal/posts/${id}`).then(r => r.data),
+  uploadMedia: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/sponsor-portal/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    }).then(r => r.data);
+  },
 };
 
 // Backup

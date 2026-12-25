@@ -355,3 +355,29 @@ model AdoptTask {
   animal      AdoptAnimal?      @relation(fields: [animalId], references: [id], onDelete: SetNull)
   application AdoptApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 }
+
+// ── 대모·대부 관리 (구조 스토리 · 1:1 결연 포털) ──────────────────
+model SponsorPost {
+  id          String   @id @default(uuid())
+  dogId       String?
+  title       String
+  dogName     String   @default("")
+  species     String   @default("강아지")
+  sex         String   @default("확인 필요")
+  age         String   @default("")
+  weight      String   @default("")
+  status      String   @default("긴급 구조 · 치료") // '긴급 구조 · 치료' | '치료 · 회복 중' | '장기 보호'
+  summary     String   @default("")
+  rescueStory String   @default("")
+  supportPlea String   @default("")
+  sponsorUrl  String   @default("")
+  photos      String   @default("[]")
+  videoUrl    String   @default("")
+  videoType   String   @default("") // '' | 'youtube' | 'vimeo' | 'instagram' | 'upload'
+  isVisible   Boolean  @default(true)
+  order       Int      @default(0)
+  createdById String?
+  createdBy   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

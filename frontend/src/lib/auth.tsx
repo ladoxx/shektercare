@@ -38,7 +38,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const isPublicOnly =
-      pathname === '/adopt' || pathname === '/forgot-password' || pathname === '/reset-password';
+      pathname === '/' ||
+      pathname === '/adopt' ||
+      pathname === '/sponsor' ||
+      pathname === '/forgot-password' ||
+      pathname === '/reset-password';
     if (isPublicOnly) {
       if (!authProbedRef.current) setIsLoading(false);
       return;

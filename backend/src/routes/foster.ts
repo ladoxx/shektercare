@@ -94,6 +94,12 @@ router.get('/:id', authenticateToken, checkPermission('adoption_view'), async (r
       },
     });
     if (!record) { res.status(404).json({ error: '기록을 찾을 수 없습니다.' }); return; }
+    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
+      if (!req.user.shelterId || record.dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '해당 보호소의 임시 보호 기록에 접근할 권한이 없습니다.' });
+        return;
+      }
+    }
     res.json({ record });
   } catch {
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -111,6 +117,17 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 
     const dog = await prisma.dog.findUnique({ where: { id: dogId } });
     if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
+    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+      if (!req.user.shelterId || dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '담당 보호소의 강아지만 임시 보호 등록할 수 있습니다.' });
+        return;
+      }
+    }
+
+    if (dog.status === 'FOSTER' || dog.status === 'ADOPTED' || dog.status === 'DECEASED') {
+      res.status(400).json({ error: '현재 상태에서는 임시 보호를 시작할 수 없습니다.' });
+      return;
+    }
 
     const prevCageId = dog.cageId;
 
@@ -144,9 +161,10 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
     ]);
 
     if (prevCageId) {
+      const remainingCount = await prisma.dog.count({ where: { cageId: prevCageId } });
       await prisma.cage.update({
         where: { id: prevCageId },
-        data: { status: 'EMPTY', lastUpdated: new Date() },
+        data: { status: remainingCount > 0 ? 'OCCUPIED' : 'EMPTY', lastUpdated: new Date() },
       });
     }
 
@@ -171,12 +189,40 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
       include: { dog: true },
     });
     if (!record) { res.status(404).json({ error: '기록을 찾을 수 없습니다.' }); return; }
+    if (record.status === 'ENDED') {
+      res.status(400).json({ error: '이미 종료된 임시 보호 기록입니다.' });
+      return;
+    }
+    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+      if (!req.user.shelterId || record.dog.shelterId !== req.user.shelterId) {
+        res.status(403).json({ error: '담당 보호소의 임시 보호 기록만 종료할 수 있습니다.' });
+        return;
+      }
+    }
 
     const { notes, sectionId, cageId } = req.body;
 
+    if (sectionId) {
+      const section = await prisma.shelterSection.findUnique({
+        where: { id: sectionId },
+        select: { id: true, shelterId: true },
+      });
+      if (!section || section.shelterId !== record.dog.shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 구역입니다.' });
+        return;
+      }
+    }
+
     if (cageId) {
-      const cage = await prisma.cage.findUnique({ where: { id: cageId }, include: { dogs: true } });
-      if (cage && cage.dogs.length >= cage.capacity) {
+      const cage = await prisma.cage.findUnique({
+        where: { id: cageId },
+        include: { dogs: true, section: { select: { shelterId: true } } },
+      });
+      if (!cage || cage.section.shelterId !== record.dog.shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 케이지입니다.' });
+        return;
+      }
+      if (cage.dogs.length >= cage.capacity) {
         res.status(400).json({ error: '선택한 케이지가 가득 찼습니다.' }); return;
       }
     }
@@ -215,7 +261,7 @@ router.patch('/:id/end', authenticateToken, requireRole(UserRole.SUPER_ADMIN, Us
     // 연결된 CARE ADOPT 공개 프로필 복귀 동기화
     await prisma.adoptAnimal.updateMany({
       where: { dogId: record.dogId, status: '임시보호 중' },
-      data: { status: '임시보호·입양 모집' },
+      data: { status: record.dog.fosterEligible ? '임시보호·입양 모집' : '입양 모집' },
     });
 
     res.json({ success: true });
@@ -230,15 +276,31 @@ router.post('/:id/documents', authenticateToken,
   upload.single('file'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const record = await prisma.fosterRecord.findUnique({ where: { id: req.params.id } });
-      if (!record) { res.status(404).json({ error: '기록을 찾을 수 없습니다.' }); return; }
+      const record = await prisma.fosterRecord.findUnique({ where: { id: req.params.id }, include: { dog: { select: { shelterId: true } } } });
+      if (!record) {
+        if (req.file && fs.existsSync(req.file.path)) {
+          try { fs.unlinkSync(req.file.path); } catch {}
+        }
+        res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
+        return;
+      }
+      if (req.user?.role === UserRole.SHELTER_MANAGER) {
+        if (!req.user.shelterId || record.dog.shelterId !== req.user.shelterId) {
+          if (req.file && fs.existsSync(req.file.path)) {
+            try { fs.unlinkSync(req.file.path); } catch {}
+          }
+          res.status(403).json({ error: '담당 보호소의 임시 보호 기록에만 문서를 업로드할 수 있습니다.' });
+          return;
+        }
+      }
       if (!req.file) { res.status(400).json({ error: '파일이 없습니다.' }); return; }
 
       const docs = JSON.parse(record.documents || '[]');
       const fileUrl = `/uploads/foster/${req.file.filename}`;
+      const decodedOriginalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
       const newDoc = {
         id: uuidv4(),
-        name: req.body.name || req.file.originalname,
+        name: req.body.name || decodedOriginalName,
         url: fileUrl,
         type: req.file.mimetype,
         uploadedAt: new Date().toISOString(),
@@ -263,8 +325,14 @@ router.delete('/:id/documents/:docId', authenticateToken,
   requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const record = await prisma.fosterRecord.findUnique({ where: { id: req.params.id } });
+      const record = await prisma.fosterRecord.findUnique({ where: { id: req.params.id }, include: { dog: { select: { shelterId: true } } } });
       if (!record) { res.status(404).json({ error: '기록을 찾을 수 없습니다.' }); return; }
+      if (req.user?.role === UserRole.SHELTER_MANAGER) {
+        if (!req.user.shelterId || record.dog.shelterId !== req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소의 임시 보호 문서만 삭제할 수 있습니다.' });
+          return;
+        }
+      }
 
       const docs = JSON.parse(record.documents || '[]');
       const doc = docs.find((d: any) => d.id === req.params.docId);

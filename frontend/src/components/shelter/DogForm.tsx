@@ -71,8 +71,10 @@ export default function DogForm({ onSuccess, onCancel, defaultShelterId }: DogFo
       const result = await uploadApi.uploadImage(file);
       setPhoto(result.url);
       toast.success('사진 업로드 완료');
-    } catch {
-      toast.error('사진 업로드 실패');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '사진 업로드 실패');
+    } finally {
+      e.target.value = '';
     }
   };
 

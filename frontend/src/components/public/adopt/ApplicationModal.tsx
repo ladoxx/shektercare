@@ -29,6 +29,7 @@ interface ApplicationModalProps {
 }
 
 const REQUIRED_AGREE_KEYS = new Set([
+  'lifetimeCommitment',
   'neuterAgree',
   'ownershipAgree',
   'noRehomeAgree',
@@ -933,7 +934,7 @@ export default function ApplicationModal({
                                           }))
                                         }
                                         placeholder="직접 입력해 주세요"
-                                        className="flex-1 px-2 py-1 border-b border-[#d9d7e2] bg-transparent focus:outline-none focus:border-[#2d3082]"
+                                        className="flex-1 px-2 py-1 border-b border-[#d9d7e2] bg-transparent text-base sm:text-sm focus:outline-none focus:border-[#2d3082]"
                                       />
                                     </label>
                                   </div>

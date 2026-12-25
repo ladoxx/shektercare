@@ -13,7 +13,7 @@ interface ScheduleTabProps {
   animals: any[];
   tasks: any[];
   animalName: (id?: string | null) => string;
-  isAdmin: boolean;
+  canManagePortal?: boolean;
   onOpenApplication: (appId: string) => void;
   onRefresh: () => void;
 }
@@ -22,7 +22,7 @@ export default function ScheduleTab({
   animals,
   tasks,
   animalName,
-  isAdmin,
+  canManagePortal = true,
   onOpenApplication,
   onRefresh,
 }: ScheduleTabProps) {
@@ -64,6 +64,7 @@ export default function ScheduleTab({
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || savingAdd) return;
     if (!title.trim()) {
       toast.error('일정 제목을 입력해 주세요.');
       return;
@@ -91,7 +92,7 @@ export default function ScheduleTab({
 
   const handleCompleteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!completingTask) return;
+    if (!canManagePortal || !completingTask || savingComplete) return;
     if (completeResult !== '상담 완료' && !completeNext) {
       toast.error('재연락 날짜를 입력해 주세요.');
       return;
@@ -115,6 +116,7 @@ export default function ScheduleTab({
   };
 
   const handleDeleteTask = async (id: string) => {
+    if (!canManagePortal || deletingId) return;
     if (!confirm('이 일정을 삭제하시겠습니까?')) return;
     setDeletingId(id);
     try {
@@ -135,9 +137,11 @@ export default function ScheduleTab({
           진행 예정 <strong className="text-gray-900">{openTasks.length}건</strong> · 완료{' '}
           <strong className="text-gray-900">{doneTasks.length}건</strong>
         </p>
-        <Button onClick={() => setShowAdd(true)} className="min-h-[42px]">
-          <Plus className="w-4 h-4" /> 일정 등록
-        </Button>
+        {canManagePortal && (
+          <Button onClick={() => setShowAdd(true)} className="min-h-[42px]">
+            <Plus className="w-4 h-4" /> 일정 등록
+          </Button>
+        )}
       </div>
 
       {/* Pending Tasks */}
@@ -158,20 +162,20 @@ export default function ScheduleTab({
               return (
                 <div
                   key={t.id}
-                  className="p-4 flex items-center justify-between gap-3 flex-wrap hover:bg-gray-50/50 transition-colors"
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50/50 transition-colors"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-gray-900">
+                      <span className="font-semibold text-sm text-gray-900 break-words">
                         {animalName(t.animalId)} · {t.title}
                       </span>
                       {isOverdue && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
                           기한 지남
                         </span>
                       )}
                       {isToday && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
                           오늘
                         </span>
                       )}
@@ -180,27 +184,28 @@ export default function ScheduleTab({
                       {t.date} · {t.type}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openCompleteModal(t)}
-                      className="min-h-[36px]"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> 완료 처리
-                    </Button>
-                    {isAdmin && (
+                  {canManagePortal && (
+                    <div className="flex items-center justify-end gap-2 flex-shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={deletingId === t.id}
+                        onClick={() => openCompleteModal(t)}
+                        className="min-h-[36px]"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> 완료 처리
+                      </Button>
                       <button
                         type="button"
-                        disabled={deletingId === t.id}
+                        disabled={Boolean(deletingId)}
                         aria-label="일정 삭제"
                         onClick={() => handleDeleteTask(t.id)}
                         className="p-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -214,7 +219,10 @@ export default function ScheduleTab({
           <h3 className="text-sm font-bold text-gray-900">완료 기록 ({doneTasks.length}건)</h3>
         </div>
         {doneTasks.length === 0 ? (
-          <p className="py-8 text-center text-sm text-gray-400">완료된 일정이 없습니다.</p>
+          <div className="py-10 text-center text-gray-400">
+            <CheckCircle2 className="w-9 h-9 mx-auto mb-2 opacity-30" />
+            <p className="text-sm">완료된 일정이 없습니다.</p>
+          </div>
         ) : (
           <>
             <div className="divide-y divide-gray-100">
@@ -223,15 +231,15 @@ export default function ScheduleTab({
                   key={t.id}
                   className="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-sm"
                 >
-                  <div>
-                    <span className="font-medium text-gray-800">
+                  <div className="min-w-0">
+                    <span className="font-medium text-gray-800 break-words">
                       {animalName(t.animalId)} · {t.title}
                     </span>
                     <p className="text-xs text-gray-500 mt-0.5">
                       {t.date} · {t.type}
                     </p>
                   </div>
-                  <span className="text-xs bg-green-50 text-green-700 border border-green-200 font-medium px-2.5 py-0.5 rounded-full">
+                  <span className="text-xs bg-green-50 text-green-700 border border-green-200 font-medium px-2.5 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap">
                     완료
                   </span>
                 </div>
@@ -310,7 +318,12 @@ export default function ScheduleTab({
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-            <Button type="button" variant="outline" onClick={() => setShowAdd(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={savingAdd}
+              onClick={() => setShowAdd(false)}
+            >
               취소
             </Button>
             <Button type="submit" loading={savingAdd}>
@@ -376,7 +389,12 @@ export default function ScheduleTab({
           </label>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-            <Button type="button" variant="outline" onClick={() => setCompletingTask(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={savingComplete}
+              onClick={() => setCompletingTask(null)}
+            >
               취소
             </Button>
             <Button type="submit" loading={savingComplete}>

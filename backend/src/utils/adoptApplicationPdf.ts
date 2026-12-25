@@ -169,10 +169,10 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
         doc.rect(leftX + col1W + col2W, y, col1W, summaryRowH).fillAndStroke(LIGHT_NAVY, BORDER);
         doc.rect(leftX + col1W * 2 + col2W, y, col2W, summaryRowH).fillAndStroke('#ffffff', BORDER);
 
-        doc.fillColor(NAVY).font(FONT_BOLD).fontSize(9).text(k1, leftX + 8, y + 7, { width: col1W - 14, ellipsis: true });
-        doc.fillColor(TEXT_DARK).font(FONT_REG).fontSize(9.5).text(v1, leftX + col1W + 8, y + 7, { width: col2W - 14, ellipsis: true });
-        doc.fillColor(NAVY).font(FONT_BOLD).fontSize(9).text(k2, leftX + col1W + col2W + 8, y + 7, { width: col1W - 14, ellipsis: true });
-        doc.fillColor(TEXT_DARK).font(FONT_REG).fontSize(9.5).text(v2, leftX + col1W * 2 + col2W + 8, y + 7, { width: col2W - 14, ellipsis: true });
+        doc.fillColor(NAVY).font(FONT_BOLD).fontSize(9).text(k1, leftX + 8, y + 7, { width: col1W - 14, height: summaryRowH - 10, lineBreak: false, ellipsis: true });
+        doc.fillColor(TEXT_DARK).font(FONT_REG).fontSize(9.5).text(v1, leftX + col1W + 8, y + 7, { width: col2W - 14, height: summaryRowH - 10, lineBreak: false, ellipsis: true });
+        doc.fillColor(NAVY).font(FONT_BOLD).fontSize(9).text(k2, leftX + col1W + col2W + 8, y + 7, { width: col1W - 14, height: summaryRowH - 10, lineBreak: false, ellipsis: true });
+        doc.fillColor(TEXT_DARK).font(FONT_REG).fontSize(9.5).text(v2, leftX + col1W * 2 + col2W + 8, y + 7, { width: col2W - 14, height: summaryRowH - 10, lineBreak: false, ellipsis: true });
 
         doc.y = y + summaryRowH;
       }
@@ -244,7 +244,9 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
           .fontSize(8.8)
           .text(label, leftX + cellPadX, y + cellPadY, {
             width: labelColW - cellPadX * 2,
+            height: rowH - cellPadY * 2,
             lineGap: 2,
+            ellipsis: true,
           });
 
         doc
@@ -253,7 +255,9 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
           .fontSize(9)
           .text(value, leftX + labelColW + cellPadX, y + cellPadY, {
             width: valueColW - cellPadX * 2,
+            height: rowH - cellPadY * 2,
             lineGap: 2,
+            ellipsis: true,
           });
 
         doc.y = y + rowH;

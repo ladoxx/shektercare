@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { dogsApi, sheltersApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { usePermission } from '@/hooks/usePermission';
 import { Stethoscope, Building2, Calendar, Search, RefreshCw, User, X, ChevronRight } from 'lucide-react';
 import DogModal from '@/components/shelter/DogModal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
@@ -12,6 +13,7 @@ import toast from 'react-hot-toast';
 
 export default function HospitalPage() {
   const { user } = useAuth();
+  const canViewHospital = usePermission('hospital_view');
   const [dogs, setDogs] = useState<any[]>([]);
   const [shelters, setShelters] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,6 +25,10 @@ export default function HospitalPage() {
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SHELTER_ADMIN';
 
   const load = async () => {
+    if (!canViewHospital) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError(false);
     try {
@@ -38,17 +44,34 @@ export default function HospitalPage() {
   };
 
   useEffect(() => {
+    if (!canViewHospital) {
+      setLoading(false);
+      return;
+    }
     load();
-    if (isAdmin) {
+  }, [filterShelterId, canViewHospital]);
+
+  useEffect(() => {
+    if (isAdmin && canViewHospital) {
       sheltersApi.getAll().then((d: any) => setShelters(Array.isArray(d) ? d : (d.shelters || []))).catch(() => {});
     }
-  }, [filterShelterId]);
+  }, [isAdmin, canViewHospital]);
 
   const filtered = dogs.filter(d =>
     !search ||
     d.name?.toLowerCase().includes(search.toLowerCase()) ||
     d.breed?.toLowerCase().includes(search.toLowerCase())
   );
+
+  if (user && !canViewHospital) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <Stethoscope className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">병원 관리 페이지에 접근할 권한이 없습니다.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -216,7 +239,7 @@ export default function HospitalPage() {
                         )}
                         <div>
                           <p className="font-semibold text-gray-800 hover:text-orange-600 transition-colors">{dog.name}</p>
-                          <p className="text-xs text-gray-400">{dog.breed || '-'} {dog.age ? `· ${dog.age}살` : ''}</p>
+                          <p className="text-xs text-gray-400">{dog.breed || '-'} {dog.age != null ? `· ${dog.age}살` : ''}</p>
                         </div>
                       </button>
                     </td>

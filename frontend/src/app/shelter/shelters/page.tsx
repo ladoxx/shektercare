@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { sheltersApi, usersApi } from '@/lib/api';
 import { Shelter, User, UserRole } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { usePermission } from '@/hooks/usePermission';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -25,11 +26,16 @@ export default function SheltersPage() {
   const [formData, setFormData] = useState({ name: '', address: '', description: '', managerId: '' });
   const [isSaving, setIsSaving] = useState(false);
 
-  const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
+  const canViewShelters = usePermission('cage_view');
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+  const isAdmin = isSuperAdmin || user?.role === UserRole.SHELTER_ADMIN;
   const isStaffOrManager = user?.role === UserRole.STAFF || user?.role === UserRole.SHELTER_MANAGER;
 
   const load = async () => {
-    if (!user) return;
+    if (!user || !canViewShelters) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const [shelterData, userData] = await Promise.all([
@@ -53,8 +59,13 @@ export default function SheltersPage() {
   };
 
   useEffect(() => {
-    if (user) load();
-  }, [user?.id, user?.role]);
+    if (!user) return;
+    if (!canViewShelters) {
+      setIsLoading(false);
+      return;
+    }
+    load();
+  }, [user?.id, user?.role, canViewShelters]);
 
   const openCreate = () => {
     setEditingShelter(null);
@@ -108,6 +119,16 @@ export default function SheltersPage() {
     s.name.toLowerCase().includes(search.toLowerCase()) ||
     (s.address || '').toLowerCase().includes(search.toLowerCase())
   );
+
+  if (user && !canViewShelters) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <Building2 className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">보호소 관리 페이지에 접근할 권한이 없습니다.</p>
+      </div>
+    );
+  }
 
   if (isLoading) return <div className="flex items-center justify-center py-20"><LoadingSpinner size="lg" text="로딩 중..." /></div>;
 
@@ -169,12 +190,14 @@ export default function SheltersPage() {
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      onClick={e => { e.preventDefault(); handleDelete(shelter.id); }}
-                      className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isSuperAdmin && (
+                      <button
+                        onClick={e => { e.preventDefault(); handleDelete(shelter.id); }}
+                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

@@ -53,10 +53,7 @@ export function getSafeVideoUrl(url?: string): { href: string; label: string } |
 
 export function StatusTag({ status, compact = false }: { status: string; compact?: boolean }) {
   const isUrgent = status === '긴급 임시보호';
-  const isDone = status === '입양 완료';
   const isFosterNow = status === '임시보호 중';
-  const isFosterRecruit = status === '임시보호 모집';
-  const isAdoptOnly = status === '입양 모집';
 
   const label = isFosterNow
     ? compact
@@ -65,16 +62,8 @@ export function StatusTag({ status, compact = false }: { status: string; compact
     : status;
 
   const tone = isUrgent
-    ? 'bg-[#a33c32] text-white shadow-sm'
-    : isDone
-    ? 'bg-[#edf1ed]/95 backdrop-blur-sm text-[#42644a] ring-1 ring-[#c8d9cb]'
-    : isFosterNow
-    ? 'bg-sky-50/95 backdrop-blur-sm text-sky-800 ring-1 ring-sky-200/80 shadow-sm'
-    : isFosterRecruit
-    ? 'bg-[#fff4e5]/95 backdrop-blur-sm text-[#9a5414] ring-1 ring-[#f3d9b5] shadow-sm'
-    : isAdoptOnly
-    ? 'bg-[#2d3082]/95 backdrop-blur-sm text-white shadow-sm'
-    : 'bg-white/92 backdrop-blur-sm text-[#2d3082] ring-1 ring-[#2d3082]/15 shadow-sm';
+    ? 'bg-[#a33c32]/95 backdrop-blur-sm text-white shadow-sm'
+    : 'bg-[#2d3082]/95 backdrop-blur-sm text-white shadow-sm';
 
   return (
     <span
@@ -195,234 +184,232 @@ export default function AnimalDetailView({
         </button>
       </div>
 
-      {/* Main 2-Column Layout: Left (Gallery + Story + Video), Right (Sticky Profile & CTA) */}
+      {/* 1. 사진 갤러리 + 아이 정보 (바둑이 정보) */}
       <div className="grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr] gap-6 lg:gap-8 items-start">
-        {/* Left Column */}
-        <div className="space-y-6">
-          {/* Gallery */}
-          <div className="space-y-3">
-            <div
-              className="relative aspect-[4/3] rounded-[18px] overflow-hidden bg-[#efedf8] group"
-              onTouchStart={(e) => {
-                touchStartX.current = e.touches[0].clientX;
-              }}
-              onTouchEnd={(e) => {
-                if (touchStartX.current !== null && photos.length > 1) {
-                  const dx = e.changedTouches[0].clientX - touchStartX.current;
-                  if (dx > 40) prevPhoto();
-                  else if (dx < -40) nextPhoto();
-                }
-                touchStartX.current = null;
-              }}
-            >
-              {activeSrc && !brokenPhotos[photoIdx] ? (
-                <>
-                  <img
-                    src={activeSrc}
-                    alt={`${animal.name} 사진 ${photoIdx + 1}`}
-                    onError={() => setBrokenPhotos((prev) => ({ ...prev, [photoIdx]: true }))}
-                    onClick={() => setLightboxOpen(true)}
-                    className="w-full h-full object-cover cursor-zoom-in"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setLightboxOpen(true)}
-                    aria-label="사진 크게 보기"
-                    className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/50 text-white flex items-center justify-center hover:bg-black/70 transition"
-                  >
-                    <ZoomIn className="w-4 h-4" />
-                  </button>
-                </>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-[#2d3082]/60 font-bold text-lg">
-                  {animal.name}
-                </div>
-              )}
-
-              {photos.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={prevPhoto}
-                    aria-label="이전 사진"
-                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#24243a] shadow flex items-center justify-center hover:bg-white transition"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={nextPhoto}
-                    aria-label="다음 사진"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#24243a] shadow flex items-center justify-center hover:bg-white transition"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                  <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-xs font-semibold">
-                    {photoIdx + 1} / {photos.length}
-                  </span>
-                </>
-              )}
-            </div>
+        {/* Gallery */}
+        <div className="space-y-3">
+          <div
+            className="relative aspect-[4/3] rounded-[18px] overflow-hidden bg-[#efedf8] group"
+            onTouchStart={(e) => {
+              touchStartX.current = e.touches[0].clientX;
+            }}
+            onTouchEnd={(e) => {
+              if (touchStartX.current !== null && photos.length > 1) {
+                const dx = e.changedTouches[0].clientX - touchStartX.current;
+                if (dx > 40) prevPhoto();
+                else if (dx < -40) nextPhoto();
+              }
+              touchStartX.current = null;
+            }}
+          >
+            {activeSrc && !brokenPhotos[photoIdx] ? (
+              <>
+                <img
+                  src={activeSrc}
+                  alt={`${animal.name} 사진 ${photoIdx + 1}`}
+                  onError={() => setBrokenPhotos((prev) => ({ ...prev, [photoIdx]: true }))}
+                  onClick={() => setLightboxOpen(true)}
+                  className="w-full h-full object-cover cursor-zoom-in"
+                />
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  aria-label="사진 크게 보기"
+                  className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/50 text-white flex items-center justify-center hover:bg-black/70 transition"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-[#2d3082]/60 font-bold text-lg">
+                {animal.name}
+              </div>
+            )}
 
             {photos.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {photos.map((src, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setPhotoIdx(i)}
-                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden flex-shrink-0 border-2 transition ${
-                      i === photoIdx ? 'border-[#2d3082]' : 'border-transparent opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    {!brokenPhotos[i] ? (
-                      <img
-                        src={src}
-                        alt=""
-                        loading="lazy"
-                        onError={() => setBrokenPhotos((prev) => ({ ...prev, [i]: true }))}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-[#efedf8]" />
-                    )}
-                  </button>
-                ))}
-              </div>
+              <>
+                <button
+                  type="button"
+                  onClick={prevPhoto}
+                  aria-label="이전 사진"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#24243a] shadow flex items-center justify-center hover:bg-white transition"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={nextPhoto}
+                  aria-label="다음 사진"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#24243a] shadow flex items-center justify-center hover:bg-white transition"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+                <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-xs font-semibold">
+                  {photoIdx + 1} / {photos.length}
+                </span>
+              </>
             )}
           </div>
 
-          {/* Story Section */}
-          {storyList.length > 0 && (
-            <section className="bg-[#faf9f6] border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-3">
-              <h2 className="text-lg font-extrabold text-[#2d3082]">어떻게 구조되었나요?</h2>
-              <div className="space-y-2.5 text-sm sm:text-base text-[#3b3c4d] leading-relaxed">
-                {storyList.map((p, i) => (
-                  <p key={i}>{p}</p>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Waiting Family Section */}
-          {animal.family && (
-            <section className="bg-white border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-2">
-              <h2 className="text-lg font-extrabold text-[#2d3082]">이런 가족을 기다려요</h2>
-              <p className="text-sm sm:text-base text-[#3b3c4d] leading-relaxed whitespace-pre-line">
-                {animal.family}
-              </p>
-            </section>
-          )}
-
-          {/* Video Link */}
-          {safeVideo && (
-            <a
-              href={safeVideo.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between gap-3 p-4 rounded-[16px] border border-[#e8e6ee] bg-white hover:bg-[#faf9f6] transition"
-            >
-              <div>
-                <p className="text-xs font-bold text-[#2d3082]">VIDEO</p>
-                <p className="text-sm font-bold text-[#24243a] mt-0.5">
-                  {nameYi}의 {safeVideo.label}
-                </p>
-              </div>
-              <span className="text-[#2d3082] font-extrabold text-sm">열기 ↗</span>
-            </a>
+          {photos.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {photos.map((src, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setPhotoIdx(i)}
+                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden flex-shrink-0 border-2 transition ${
+                    i === photoIdx ? 'border-[#2d3082]' : 'border-transparent opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  {!brokenPhotos[i] ? (
+                    <img
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      onError={() => setBrokenPhotos((prev) => ({ ...prev, [i]: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-[#efedf8]" />
+                  )}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
-        {/* Right Column — Sticky on Desktop */}
-        <div className="md:sticky md:top-24 space-y-4">
-          <div className="bg-white border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-4 shadow-sm">
-            <div className="space-y-2">
-              <StatusTag status={animal.status} />
-              <h1 className="text-3xl font-extrabold text-[#24243a] tracking-[-0.03em]">
-                {animal.name}
-              </h1>
-              <p className="text-sm text-[#676877]">
-                {[animal.species, animal.sex, animal.age, animal.weight].filter(Boolean).join(' · ')}
-              </p>
-              {animal.lead && (
-                <p className="text-base font-semibold text-[#2d3082] pt-1">{animal.lead}</p>
-              )}
+        {/* Animal Profile Info Card (바둑이 정보) */}
+        <div className="bg-white border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-4 shadow-sm">
+          <div className="space-y-2">
+            <StatusTag status={animal.status} />
+            <h1 className="text-3xl font-extrabold text-[#24243a] tracking-[-0.03em]">
+              {animal.name}
+            </h1>
+            <p className="text-sm text-[#676877]">
+              {[animal.species, animal.sex, animal.age, animal.weight].filter(Boolean).join(' · ')}
+            </p>
+            {animal.lead && (
+              <p className="text-base font-semibold text-[#2d3082] pt-1">{animal.lead}</p>
+            )}
+          </div>
+
+          {traitsList.length > 0 && (
+            <div className="pt-3 border-t border-[#e8e6ee] space-y-2">
+              <h2 className="text-sm font-extrabold text-[#24243a]">
+                {nameYi}는 이런 아이예요!
+              </h2>
+              <ul className="space-y-1.5 text-sm text-[#4c4d5e]">
+                {traitsList.map((t, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="text-[#2d3082] font-bold">·</span>
+                    <span>{t}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
+          )}
 
-            {traitsList.length > 0 && (
-              <div className="pt-3 border-t border-[#e8e6ee] space-y-2">
-                <h2 className="text-sm font-extrabold text-[#24243a]">
-                  {nameYi}는 이런 아이예요!
+          {animal.health && (
+            <div className="pt-3 border-t border-[#e8e6ee] space-y-1">
+              <h2 className="text-xs font-extrabold text-[#676877]">건강 · 기본 정보</h2>
+              <p className="text-sm text-[#3b3c4d] leading-relaxed">{animal.health}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2. 구조 스토리 → 3. 이런 가족을 기다려요 → 4. 임보·입양 신청 버튼 */}
+      <div className="mt-6 space-y-5">
+        {/* 2. 구조 스토리 */}
+        {storyList.length > 0 && (
+          <section className="bg-[#faf9f6] border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-3">
+            <h2 className="text-lg font-extrabold text-[#2d3082]">어떻게 구조되었나요?</h2>
+            <div className="space-y-2.5 text-sm sm:text-base text-[#3b3c4d] leading-relaxed">
+              {storyList.map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 3. 이런 가족을 기다려요 */}
+        {animal.family && (
+          <section className="bg-white border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-2">
+            <h2 className="text-lg font-extrabold text-[#2d3082]">이런 가족을 기다려요</h2>
+            <p className="text-sm sm:text-base text-[#3b3c4d] leading-relaxed whitespace-pre-line">
+              {animal.family}
+            </p>
+          </section>
+        )}
+
+        {/* Video Link */}
+        {safeVideo && (
+          <a
+            href={safeVideo.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between gap-3 p-4 rounded-[16px] border border-[#e8e6ee] bg-white hover:bg-[#faf9f6] transition"
+          >
+            <div>
+              <p className="text-xs font-bold text-[#2d3082]">VIDEO</p>
+              <p className="text-sm font-bold text-[#24243a] mt-0.5">
+                {nameYi}의 {safeVideo.label}
+              </p>
+            </div>
+            <span className="text-[#2d3082] font-extrabold text-sm">열기 ↗</span>
+          </a>
+        )}
+
+        {/* 4. 임보 · 입양 신청 버튼 */}
+        <section className="bg-white border border-[#dcdaf0] rounded-[18px] p-5 sm:p-6 shadow-sm">
+          {!isDone ? (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <h2 className="text-base sm:text-lg font-extrabold text-[#24243a]">
+                  {nameYi}의 가족이 되어주시겠어요?
                 </h2>
-                <ul className="space-y-1.5 text-sm text-[#4c4d5e]">
-                  {traitsList.map((t, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <span className="text-[#2d3082] font-bold">·</span>
-                      <span>{t}</span>
-                    </li>
-                  ))}
-                </ul>
+                <p className="text-xs sm:text-sm text-[#676877]">
+                  임시보호나 입양이 궁금하시다면 부담 없이 상담부터 신청하실 수 있어요.
+                </p>
               </div>
-            )}
-
-            {animal.health && (
-              <div className="pt-3 border-t border-[#e8e6ee] space-y-1">
-                <h2 className="text-xs font-extrabold text-[#676877]">건강 · 기본 정보</h2>
-                <p className="text-sm text-[#3b3c4d] leading-relaxed">{animal.health}</p>
-              </div>
-            )}
-
-            {/* Desktop & Inline Apply Buttons */}
-            {!isDone ? (
-              <div className="pt-3 border-t border-[#e8e6ee] space-y-2.5">
-                {isInFoster && (
-                  <p className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-100 rounded-xl px-3.5 py-2.5 leading-relaxed">
-                    현재 임시보호 가정에서 지내며 평생 가족(입양)을 기다리고 있어요.
-                  </p>
-                )}
-                {canFoster ? (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onApply('임시보호')}
-                      className="min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-[#efedf8] text-[#2d3082] hover:brightness-95 transition"
-                    >
-                      임시보호 신청하기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onApply('입양')}
-                      className="min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-[#2d3082] text-white hover:brightness-95 transition"
-                    >
-                      입양 신청하기
-                    </button>
-                  </div>
-                ) : (
+              {isInFoster && (
+                <p className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-100 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                  현재 임시보호 가정에서 지내며 평생 가족(입양)을 기다리고 있어요.
+                </p>
+              )}
+              <div className={`grid gap-2.5 ${canFoster ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                {canFoster && (
                   <button
                     type="button"
-                    onClick={() => onApply('입양')}
-                    className="w-full min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-[#2d3082] text-white hover:brightness-95 transition"
+                    onClick={() => onApply('임시보호')}
+                    className="min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-[#efedf8] text-[#2d3082] hover:brightness-95 transition"
                   >
-                    입양 신청하기
+                    임시보호 신청하기
                   </button>
                 )}
                 <button
                   type="button"
+                  onClick={() => onApply('입양')}
+                  className="min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-[#2d3082] text-white hover:brightness-95 transition"
+                >
+                  입양 신청하기
+                </button>
+                <button
+                  type="button"
                   onClick={() => onApply('상담')}
-                  className="w-full min-h-[44px] px-4 py-2 rounded-[11px] font-bold text-sm bg-white text-[#24243a] border border-[#d9d7e2] hover:bg-[#faf9f6] transition"
+                  className="min-h-[48px] px-4 py-2.5 rounded-[11px] font-bold text-sm bg-white text-[#24243a] border border-[#d9d7e2] hover:bg-[#faf9f6] transition"
                 >
                   {nameYi} 상담 요청하기
                 </button>
               </div>
-            ) : (
-              <div className="pt-3 border-t border-[#e8e6ee]">
-                <p className="text-sm font-bold text-[#42644a] bg-[#edf1ed] rounded-xl px-4 py-3 text-center">
-                  새로운 가족을 만난 아이예요
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+            </div>
+          ) : (
+            <p className="text-sm font-bold text-[#42644a] bg-[#edf1ed] rounded-xl px-4 py-3 text-center">
+              새로운 가족을 만난 아이예요
+            </p>
+          )}
+        </section>
       </div>
 
       {/* Other Animals Strip */}

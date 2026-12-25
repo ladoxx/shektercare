@@ -25,6 +25,7 @@ import {
   UserCircle,
   Globe,
   ExternalLink,
+  HeartHandshake,
 } from 'lucide-react';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import OnboardingModal from '@/components/shelter/OnboardingModal';
@@ -53,7 +54,8 @@ const navItems: NavItem[] = [
   { href: '/shelter/hospital', label: '병원 관리', icon: Stethoscope, group: 'ops', permission: 'hospital_view' },
   { href: '/shelter/adoption', label: '입양 관리', icon: HandHeart, group: 'adopt', permission: 'adoption_view' },
   { href: '/shelter/adopt-portal', label: '입양 포털 관리', icon: Globe, group: 'adopt', permission: 'adopt_portal_view' },
-  { href: '/shelter/users', label: '사용자 관리', icon: Users, group: 'admin', roles: ['SUPER_ADMIN', 'SHELTER_ADMIN', 'SHELTER_MANAGER'] },
+  { href: '/shelter/sponsor-portal', label: '대모·대부 관리', icon: HeartHandshake, group: 'adopt', permission: 'sponsor_portal_view' },
+  { href: '/shelter/users', label: '사용자 관리', icon: Users, group: 'admin', permission: 'user_view' },
   { href: '/shelter/permissions', label: '권한 관리', icon: ShieldCheck, group: 'admin', roles: ['SUPER_ADMIN'] },
   { href: '/shelter/reports', label: '보고서', icon: BarChart3, group: 'admin', permission: 'report_excel' },
   { href: '/shelter/system', label: '시스템 관리', icon: Settings, group: 'admin', roles: ['SUPER_ADMIN'] },
@@ -76,6 +78,8 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
     'hospital_view',
     'adoption_view',
     'adopt_portal_view',
+    'sponsor_portal_view',
+    'sponsor_portal_manage',
     'report_excel',
     'report_system',
     'user_view',
@@ -139,24 +143,17 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
 
   if (!isAuthenticated) return null;
 
-  const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
-  const isStaff = user?.role === UserRole.STAFF;
-
-  // For STAFF: base pages always allowed, plus permission-gated pages
-  const staffAllowedHrefs = ['/shelter/dashboard', '/shelter/dogs', '/shelter/profile'];
-  if (isStaff && (staffPerms.cage_view || staffPerms.cage_transfer || staffPerms.cage_status_change)) {
-    staffAllowedHrefs.push('/shelter/shelters');
-  }
-  if (isStaff && staffPerms.hospital_view) staffAllowedHrefs.push('/shelter/hospital');
-  if (isStaff && staffPerms.adoption_view) staffAllowedHrefs.push('/shelter/adoption');
-  if (isStaff && staffPerms.adopt_portal_view) staffAllowedHrefs.push('/shelter/adopt-portal');
-  if (isStaff && (staffPerms.report_excel || staffPerms.report_system)) staffAllowedHrefs.push('/shelter/reports');
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+  const isAdmin = isSuperAdmin || user?.role === UserRole.SHELTER_ADMIN;
 
   const isItemVisible = (item: NavItem) => {
     if (item.adminOnly && !isAdmin) return false;
     if (item.roles && !item.roles.includes(user?.role || '')) return false;
-    if (isStaff && !staffAllowedHrefs.includes(item.href)) return false;
-    if (!isStaff && !isAdmin && item.permission && !staffPerms[item.permission as keyof typeof staffPerms]) {
+    if (isSuperAdmin) return true;
+    if (item.href === '/shelter/sponsor-portal') {
+      return Boolean(staffPerms.sponsor_portal_view || staffPerms.sponsor_portal_manage);
+    }
+    if (item.permission && !staffPerms[item.permission as keyof typeof staffPerms]) {
       return false;
     }
     return true;
@@ -173,7 +170,14 @@ export default function ShelterLayout({ children }: { children: React.ReactNode 
 
   return (
     <div className="h-screen bg-[#faf9f6] flex overflow-hidden" style={{ height: '100dvh' }}>
-      {user && <OnboardingModal userId={user.id} />}
+      {user && (
+        <OnboardingModal
+          userId={user.id}
+          userName={user.name}
+          userRole={user.role}
+          allowedHrefs={navItems.filter(isItemVisible).map((n) => n.href)}
+        />
+      )}
 
       {/* Mobile Backdrop Overlay */}
       <div

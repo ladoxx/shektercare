@@ -43,7 +43,9 @@ export default function Footer() {
     { href: footerData.instagram, icon: Instagram, label: 'Instagram' },
     { href: footerData.youtube, icon: Youtube, label: 'YouTube' },
     { href: footerData.naverBlog, icon: BookOpen, label: 'Naver Blog' },
-  ].filter(s => s.href);
+  ]
+    .filter((s) => typeof s.href === 'string' && /^https?:\/\//i.test(s.href.trim()))
+    .map((s) => ({ ...s, href: s.href.trim() }));
 
   return (
     <footer className="bg-gray-900 text-white">

@@ -80,12 +80,18 @@ export async function sendMail(opts: {
     console.warn('[Mail] SMTP ayarlanmamış, mail gönderilmedi.');
     return;
   }
+  const cleanHeader = (val?: string) => (val ? val.replace(/[\r\n]+/g, ' ').trim() : undefined);
+  const safeTo = cleanHeader(opts.to) || '';
+  const safeSubject = cleanHeader(opts.subject) || '';
+  const safeReplyTo = cleanHeader(opts.replyTo || process.env.SMTP_USER || process.env.SMTP_FROM);
   const wrappedHtml = wrapHtmlDocument(opts.html);
   const plainText = opts.text || htmlToPlainText(opts.html);
   await transporter.sendMail({
     from: getFormattedFrom(),
-    replyTo: opts.replyTo || process.env.SMTP_USER || process.env.SMTP_FROM,
-    ...opts,
+    to: safeTo,
+    subject: safeSubject,
+    replyTo: safeReplyTo,
+    attachments: opts.attachments,
     html: wrappedHtml,
     text: plainText,
   });

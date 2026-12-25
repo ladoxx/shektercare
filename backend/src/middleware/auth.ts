@@ -82,6 +82,24 @@ export function requireRole(...roles: UserRole[]) {
   };
 }
 
+export function isShelterScopedRole(role?: string): boolean {
+  return role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
+}
+
+export function hasShelterAccess(
+  user: AuthRequest['user'],
+  targetShelterId?: string | null
+): boolean {
+  if (!user) return false;
+  if (!isShelterScopedRole(user.role)) return true;
+  return Boolean(user.shelterId && targetShelterId && user.shelterId === targetShelterId);
+}
+
+export function getScopedShelterId(user: AuthRequest['user']): string | null {
+  if (!isShelterScopedRole(user?.role)) return null;
+  return user?.shelterId || '__NONE__';
+}
+
 export function canAccessShelter(req: AuthRequest, res: Response, next: NextFunction): void {
   if (!req.user) {
     res.status(401).json({ error: '인증이 필요합니다.' });
@@ -123,7 +141,10 @@ async function getDynamicRoleDefaults(): Promise<Record<string, any>> {
   }
   try {
     const { ROLE_DEFAULT_PERMISSIONS: defaults } = await import('../constants/permissions.js');
-    const record = await prisma.websiteContent.findFirst({ where: { section: 'role_permissions' } });
+    const record = await prisma.websiteContent.findFirst({
+      where: { section: 'role_permissions' },
+      orderBy: { updatedAt: 'desc' },
+    });
     if (record) {
       const parsed = JSON.parse(record.content as string);
       const merged: Record<string, any> = {};

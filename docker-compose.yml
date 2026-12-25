@@ -10,6 +10,8 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - PORT=3001
       - FRONTEND_URL=${FRONTEND_URL}
+      - EXTRA_CORS_ORIGIN=${EXTRA_CORS_ORIGIN:-}
+      - BACKUP_NOTIFY_SECRET=${BACKUP_NOTIFY_SECRET:-}
       - PROJECT_DIR=/project
       - ADMIN_EMAIL=${ADMIN_EMAIL:-}
       - ADMIN_NAME=${ADMIN_NAME:-}
@@ -43,6 +45,10 @@ services:
     environment:
       - NEXT_PUBLIC_API_URL=${API_URL:-http://localhost:3001/api}
       - NEXT_PUBLIC_UPLOADS_URL=${UPLOADS_URL:-http://localhost:3001/uploads}
+      - NEXT_PUBLIC_SITE_URL=${FRONTEND_URL:-https://carekorea.cloud}
+      - INTERNAL_API_URL=http://backend:3001/api
+      - NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=${GOOGLE_SITE_VERIFICATION:-}
+      - NEXT_PUBLIC_NAVER_SITE_VERIFICATION=${NAVER_SITE_VERIFICATION:-}
       - NODE_ENV=production
     volumes:
       - ./frontend/public:/app/public:ro

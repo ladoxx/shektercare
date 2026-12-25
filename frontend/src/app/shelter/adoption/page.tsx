@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { dogsApi, sheltersApi, fosterApi, sectionsApi, cagesApi, adoptPortalApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { usePermission } from '@/hooks/usePermission';
+import { usePermissions } from '@/hooks/usePermission';
 import { UserRole } from '@/types';
 import {
   HandHeart, Search, RefreshCw, Heart, CheckCircle, XCircle,
@@ -30,8 +30,14 @@ function safeParseDocs(raw?: string | null): any[] {
 
 export default function AdoptionPage() {
   const { user } = useAuth();
+  const perms = usePermissions(['adoption_view', 'adoption_start', 'adopt_portal_manage']);
   const isAdminOrAbove = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
-  const canUsePortal = usePermission('adopt_portal_manage');
+  const canManageFoster =
+    user?.role === UserRole.SUPER_ADMIN ||
+    user?.role === UserRole.SHELTER_ADMIN ||
+    user?.role === UserRole.SHELTER_MANAGER ||
+    user?.role === UserRole.ADOPTION_TEAM;
+  const canUsePortal = perms.adopt_portal_manage;
   const [dogs, setDogs] = useState<any[]>([]);
   const [portalByDogId, setPortalByDogId] = useState<Record<string, any>>({});
   const [importingDogId, setImportingDogId] = useState<string | null>(null);
@@ -81,6 +87,10 @@ export default function AdoptionPage() {
   const [processing, setProcessing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!perms.adoption_view) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const params: any = { limit: '200' };
@@ -108,14 +118,17 @@ export default function AdoptionPage() {
       }
     } catch { toast.error('로드 실패'); }
     setLoading(false);
-  }, [filterShelterId, canUsePortal]);
+  }, [filterShelterId, canUsePortal, perms.adoption_view]);
 
   useEffect(() => {
     load();
-    if (isAdminOrAbove) {
+  }, [load]);
+
+  useEffect(() => {
+    if (isAdminOrAbove && perms.adoption_view) {
       sheltersApi.getAll().then((d: any) => setShelters(Array.isArray(d) ? d : d?.shelters || [])).catch(() => {});
     }
-  }, [load]);
+  }, [isAdminOrAbove, perms.adoption_view]);
 
   const handleRegisterToPortal = async (dog: any) => {
     if (!dog?.id) return;
@@ -265,6 +278,7 @@ export default function AdoptionPage() {
       await fosterApi.deleteDocument(recordId, docId);
       toast.success('삭제되었습니다.');
       const updated = await fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) });
+      setFosterRecords(updated.records || []);
       const refreshed = updated.records?.find((r: any) => r.id === recordId);
       if (refreshed) setFosterDetailModal(refreshed);
     } catch { toast.error('삭제 실패'); }
@@ -312,7 +326,7 @@ export default function AdoptionPage() {
         <span className="flex items-center gap-1"><Building2 className="w-3.5 h-3.5 text-gray-400" />{dog.shelter?.name}</span>
       </td>
       <td className="px-4 py-3.5 hidden md:table-cell text-gray-600 text-xs">
-        {dog.breed || '-'}{dog.age ? ` · ${dog.age}살` : ''}
+        {dog.breed || '-'}{dog.age != null ? ` · ${dog.age}살` : ''}
       </td>
       <td className="px-4 py-3.5 hidden md:table-cell text-gray-600 text-xs">
         {dog.gender === 'MALE' ? '수컷' : dog.gender === 'FEMALE' ? '암컷' : '-'}
@@ -321,6 +335,16 @@ export default function AdoptionPage() {
       {children}
     </tr>
   );
+
+  if (user && !perms.adoption_view) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <HandHeart className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">입양 관리 페이지에 접근할 권한이 없습니다.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -419,14 +443,18 @@ export default function AdoptionPage() {
                       <td className="px-4 py-3.5">
                         <div className="flex gap-2 justify-end flex-wrap">
                           {renderPortalButton(dog)}
-                          <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
-                            className="flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-3 py-1.5 rounded-lg transition-colors">
-                            <Home className="w-3.5 h-3.5" /> 임시 보호
-                          </button>
-                          <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
-                            className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
-                            <Heart className="w-3.5 h-3.5" /> 입양
-                          </button>
+                          {canManageFoster && (
+                            <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
+                              className="flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-3 py-1.5 rounded-lg transition-colors">
+                              <Home className="w-3.5 h-3.5" /> 임시 보호
+                            </button>
+                          )}
+                          {perms.adoption_start && (
+                            <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
+                              className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                              <Heart className="w-3.5 h-3.5" /> 입양
+                            </button>
+                          )}
                         </div>
                       </td>
                     </DogRow>
@@ -460,14 +488,18 @@ export default function AdoptionPage() {
                       <td className="px-4 py-3.5">
                         <div className="flex gap-2 justify-end flex-wrap">
                           {renderPortalButton(dog)}
-                          <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
-                            className="flex items-center gap-1 bg-teal-500 hover:bg-teal-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
-                            <Home className="w-3.5 h-3.5" /> 임시 보호 시작
-                          </button>
-                          <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
-                            className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
-                            <Heart className="w-3.5 h-3.5" /> 입양
-                          </button>
+                          {canManageFoster && (
+                            <button onClick={() => { setFosterModal(dog); setFosterName(''); setFosterContact(''); setFosterAddress(''); setFosterNotes(''); }}
+                              className="flex items-center gap-1 bg-teal-500 hover:bg-teal-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                              <Home className="w-3.5 h-3.5" /> 임시 보호 시작
+                            </button>
+                          )}
+                          {perms.adoption_start && (
+                            <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
+                              className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                              <Heart className="w-3.5 h-3.5" /> 입양
+                            </button>
+                          )}
                         </div>
                       </td>
                     </DogRow>
@@ -545,28 +577,38 @@ export default function AdoptionPage() {
                             {new Date(record.startDate).toLocaleDateString('ko-KR')}
                           </td>
                           <td className="px-4 py-3.5 hidden lg:table-cell">
-                            <button onClick={() => setFosterDetailModal(record)}
-                              className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-medium">
-                              <FileText className="w-3.5 h-3.5" />
-                              문서 {docs.length > 0 ? `(${docs.length})` : '추가'}
-                            </button>
+                            {canManageFoster ? (
+                              <button onClick={() => setFosterDetailModal(record)}
+                                className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-medium">
+                                <FileText className="w-3.5 h-3.5" />
+                                문서 {docs.length > 0 ? `(${docs.length})` : '추가'}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-gray-400">{docs.length > 0 ? `${docs.length}건` : '-'}</span>
+                            )}
                           </td>
                           <td className="px-4 py-3.5 text-right">
                             <div className="flex gap-2 justify-end flex-wrap">
                               {renderPortalButton(dog)}
-                              <button onClick={() => setFosterDetailModal(record)}
-                                className="lg:hidden flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-2 py-1.5 rounded-lg">
-                                <FileText className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
-                                className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
-                                <Heart className="w-3.5 h-3.5" /> 입양
-                              </button>
-                              <button onClick={() => handleFosterEnd(record)}
-                                disabled={processing === record.id}
-                                className="flex items-center gap-1 border border-gray-200 text-gray-600 hover:bg-gray-50 text-xs px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
-                                <XCircle className="w-3.5 h-3.5" /> 종료
-                              </button>
+                              {canManageFoster && (
+                                <button onClick={() => setFosterDetailModal(record)}
+                                  className="lg:hidden flex items-center gap-1 border border-blue-200 text-blue-600 hover:bg-blue-50 text-xs px-2 py-1.5 rounded-lg">
+                                  <FileText className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {perms.adoption_start && (
+                                <button onClick={() => { setAdoptModal(dog); setAdopterName(''); setAdopterContact(''); setAdopterNotes(''); }}
+                                  className="flex items-center gap-1 bg-pink-500 hover:bg-pink-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                                  <Heart className="w-3.5 h-3.5" /> 입양
+                                </button>
+                              )}
+                              {canManageFoster && (
+                                <button onClick={() => handleFosterEnd(record)}
+                                  disabled={processing === record.id}
+                                  className="flex items-center gap-1 border border-gray-200 text-gray-600 hover:bg-gray-50 text-xs px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
+                                  <XCircle className="w-3.5 h-3.5" /> 종료
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -599,10 +641,12 @@ export default function AdoptionPage() {
                   {filterDogs(adoptedDogs).map(dog => (
                     <DogRow key={dog.id} dog={dog}>
                       <td className="px-4 py-3.5 text-right">
-                        <button onClick={() => handleUnadopt(dog)} disabled={processing === dog.id}
-                          className="flex items-center gap-1 border border-red-200 text-red-500 hover:bg-red-50 text-xs px-3 py-1.5 rounded-lg transition-colors ml-auto disabled:opacity-50">
-                          <XCircle className="w-3.5 h-3.5" /> 취소
-                        </button>
+                        {perms.adoption_start && (
+                          <button onClick={() => handleUnadopt(dog)} disabled={processing === dog.id}
+                            className="flex items-center gap-1 border border-red-200 text-red-500 hover:bg-red-50 text-xs px-3 py-1.5 rounded-lg transition-colors ml-auto disabled:opacity-50">
+                            <XCircle className="w-3.5 h-3.5" /> 취소
+                          </button>
+                        )}
                       </td>
                     </DogRow>
                   ))}
@@ -727,7 +771,7 @@ export default function AdoptionPage() {
                 ) : (
                   <div className="space-y-2">
                     {docs
-                      .filter((doc: any) => typeof doc?.url === 'string' && (doc.url.startsWith('/uploads/') || /^https?:\/\//i.test(doc.url)))
+                      .filter((doc: any) => typeof doc?.url === 'string' && doc.url.startsWith('/uploads/'))
                       .map((doc: any) => (
                       <div key={doc.id} className="flex items-center gap-3 p-3 border border-gray-100 rounded-xl hover:bg-gray-50">
                         <FileText className="w-5 h-5 text-blue-500 shrink-0" />

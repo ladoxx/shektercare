@@ -111,12 +111,20 @@ export default function DogMedicalTab({
     return sorted.filter((r) => (r.recordType || '진료') === typeFilter);
   }, [records, typeFilter]);
 
-  // Auto-expand the newest record when records load
+  const hasAutoExpandedRef = useRef(false);
+
   useEffect(() => {
-    if (filteredRecords.length > 0 && !expandedId) {
+    hasAutoExpandedRef.current = false;
+    setExpandedId(null);
+  }, [dogId]);
+
+  // Auto-expand the newest record once on initial load
+  useEffect(() => {
+    if (!hasAutoExpandedRef.current && filteredRecords.length > 0) {
+      hasAutoExpandedRef.current = true;
       setExpandedId(filteredRecords[0].id);
     }
-  }, [filteredRecords, expandedId]);
+  }, [filteredRecords]);
 
   useEffect(() => {
     if (lightboxImages.length === 0) return;

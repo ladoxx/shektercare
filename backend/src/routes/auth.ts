@@ -36,8 +36,10 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    const normalizedEmail = String(email).trim().toLowerCase();
+
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
       include: { shelter: true },
     });
 
@@ -151,8 +153,10 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
       return;
     }
 
+    const normalizedEmail = String(email).trim().toLowerCase();
+
     // Always return 200 to prevent email enumeration attacks
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (user && user.isActive) {
       // Delete previous unused tokens for this user (prevents token accumulation)
       await (prisma as any).passwordResetToken.deleteMany({
@@ -178,7 +182,7 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
         .replace(/\{\{name\}\}/g, escapeHtml(user.name))
         .replace(/\{\{resetLink\}\}/g, escapeHtml(resetLink));
 
-      await sendMail({ to: email, subject, html });
+      await sendMail({ to: normalizedEmail, subject, html });
     }
 
     res.json({ message: '이메일을 확인해주세요. 계정이 존재하면 재설정 링크가 발송됩니다.' });
@@ -203,14 +207,22 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
 
     const tokenHash = hashResetToken(String(token));
     const resetToken = await (prisma as any).passwordResetToken.findUnique({ where: { token: tokenHash } });
-    if (!resetToken || resetToken.used || new Date(resetToken.expiresAt) < new Date()) {
+    if (!resetToken) {
+      res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
+      return;
+    }
+
+    const result = await (prisma as any).passwordResetToken.updateMany({
+      where: { token: tokenHash, used: false, expiresAt: { gt: new Date() } },
+      data: { used: true },
+    });
+    if (result.count !== 1) {
       res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
       return;
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
     await prisma.user.update({ where: { id: resetToken.userId }, data: { password: hashedPassword } });
-    await (prisma as any).passwordResetToken.update({ where: { token: tokenHash }, data: { used: true } });
 
     res.json({ message: '비밀번호가 성공적으로 변경되었습니다.' });
   } catch (error) {
@@ -227,14 +239,15 @@ router.put('/profile', authenticateToken, async (req: AuthRequest, res: Response
       res.status(400).json({ error: '이름과 이메일은 필수입니다.' });
       return;
     }
+    const normalizedEmail = String(email).trim().toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(normalizedEmail)) {
       res.status(400).json({ error: '유효하지 않은 이메일 형식입니다.' });
       return;
     }
 
     // 이메일 중복 확인 (본인 제외)
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing && existing.id !== req.user!.id) {
       res.status(400).json({ error: '이미 사용 중인 이메일입니다.' });
       return;
@@ -242,7 +255,7 @@ router.put('/profile', authenticateToken, async (req: AuthRequest, res: Response
 
     const updated = await prisma.user.update({
       where: { id: req.user!.id },
-      data: { name: name.trim(), email: email.trim().toLowerCase() },
+      data: { name: name.trim(), email: normalizedEmail },
       select: { id: true, name: true, email: true, phone: true, role: true, shelterId: true, shelter: { select: { id: true, name: true } } },
     });
 

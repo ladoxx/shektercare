@@ -40,6 +40,23 @@ console.log('[Backup] UPLOADS_DIR:', UPLOADS_DIR);
 
 const DEFAULT_BACKUP_BODY = `<p>백업이 완료되었습니다.</p><p>파일명: <b>{{filename}}</b></p><p>첨부 파일을 안전한 곳에 보관해 주세요.</p>`;
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function cleanupSqliteWal(dbPath: string): void {
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      if (fs.existsSync(`${dbPath}${suffix}`)) fs.unlinkSync(`${dbPath}${suffix}`);
+    } catch {}
+  }
+}
+
 export async function sendBackupEmail(filename: string): Promise<void> {
   const backupEmail = process.env.BACKUP_EMAIL;
   if (!backupEmail) return;
@@ -53,7 +70,7 @@ export async function sendBackupEmail(filename: string): Promise<void> {
       .replace(/\{\{filename\}\}/g, filename)
       .replace(/[\r\n]+/g, ' ');
     const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
-      .replace(/\{\{filename\}\}/g, filename);
+      .replace(/\{\{filename\}\}/g, escapeHtml(filename));
     // Avoid attaching huge ZIPs (>20MB) that SMTP relays reject
     const fileSize = fileExists ? fs.statSync(filePath).size : 0;
     const attachments = fileExists && fileSize <= 20 * 1024 * 1024 ? [{ filename, path: filePath }] : undefined;
@@ -122,15 +139,15 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
   }
 
   // 3. Remove stale SQLite WAL/SHM files before overwriting DB
-  for (const suffix of ['-wal', '-shm']) {
-    try {
-      if (fs.existsSync(`${DB_PATH}${suffix}`)) fs.unlinkSync(`${DB_PATH}${suffix}`);
-    } catch {}
-  }
+  cleanupSqliteWal(DB_PATH);
   fs.writeFileSync(DB_PATH, dbBuf);
 
   // 4. Safely extract uploads/* entries (strict Zip-Slip, extension allowlist & ZIP-bomb protection)
-  const ALLOWED_UPLOAD_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.doc', '.docx']);
+  const ALLOWED_UPLOAD_EXTS = new Set([
+    '.jpg', '.jpeg', '.png', '.gif', '.webp',
+    '.pdf', '.doc', '.docx',
+    '.mp4', '.webm', '.mov',
+  ]);
   const MAX_ENTRIES = 10_000;
   const MAX_TOTAL_UNCOMPRESSED = 1024 * 1024 * 1024; // 1GB
   const MAX_SINGLE_FILE = 25 * 1024 * 1024; // 25MB
@@ -184,7 +201,7 @@ const uploadStorage = multer.diskStorage({
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const ext = file.originalname.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
-    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${ext}`;
+    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${ext}`;
     cb(null, name);
   },
 });
@@ -229,7 +246,7 @@ function getBackupList() {
 export function createBackup(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.zip`;
+  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`;
   const dest = path.join(BACKUP_DIR, filename);
 
   const zip = new AdmZip();
@@ -294,7 +311,15 @@ function resolveSafeBackupPath(rawFilename: string): { filename: string; filePat
 }
 
 // POST /api/backup/create-from-shell — install.sh에서 호출
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
 router.post('/create-from-shell', async (req: Request, res: Response): Promise<void> => {
+  const remoteIp = req.socket?.remoteAddress || '';
+  const reqIp = req.ip || '';
+  if (!LOOPBACK_IPS.has(remoteIp) || (reqIp && !LOOPBACK_IPS.has(reqIp))) {
+    res.status(403).json({ error: '로컬 호스트에서만 호출할 수 있습니다.' });
+    return;
+  }
   const token = req.headers['x-notify-token'];
   const secret = process.env.BACKUP_NOTIFY_SECRET || process.env.JWT_SECRET;
   if (!secret || typeof token !== 'string' || !token) {
@@ -364,11 +389,12 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
     }
     const tempName = `before_restore_${Date.now()}.db`;
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
+    cleanupSqliteWal(DB_PATH);
     fs.copyFileSync(filePath, DB_PATH);
     res.json({ success: true, message: `${filename} 으로 복원되었습니다. 서버를 재시작하면 적용됩니다.` });
   } catch (error: any) {
     console.error('Restore error:', error);
-    res.status(500).json({ error: error?.message || '복원에 실패했습니다.' });
+    res.status(500).json({ error: '복원에 실패했습니다.' });
   }
 });
 
@@ -409,6 +435,7 @@ router.post('/upload-restore',
 
       const safeName = `before_upload_restore_${Date.now()}.db`;
       fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
+      cleanupSqliteWal(DB_PATH);
       fs.copyFileSync(uploadedPath, DB_PATH);
 
       res.json({
@@ -481,7 +508,7 @@ router.post(
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const ext = originalName.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
-      const mergedName = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${ext}`;
+      const mergedName = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${ext}`;
       const mergedPath = path.join(BACKUP_DIR, mergedName);
 
       // Merge chunks in order
@@ -524,6 +551,7 @@ router.post(
 
       const safeName = `before_upload_restore_${Date.now()}.db`;
       fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
+      cleanupSqliteWal(DB_PATH);
       fs.copyFileSync(mergedPath, DB_PATH);
 
       res.json({
@@ -534,7 +562,7 @@ router.post(
     } catch (error: any) {
       try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch {}
       console.error('Upload complete error:', error);
-      res.status(500).json({ error: error?.message || '복원에 실패했습니다.' });
+      res.status(500).json({ error: '복원에 실패했습니다.' });
     }
   }
 );

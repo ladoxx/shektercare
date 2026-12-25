@@ -4,6 +4,7 @@ import React from 'react';
 
 export interface AnimalFormState {
   id?: string;
+  dogId?: string | null;
   name: string;
   species: string;
   sex: string;
@@ -44,7 +45,7 @@ export function StatusBadge({ status }: { status: string }) {
   const cls =
     status === '긴급 임시보호' || status === '보류' || status === '불가'
       ? 'bg-red-50 text-red-700 border-red-200'
-      : status === '입양 완료' || status === '인계 완료' || status === '승인'
+      : status === '입양 완료' || status === '인계 완료' || status === '승인' || status === '최종 승인'
       ? 'bg-green-50 text-green-700 border-green-200'
       : status === '임시보호 중'
       ? 'bg-blue-50 text-blue-700 border-blue-200'
@@ -54,7 +55,7 @@ export function StatusBadge({ status }: { status: string }) {
 
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${cls}`}
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${cls}`}
     >
       {status}
     </span>

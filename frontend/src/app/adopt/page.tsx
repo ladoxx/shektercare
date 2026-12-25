@@ -31,8 +31,22 @@ export default function CareAdoptPublicPage() {
 
   // Detail & modal state
   const [activeAnimal, setActiveAnimal] = useState<PublicAnimal | null>(null);
+  const activeAnimalRef = useRef<PublicAnimal | null>(null);
+  activeAnimalRef.current = activeAnimal;
   const [modalMode, setModalMode] = useState<PublicModalMode>(null);
   const savedScrollY = useRef<number>(0);
+
+  const openModal = useCallback((mode: PublicModalMode, targetAnimal?: PublicAnimal | null) => {
+    const target = targetAnimal ?? activeAnimalRef.current;
+    if (target?.status === '입양 완료' && (mode === '입양' || mode === '임시보호' || mode === '상담')) {
+      setActiveAnimal(null);
+      toast('이미 입양 완료된 아이여서 일반 신청서로 열었습니다.');
+    } else if (target?.status === '임시보호 중' && mode === '임시보호') {
+      toast.error('현재 임시보호 중인 아이입니다. 입양 신청 또는 상담을 이용해 주세요.');
+      return;
+    }
+    setModalMode(mode);
+  }, []);
 
   // Animated Hero carousel state (cycles through all animals)
   const [heroIdx, setHeroIdx] = useState(0);
@@ -266,30 +280,32 @@ export default function CareAdoptPublicPage() {
         }`}
       >
         <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4">
-          {/* Brand */}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              closeDetail();
-            }}
-            className="flex items-center gap-2 min-h-[40px] flex-shrink-0"
-          >
-            <img
-              src="/care-logo.png"
-              alt="케어"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
+          {/* Independent Brand: CARE ADOPT (logo returns to / hub) */}
+          <div className="flex items-center gap-2.5 min-h-[40px] flex-shrink-0">
+            <Link href="/" aria-label="CARE 메인 홈으로 이동" className="flex items-center">
+              <img
+                src="/care-logo.png"
+                alt="케어"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="h-6 sm:h-7 w-auto"
+              />
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                closeDetail();
               }}
-              className="h-6 sm:h-7 w-auto"
-            />
-            <span className="text-xs sm:text-sm font-extrabold tracking-[0.14em] text-[#2d3082]">
+              className="text-xs sm:text-sm font-extrabold tracking-[0.14em] text-[#2d3082]"
+            >
               ADOPT
-            </span>
-          </button>
+            </button>
+          </div>
 
-          {/* Desktop Minimal Underline Nav */}
-          <nav aria-label="주요 메뉴" className="hidden md:flex items-center gap-7 h-full">
+          {/* Desktop Page-Local Nav + External */}
+          <nav aria-label="주요 메뉴" className="hidden md:flex items-center gap-6 h-full">
             {(
               [
                 { id: 'animals', label: '가족 찾기' },
@@ -324,6 +340,15 @@ export default function CareAdoptPublicPage() {
 
             <span className="h-4 w-px bg-[#e4e2ee]" aria-hidden="true" />
 
+            <Link
+              href="/sponsor"
+              className="text-sm font-bold text-[#5a5b6e] hover:text-[#2d3082] transition-colors whitespace-nowrap"
+            >
+              대모·대부 되기
+            </Link>
+
+            <span className="h-4 w-px bg-[#e4e2ee]" aria-hidden="true" />
+
             <a
               href="https://animalrights.or.kr/"
               target="_blank"
@@ -335,17 +360,8 @@ export default function CareAdoptPublicPage() {
             </a>
           </nav>
 
-          {/* Mobile Right Controls (Single Slim Row) */}
-          <div className="flex md:hidden items-center gap-1.5">
-            <a
-              href="https://animalrights.or.kr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#2d3082] hover:bg-[#f6f5fa] inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>공식 홈페이지</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+          {/* Mobile Hamburger Only (Single Clean Row — Zero Second Bar) */}
+          <div className="flex md:hidden items-center">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -362,6 +378,13 @@ export default function CareAdoptPublicPage() {
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-[#efedf5] bg-white shadow-lg">
             <nav aria-label="모바일 메뉴" className="px-4 py-3 space-y-1">
+              <Link
+                href="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3.5 py-2.5 rounded-xl text-sm font-bold text-[#3c3d52] hover:bg-[#faf9fc]"
+              >
+                케어 메인 홈
+              </Link>
               {(
                 [
                   { id: 'animals', label: '가족 찾기' },
@@ -391,7 +414,15 @@ export default function CareAdoptPublicPage() {
                 );
               })}
 
-              <div className="pt-2 mt-2 border-t border-[#f0eef5]">
+              <div className="pt-2 mt-2 border-t border-[#f0eef5] space-y-1">
+                <Link
+                  href="/sponsor"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full px-3.5 py-2.5 rounded-xl text-sm font-bold text-[#2d3082] hover:bg-[#f4f3fa] flex items-center justify-between transition-colors"
+                >
+                  <span>대모, 대부가 되어주세요</span>
+                  <span>→</span>
+                </Link>
                 <a
                   href="https://animalrights.or.kr/"
                   target="_blank"
@@ -434,7 +465,7 @@ export default function CareAdoptPublicPage() {
           otherAnimals={animals.filter((a) => a.id !== activeAnimal.id)}
           onBack={closeDetail}
           onSelectAnimal={openDetail}
-          onApply={(t) => setModalMode(t)}
+          onApply={(t) => openModal(t, activeAnimal)}
         />
       ) : (
         <main>
@@ -1017,6 +1048,27 @@ export default function CareAdoptPublicPage() {
         </main>
       )}
 
+      {/* Empathy Bridge to /sponsor (대모·대부 되기) */}
+      {!activeAnimal && (
+        <section className="bg-[#faf9f6] border-t border-[#e8e6ee]">
+          <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-8 sm:py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-[#2d3082]">당장 입양이나 임시보호가 어렵다면</p>
+              <p className="text-sm sm:text-base font-bold text-[#24243a] break-keep">
+                구조된 아이가 평생 가족을 만날 때까지 1:1 대모·대부로 곁을 지켜줄 수 있어요
+              </p>
+            </div>
+            <Link
+              href="/sponsor"
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2d3082] hover:bg-[#24266b] text-white text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
+            >
+              <span>대모, 대부가 되어주세요</span>
+              <span>→</span>
+            </Link>
+          </div>
+        </section>
+      )}
+
       {/* Trust & Privacy Footer */}
       <footer className="bg-[#2d3082] text-white py-10 text-xs sm:text-sm">
         <div className="max-w-[1120px] mx-auto px-4 sm:px-6 space-y-6">
@@ -1058,6 +1110,12 @@ export default function CareAdoptPublicPage() {
               >
                 FAQ
               </button>
+              <Link
+                href="/sponsor"
+                className="font-semibold hover:text-white transition"
+              >
+                대모·대부 되기
+              </Link>
               <a
                 href="https://animalrights.or.kr/"
                 target="_blank"
@@ -1129,7 +1187,7 @@ export default function CareAdoptPublicPage() {
                 사단법인 동물권단체 케어 · 본 사이트는 케어 입양·임시보호 전용 포털이며, 입양 명예회원 가입비는 전액 케어의 구조·치료·보호 활동에 투명하게 사용됩니다.
               </p>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <p className="text-white/55">
+                <p suppressHydrationWarning className="text-white/55">
                   © {new Date().getFullYear()} CARE (사단법인 동물권단체 케어). All rights reserved.
                 </p>
                 <Link
@@ -1149,16 +1207,7 @@ export default function CareAdoptPublicPage() {
       <AdoptChatbot
         animals={animals}
         activeAnimal={activeAnimal}
-        onOpenModal={(mode) => {
-          if (activeAnimal?.status === '입양 완료' && (mode === '입양' || mode === '임시보호' || mode === '상담')) {
-            setActiveAnimal(null);
-            toast('이미 입양 완료된 아이여서 일반 신청서로 열었습니다.');
-          } else if (activeAnimal?.status === '임시보호 중' && mode === '임시보호') {
-            toast.error('현재 임시보호 중인 아이입니다. 입양 신청 또는 상담을 이용해 주세요.');
-            return;
-          }
-          setModalMode(mode);
-        }}
+        onOpenModal={openModal}
         onSelectAnimal={openDetail}
         onJumpToUrgent={() => jumpToFilter('urgent')}
       />

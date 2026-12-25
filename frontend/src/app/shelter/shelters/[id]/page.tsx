@@ -85,7 +85,8 @@ export default function ShelterDetailPage() {
   const [isBulkActing, setIsBulkActing] = useState(false);
 
   const isAdmin = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
-  const canCreateDog = perms.dog_create || isAdmin || user?.role === UserRole.SHELTER_MANAGER;
+  const canCreateDog = perms.dog_create;
+  const canBulkAct = isAdmin || user?.role === UserRole.SHELTER_MANAGER;
 
   const limit = 20;
 
@@ -150,6 +151,10 @@ export default function ShelterDetailPage() {
     }, 350);
     return () => clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [page, search, statusFilter, noChipFilter, id]);
 
   const handleRefreshAll = () => {
     loadShelter();
@@ -470,7 +475,7 @@ export default function ShelterDetailPage() {
       </div>
 
       {/* Bulk Action Bar */}
-      {selectedIds.length > 0 && canCreateDog && (
+      {selectedIds.length > 0 && canBulkAct && (
         <div className="bg-korean-50 border border-korean-200 rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
           <span className="text-sm font-semibold text-korean-800">{selectedIds.length}마리 선택됨</span>
           <select
@@ -535,7 +540,7 @@ export default function ShelterDetailPage() {
                     onClick={() => { setSelectedDogId(dog.id); setShowDogModal(true); }}
                     className="p-3.5 flex items-center gap-3 active:bg-gray-50 cursor-pointer"
                   >
-                    {canCreateDog && (
+                    {canBulkAct && (
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(dog.id)}
@@ -559,7 +564,7 @@ export default function ShelterDetailPage() {
                         </Badge>
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5 truncate">
-                        {dog.breed || '품종 미상'} · {getGenderText(dog.gender)} · {dog.age ? `${dog.age}살` : '-'}
+                        {dog.breed || '품종 미상'} · {getGenderText(dog.gender)} · {dog.age != null ? `${dog.age}살` : '-'}
                         {dog.weight ? ` · ${dog.weight}kg` : ''}
                       </p>
                       <div className="flex items-center justify-between text-[11px] text-gray-400 mt-1">
@@ -577,7 +582,7 @@ export default function ShelterDetailPage() {
               <table className="w-full">
                 <thead className="bg-gray-50 border-b border-gray-100">
                   <tr>
-                    {canCreateDog && (
+                    {canBulkAct && (
                       <th className="px-4 py-3 w-10">
                         <input
                           type="checkbox"
@@ -608,7 +613,7 @@ export default function ShelterDetailPage() {
                         className="hover:bg-gray-50 cursor-pointer transition-colors"
                         onClick={() => { setSelectedDogId(dog.id); setShowDogModal(true); }}
                       >
-                        {canCreateDog && (
+                        {canBulkAct && (
                           <td className="px-4 py-3 align-middle" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
@@ -630,7 +635,7 @@ export default function ShelterDetailPage() {
                         <td className="px-5 py-3 align-middle text-sm font-semibold text-gray-900">{dog.name}</td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">{dog.breed || '-'}</td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">
-                          {getGenderText(dog.gender)} · {dog.age ? `${dog.age}살` : '-'}
+                          {getGenderText(dog.gender)} · {dog.age != null ? `${dog.age}살` : '-'}
                         </td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">
                           {dog.weight ? `${dog.weight}kg` : '-'}

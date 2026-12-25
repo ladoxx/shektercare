@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CARE ADOPT · 동물권단체 케어",
+  "name": "동물권단체 케어 · 입양 및 대모·대부 포털",
   "short_name": "케어",
-  "description": "구조에서 가족으로 — 동물권단체 케어 입양 및 임시보호 포털",
+  "description": "사단법인 동물권단체 케어 — 구조견 입양·임시보호 및 대모·대부 결연 포털",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

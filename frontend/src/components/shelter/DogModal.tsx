@@ -50,6 +50,11 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState<Partial<Dog>>({});
+  const [ageInput, setAgeInput] = useState('');
+  const [weightInput, setWeightInput] = useState('');
+  const [isSubmittingHospital, setIsSubmittingHospital] = useState(false);
+  const [isReturningHospital, setIsReturningHospital] = useState(false);
+  const [isSubmittingAdopt, setIsSubmittingAdopt] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -107,6 +112,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   }, [lightboxOpen]);
 
   useEffect(() => {
+    setIsEditing(false);
+    setActiveTab('basic');
     if (dogId && isOpen) {
       loadDog();
     }
@@ -119,6 +126,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       const data = await dogsApi.getById(dogId);
       setDog(data);
       setFormData(data);
+      setAgeInput(data.age != null ? String(data.age) : '');
+      setWeightInput(data.weight != null ? String(data.weight) : '');
     } catch (error) {
       toast.error('강아지 정보를 불러오는데 실패했습니다.');
     } finally {
@@ -130,13 +139,20 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     if (!dog) return;
     setIsSaving(true);
     try {
-      await dogsApi.update(dog.id, formData);
+      const parsedAge = ageInput.trim() === '' ? null : Number(ageInput);
+      const parsedWeight = weightInput.trim() === '' ? null : Number(weightInput);
+      const payload = {
+        ...formData,
+        age: parsedAge !== null && !Number.isNaN(parsedAge) ? parsedAge : null,
+        weight: parsedWeight !== null && !Number.isNaN(parsedWeight) ? parsedWeight : null,
+      };
+      await dogsApi.update(dog.id, payload as any);
       toast.success('저장되었습니다.');
       setIsEditing(false);
       loadDog();
       onUpdate?.();
-    } catch {
-      toast.error('저장에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '저장에 실패했습니다.');
     } finally {
       setIsSaving(false);
     }
@@ -149,13 +165,16 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       const result = await uploadApi.uploadImage(file);
       setFormData(prev => ({ ...prev, photo: result.url }));
       toast.success('사진이 업로드되었습니다.');
-    } catch {
-      toast.error('사진 업로드에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '사진 업로드에 실패했습니다.');
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleHospital = async () => {
-    if (!dog) return;
+    if (!dog || isSubmittingHospital) return;
+    setIsSubmittingHospital(true);
     try {
       await dogsApi.sendToHospital(dog.id, { reason: hospitalReason, hospitalName, department: hospitalDept });
       toast.success('병원으로 이동했습니다.');
@@ -165,20 +184,25 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
       setHospitalDept('');
       loadDog();
       onUpdate?.();
-    } catch {
-      toast.error('병원 이동에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '병원 이동에 실패했습니다.');
+    } finally {
+      setIsSubmittingHospital(false);
     }
   };
 
   const handleReturn = async () => {
-    if (!dog) return;
+    if (!dog || isReturningHospital) return;
+    setIsReturningHospital(true);
     try {
       await dogsApi.returnFromHospital(dog.id, { notes: '보호소 복귀' });
       toast.success('보호소로 복귀했습니다.');
       loadDog();
       onUpdate?.();
-    } catch {
-      toast.error('복귀 처리에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '복귀 처리에 실패했습니다.');
+    } finally {
+      setIsReturningHospital(false);
     }
   };
 
@@ -281,15 +305,18 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   };
 
   const handleAdopt = async () => {
-    if (!dog || !adopterName) return;
+    if (!dog || !adopterName || isSubmittingAdopt) return;
+    setIsSubmittingAdopt(true);
     try {
       await dogsApi.adopt(dog.id, { adopterName, adopterContact });
       toast.success('입양 처리가 완료되었습니다.');
       setShowAdoptModal(false);
       loadDog();
       onUpdate?.();
-    } catch {
-      toast.error('입양 처리에 실패했습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '입양 처리에 실패했습니다.');
+    } finally {
+      setIsSubmittingAdopt(false);
     }
   };
 
@@ -441,7 +468,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     </div>
                   )}
                 </div>
-                {photoUrl && !isEditing && perms.dog_photo && (
+                {photoUrl && !isEditing && perms.dog_photo && perms.dog_edit && (
                   <button
                     type="button"
                     title="90° 회전"
@@ -456,6 +483,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                         await dogsApi.update(dog.id, { photo: result.url });
                         setPhotoCacheBust(Date.now());
                         await loadDog();
+                        onUpdate?.();
                       } catch {
                         toast.error('회전 실패');
                       } finally {
@@ -556,7 +584,12 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 )}
                 {isEditing && (
                   <>
-                    <Button variant="ghost" size="sm" onClick={() => { setIsEditing(false); setFormData(dog); }}>
+                    <Button variant="ghost" size="sm" onClick={() => {
+                      setIsEditing(false);
+                      setFormData(dog);
+                      setAgeInput(dog.age != null ? String(dog.age) : '');
+                      setWeightInput(dog.weight != null ? String(dog.weight) : '');
+                    }}>
                       취소
                     </Button>
                     <Button size="sm" loading={isSaving} onClick={handleSave}>
@@ -618,7 +651,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     </Button>
                   )}
                   {perms.hospital_discharge && dog.status === 'HOSPITAL' && (
-                    <Button variant="outline" size="sm" className="text-blue-600 border-blue-200 hover:bg-blue-50" onClick={handleReturn}>
+                    <Button variant="outline" size="sm" loading={isReturningHospital} className="text-blue-600 border-blue-200 hover:bg-blue-50" onClick={handleReturn}>
                       <RotateCcw className="w-3.5 h-3.5" />
                       보호소 복귀
                     </Button>
@@ -752,16 +785,18 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                 <Input
                   label="나이 (살)"
                   type="number"
-                  value={isEditing ? (formData.age?.toString() || '') : (dog.age?.toString() || '')}
-                  onChange={e => setFormData(p => ({ ...p, age: parseInt(e.target.value) || undefined }))}
+                  min="0"
+                  value={isEditing ? ageInput : (dog.age != null ? String(dog.age) : '')}
+                  onChange={e => setAgeInput(e.target.value)}
                   disabled={!isEditing}
                 />
                 <Input
                   label="체중 (kg)"
                   type="number"
                   step="0.1"
-                  value={isEditing ? (formData.weight?.toString() || '') : (dog.weight?.toString() || '')}
-                  onChange={e => setFormData(p => ({ ...p, weight: parseFloat(e.target.value) || undefined }))}
+                  min="0"
+                  value={isEditing ? weightInput : (dog.weight != null ? String(dog.weight) : '')}
+                  onChange={e => setWeightInput(e.target.value)}
                   disabled={!isEditing}
                 />
                 <Input
@@ -942,7 +977,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
           />
           <div className="flex gap-2 justify-end">
             <Button variant="ghost" onClick={() => setShowHospitalModal(false)}>취소</Button>
-            <Button onClick={handleHospital}>확인</Button>
+            <Button loading={isSubmittingHospital} onClick={handleHospital}>확인</Button>
           </div>
         </div>
       </Modal>
@@ -1178,6 +1213,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             <Button variant="ghost" onClick={() => setShowAdoptModal(false)}>취소</Button>
             <Button
               className="bg-purple-600 hover:bg-purple-700"
+              loading={isSubmittingAdopt}
               onClick={handleAdopt}
               disabled={!adopterName}
             >

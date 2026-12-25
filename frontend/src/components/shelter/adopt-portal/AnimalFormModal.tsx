@@ -5,9 +5,11 @@ import { adoptPortalApi, uploadApi } from '@/lib/api';
 import { ADOPT_STATUSES } from '@/lib/adoptConfig';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
-import { Upload, X } from 'lucide-react';
+import { Info, Star, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AnimalFormState, EMPTY_ANIMAL, INPUT_CLS, LABEL_CLS } from './shared';
+
+const MAX_PHOTOS = 10;
 
 interface AnimalFormModalProps {
   animal: AnimalFormState | null;
@@ -26,9 +28,25 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
     }
   }, [animal]);
 
+  useEffect(() => {
+    if (!animal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving && !uploading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [animal, saving, uploading, onClose]);
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).slice(0, Math.max(0, 5 - form.photos.length));
+    const rawFiles = Array.from(e.target.files || []);
+    const remaining = Math.max(0, MAX_PHOTOS - form.photos.length);
+    const files = rawFiles.slice(0, remaining);
     if (files.length === 0) return;
+    if (rawFiles.length > remaining) {
+      toast(`최대 ${MAX_PHOTOS}장까지 등록 가능하여 ${files.length}장만 업로드합니다.`);
+    }
     setUploading(true);
     try {
       const urls: string[] = [];
@@ -46,8 +64,19 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
     }
   };
 
+  const handleSetCoverPhoto = (idx: number) => {
+    if (idx <= 0) return;
+    setForm((prev) => {
+      const next = [...prev.photos];
+      const [picked] = next.splice(idx, 1);
+      next.unshift(picked);
+      return { ...prev, photos: next };
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || uploading) return;
     if (!form.name.trim()) {
       toast.error('동물 이름을 입력해 주세요.');
       return;
@@ -73,11 +102,21 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
   return (
     <Modal
       isOpen={Boolean(animal)}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving && !uploading) onClose();
+      }}
       title={form.id ? `${form.name} 프로필 수정` : '새 동물 공개 프로필 등록'}
       size="2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {form.dogId && (
+          <div className="flex items-start gap-2 rounded-xl bg-blue-50/70 border border-blue-200/80 px-3.5 py-2.5 text-xs text-blue-800">
+            <Info className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
+            <span>
+              보호소 개체와 연동된 프로필입니다. 입양·임시보호 인계 완료 시 보호소 상태가 자동으로 동기화됩니다.
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label className={LABEL_CLS}>이름 *</label>
@@ -196,10 +235,10 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
         </div>
 
         <div>
-          <label className={LABEL_CLS}>인스타그램 영상 링크 (선택)</label>
+          <label className={LABEL_CLS}>영상 링크 (인스타그램 / 유튜브)</label>
           <input
             type="url"
-            placeholder="https://www.instagram.com/..."
+            placeholder="https://www.instagram.com/... 또는 https://youtu.be/..."
             value={form.video}
             onChange={(e) => setForm({ ...form, video: e.target.value })}
             className={INPUT_CLS}
@@ -207,11 +246,21 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
         </div>
 
         <div>
-          <label className={LABEL_CLS}>사진 ({form.photos.length} / 5장)</label>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label className="block text-xs font-semibold text-gray-700">
+              사진 ({form.photos.length} / {MAX_PHOTOS}장)
+            </label>
+            <span className="text-[11px] text-gray-400">첫 번째 사진이 대표 이미지로 노출됩니다</span>
+          </div>
           {form.photos.length > 0 && (
             <div className="flex flex-wrap gap-2.5 mb-2.5">
               {form.photos.map((src, idx) => (
-                <div key={idx} className="relative w-20 h-20 rounded-xl overflow-hidden border border-gray-200">
+                <div
+                  key={`${src}-${idx}`}
+                  className={`relative w-24 h-24 rounded-xl overflow-hidden border ${
+                    idx === 0 ? 'border-korean-500 ring-2 ring-korean-200' : 'border-gray-200'
+                  }`}
+                >
                   <img src={src} alt="" className="w-full h-full object-cover" />
                   <button
                     type="button"
@@ -222,18 +271,38 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
                         photos: prev.photos.filter((_, i) => i !== idx),
                       }))
                     }
-                    className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black"
+                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                  {idx === 0 ? (
+                    <span className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-korean-600 text-white text-[10px] font-bold shadow-sm">
+                      <Star className="w-2.5 h-2.5 fill-current" /> 대표
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="대표 사진으로 설정"
+                      onClick={() => handleSetCoverPhoto(idx)}
+                      className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/70 hover:bg-korean-600 text-white text-[10px] font-semibold transition-colors"
+                    >
+                      대표
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
           )}
-          {form.photos.length < 5 && (
-            <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-gray-200 rounded-xl text-sm text-gray-600 hover:border-korean-400 hover:bg-korean-50/40 cursor-pointer transition-colors">
+          {form.photos.length < MAX_PHOTOS && (
+            <label
+              className={`flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-gray-200 rounded-xl text-sm text-gray-600 hover:border-korean-400 hover:bg-korean-50/40 transition-colors ${
+                uploading ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+              }`}
+            >
               <Upload className="w-4 h-4 text-korean-600" />
-              <span>{uploading ? '사진 업로드 중...' : '사진 선택 (최대 5장)'}</span>
+              <span>
+                {uploading ? '사진 업로드 중...' : `사진 선택 (최대 ${MAX_PHOTOS}장)`}
+              </span>
               <input
                 type="file"
                 accept="image/*"
@@ -247,7 +316,7 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
         </div>
 
         <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" disabled={saving || uploading} onClick={onClose}>
             취소
           </Button>
           <Button type="submit" loading={saving} disabled={uploading}>

@@ -13,6 +13,7 @@ interface ApplicationCasePanelProps {
   animalName: string;
   notes: any[];
   currentUserName?: string;
+  canManagePortal?: boolean;
   onClose?: () => void;
   onRefresh: () => void;
 }
@@ -32,9 +33,11 @@ export default function ApplicationCasePanel({
   animalName,
   notes,
   currentUserName,
+  canManagePortal = true,
   onClose,
   onRefresh,
 }: ApplicationCasePanelProps) {
+  const isConsultOnly = application.type === '상담';
   const [step, setStep] = useState<CaseStep>(1);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -83,7 +86,7 @@ export default function ApplicationCasePanel({
     () =>
       relatedNotes.some(
         (n) =>
-          n.method === '전화' &&
+          ['전화', '문자/카카오톡', '직접 상담'].includes(n.method) &&
           (!n.result || n.result === '상담 완료')
       ),
     [relatedNotes]
@@ -110,7 +113,7 @@ export default function ApplicationCasePanel({
     setHandoffChecks(application.visit?.checks || []);
 
     // Auto-select current active workflow step
-    if (application.status === '인계 완료' || application.decision === '승인') {
+    if (!isConsultOnly && (application.status === '인계 완료' || application.decision === '승인')) {
       setStep(5);
     } else if (application.photosReviewed) {
       setStep(4);
@@ -121,14 +124,18 @@ export default function ApplicationCasePanel({
     } else {
       setStep(1);
     }
-  }, [application.id, currentUserName]);
+  }, [application.id, currentUserName, isConsultOnly]);
 
   const smsTemplate = `[동물권단체 케어] ${application.person}님, 전화상담에 응해주셔서 감사합니다. 아이가 생활할 거실, 현관, 창문 방충망·안전문 상태가 잘 보이는 가정환경 사진을 회신해 주세요. 확인 후 내부 검토를 진행하겠습니다.`;
 
   const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
     try {
-      const ymd = (application.createdAt || '').slice(0, 10).replace(/-/g, '') || todayStr().replace(/-/g, '');
+      const createdDate = application.createdAt ? new Date(application.createdAt) : new Date();
+      const kstDate = new Date(createdDate.getTime() + 9 * 60 * 60 * 1000);
+      const ymd = !Number.isNaN(kstDate.getTime())
+        ? kstDate.toISOString().slice(0, 10).replace(/-/g, '')
+        : todayStr().replace(/-/g, '');
       const safe = (v: string, fb: string) => (v || fb).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 30) || fb;
       const filename = `CARE_${safe(application.type, '신청')}신청서_${safe(animalName, '미지정')}_${safe(application.person, '신청자')}_${ymd}.pdf`;
       await adoptPortalApi.downloadApplicationPdf(application.id, filename);
@@ -151,6 +158,7 @@ export default function ApplicationCasePanel({
 
   const handleCaseCallSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || savingCall) return;
     if (!callContent.trim()) {
       toast.error('상담 내용을 입력해 주세요.');
       return;
@@ -184,6 +192,7 @@ export default function ApplicationCasePanel({
   };
 
   const handleHomePhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canManagePortal || uploadingPhotos) return;
     const files = Array.from(e.target.files || []).slice(
       0,
       Math.max(0, 5 - (application.homePhotos?.length || 0))
@@ -211,6 +220,7 @@ export default function ApplicationCasePanel({
   };
 
   const handleRemoveHomePhoto = async (idx: number) => {
+    if (!canManagePortal || updatingPhotos) return;
     setUpdatingPhotos(true);
     try {
       const next = (application.homePhotos || []).filter((_: any, i: number) => i !== idx);
@@ -228,6 +238,7 @@ export default function ApplicationCasePanel({
   };
 
   const handleTogglePhotoReviewed = async (checked: boolean) => {
+    if (!canManagePortal || updatingPhotos) return;
     if (checked && !(application.homePhotos?.length > 0)) {
       toast.error('먼저 가정환경 사진을 등록해 주세요.');
       return;
@@ -249,6 +260,7 @@ export default function ApplicationCasePanel({
 
   const handleAddReviewNote = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || savingReview) return;
     if (!reviewText.trim()) {
       toast.error('내부 의견을 입력해 주세요.');
       return;
@@ -272,6 +284,7 @@ export default function ApplicationCasePanel({
 
   const handleSaveDecision = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || savingDecision) return;
     if (decisionVal === '승인') {
       if (!hasCompletedCall || !application.homePhotos?.length || !application.photosReviewed) {
         toast.error(
@@ -310,6 +323,7 @@ export default function ApplicationCasePanel({
 
   const handleSaveVisit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || savingVisit) return;
     if (!visitDate || !visitAddress.trim()) {
       toast.error('방문 날짜와 주소를 입력해 주세요.');
       return;
@@ -337,6 +351,7 @@ export default function ApplicationCasePanel({
 
   const handleFinishHandoff = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || finishingHandoff) return;
     if (handoffChecks.length < HOME_CHECKLIST.length) {
       toast.error('모든 가정방문 체크리스트를 확인해 주세요.');
       return;
@@ -414,18 +429,22 @@ export default function ApplicationCasePanel({
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
           {STEPS.map((s) => {
             const active = step === s.id;
+            const disabled = s.id === 5 && isConsultOnly;
             const done =
               (s.id === 1 && true) ||
               (s.id === 2 && hasCompletedCall) ||
               (s.id === 3 && Boolean(application.photosReviewed)) ||
               (s.id === 4 && application.decision === '승인') ||
-              (s.id === 5 && application.status === '인계 완료');
+              (s.id === 5 && !isConsultOnly && application.status === '인계 완료');
             return (
               <button
                 key={s.id}
                 type="button"
-                onClick={() => setStep(s.id)}
-                className={`px-2.5 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1 min-h-[38px] ${
+                disabled={disabled}
+                onClick={() => !disabled && setStep(s.id)}
+                className={`${
+                  s.id === 5 ? 'col-span-2 sm:col-span-1 ' : ''
+                }px-2.5 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1 min-h-[38px] disabled:opacity-40 disabled:cursor-not-allowed ${
                   active
                     ? 'bg-korean-600 text-white shadow-sm'
                     : done
@@ -499,76 +518,78 @@ export default function ApplicationCasePanel({
               <p className="text-xs text-gray-400">아직 등록된 상담 기록이 없습니다.</p>
             )}
 
-            <form
-              onSubmit={handleCaseCallSubmit}
-              className="space-y-3 pt-3 border-t border-gray-100"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={LABEL_CLS}>연락 수단</label>
-                  <select
-                    value={callMethod}
-                    onChange={(e) => setCallMethod(e.target.value)}
-                    className={INPUT_CLS}
-                  >
-                    <option>전화</option>
-                    <option>문자/카카오톡</option>
-                    <option>직접 상담</option>
-                  </select>
+            {canManagePortal && (
+              <form
+                onSubmit={handleCaseCallSubmit}
+                className="space-y-3 pt-3 border-t border-gray-100"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={LABEL_CLS}>연락 수단</label>
+                    <select
+                      value={callMethod}
+                      onChange={(e) => setCallMethod(e.target.value)}
+                      className={INPUT_CLS}
+                    >
+                      <option>전화</option>
+                      <option>문자/카카오톡</option>
+                      <option>직접 상담</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>상담 결과</label>
+                    <select
+                      value={callResult}
+                      onChange={(e) => setCallResult(e.target.value)}
+                      className={INPUT_CLS}
+                    >
+                      <option>상담 완료</option>
+                      <option>부재중</option>
+                      <option>재연락 필요</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
-                  <label className={LABEL_CLS}>상담 결과</label>
-                  <select
-                    value={callResult}
-                    onChange={(e) => setCallResult(e.target.value)}
-                    className={INPUT_CLS}
-                  >
-                    <option>상담 완료</option>
-                    <option>부재중</option>
-                    <option>재연락 필요</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className={LABEL_CLS}>상담 내용 *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={callContent}
-                  onChange={(e) => setCallContent(e.target.value)}
-                  placeholder="상담에서 확인한 내용을 적어 주세요"
-                  className={INPUT_CLS}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={LABEL_CLS}>후속 메모 (선택)</label>
-                  <input
-                    value={callFollowup}
-                    onChange={(e) => setCallFollowup(e.target.value)}
-                    placeholder="예: 사진 제출 요청함"
+                  <label className={LABEL_CLS}>상담 내용 *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={callContent}
+                    onChange={(e) => setCallContent(e.target.value)}
+                    placeholder="상담에서 확인한 내용을 적어 주세요"
                     className={INPUT_CLS}
                   />
                 </div>
-                <div>
-                  <label className={LABEL_CLS}>
-                    재연락 예정일 {callResult !== '상담 완료' ? '*' : '(선택)'}
-                  </label>
-                  <input
-                    type="date"
-                    required={callResult !== '상담 완료'}
-                    value={callNextDate}
-                    onChange={(e) => setCallNextDate(e.target.value)}
-                    className={INPUT_CLS}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={LABEL_CLS}>후속 메모 (선택)</label>
+                    <input
+                      value={callFollowup}
+                      onChange={(e) => setCallFollowup(e.target.value)}
+                      placeholder="예: 사진 제출 요청함"
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>
+                      재연락 예정일 {callResult !== '상담 완료' ? '*' : '(선택)'}
+                    </label>
+                    <input
+                      type="date"
+                      required={callResult !== '상담 완료'}
+                      value={callNextDate}
+                      onChange={(e) => setCallNextDate(e.target.value)}
+                      className={INPUT_CLS}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button type="submit" loading={savingCall}>
-                  상담 기록 저장
-                </Button>
-              </div>
-            </form>
+                <div className="flex justify-end gap-2">
+                  <Button type="submit" loading={savingCall}>
+                    상담 기록 저장
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
         )}
 
@@ -606,21 +627,23 @@ export default function ApplicationCasePanel({
                     className="relative w-24 h-24 rounded-xl overflow-hidden border border-gray-200"
                   >
                     <img src={src} alt="" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      disabled={updatingPhotos}
-                      aria-label="사진 삭제"
-                      onClick={() => handleRemoveHomePhoto(idx)}
-                      className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black disabled:opacity-50"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                    {canManagePortal && (
+                      <button
+                        type="button"
+                        disabled={updatingPhotos}
+                        aria-label="사진 삭제"
+                        onClick={() => handleRemoveHomePhoto(idx)}
+                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
 
-            {(application.homePhotos?.length || 0) < 5 && (
+            {canManagePortal && (application.homePhotos?.length || 0) < 5 && (
               <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-gray-200 rounded-xl text-sm text-gray-600 hover:border-korean-400 hover:bg-korean-50/40 cursor-pointer transition-colors">
                 <Upload className="w-4 h-4 text-korean-600" />
                 <span>
@@ -639,10 +662,14 @@ export default function ApplicationCasePanel({
               </label>
             )}
 
-            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-gray-50 border border-gray-200 cursor-pointer">
+            <label
+              className={`flex items-center gap-3 p-3.5 rounded-xl bg-gray-50 border border-gray-200 ${
+                canManagePortal ? 'cursor-pointer' : 'opacity-75 cursor-not-allowed'
+              }`}
+            >
               <input
                 type="checkbox"
-                disabled={updatingPhotos}
+                disabled={updatingPhotos || !canManagePortal}
                 checked={Boolean(application.photosReviewed)}
                 onChange={(e) => handleTogglePhotoReviewed(e.target.checked)}
                 className="w-5 h-5 accent-korean-600 flex-shrink-0"
@@ -708,182 +735,237 @@ export default function ApplicationCasePanel({
                   ))}
                 </div>
               )}
-              <form onSubmit={handleAddReviewNote} className="flex gap-2">
-                <input
-                  value={reviewText}
-                  onChange={(e) => setReviewText(e.target.value)}
-                  placeholder="내부 검토 의견 입력..."
-                  className={`${INPUT_CLS} flex-1`}
-                />
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  loading={savingReview}
-                  className="whitespace-nowrap flex-shrink-0"
-                >
-                  의견 추가
-                </Button>
-              </form>
+              {canManagePortal && (
+                <form onSubmit={handleAddReviewNote} className="flex gap-2">
+                  <input
+                    value={reviewText}
+                    onChange={(e) => setReviewText(e.target.value)}
+                    placeholder="내부 검토 의견 입력..."
+                    className={`${INPUT_CLS} flex-1 min-w-0`}
+                  />
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    loading={savingReview}
+                    className="whitespace-nowrap flex-shrink-0"
+                  >
+                    의견 추가
+                  </Button>
+                </form>
+              )}
             </div>
 
             {/* Final Decision Form */}
-            <form
-              onSubmit={handleSaveDecision}
-              className="space-y-3 pt-3 border-t border-gray-100"
-            >
-              <div>
-                <label className={LABEL_CLS}>최종 결정</label>
-                <select
-                  value={decisionVal}
-                  onChange={(e) => setDecisionVal(e.target.value)}
-                  className={INPUT_CLS}
-                >
-                  <option>내부 검토 중</option>
-                  <option>승인</option>
-                  <option>보류</option>
-                  <option>불가</option>
-                </select>
+            {canManagePortal ? (
+              <form
+                onSubmit={handleSaveDecision}
+                className="space-y-3 pt-3 border-t border-gray-100"
+              >
+                <div>
+                  <label className={LABEL_CLS}>최종 결정</label>
+                  <select
+                    value={decisionVal}
+                    onChange={(e) => setDecisionVal(e.target.value)}
+                    className={INPUT_CLS}
+                  >
+                    <option>내부 검토 중</option>
+                    <option>승인</option>
+                    <option>보류</option>
+                    <option>불가</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>결정 사유 *</label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={decisionReason}
+                    onChange={(e) => setDecisionReason(e.target.value)}
+                    placeholder="결정 사유를 구체적으로 기록해 주세요"
+                    className={INPUT_CLS}
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" loading={savingDecision}>
+                    최종 결정 저장
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="pt-3 border-t border-gray-100 text-xs text-gray-600 space-y-1">
+                <p>
+                  <strong className="text-gray-800">최종 결정:</strong>{' '}
+                  {application.decision || '내부 검토 중'}
+                </p>
+                {application.decisionReason && (
+                  <p>
+                    <strong className="text-gray-800">결정 사유:</strong>{' '}
+                    {application.decisionReason}
+                  </p>
+                )}
               </div>
-              <div>
-                <label className={LABEL_CLS}>결정 사유 *</label>
-                <textarea
-                  required
-                  rows={2}
-                  value={decisionReason}
-                  onChange={(e) => setDecisionReason(e.target.value)}
-                  placeholder="결정 사유를 구체적으로 기록해 주세요"
-                  className={INPUT_CLS}
-                />
-              </div>
-              <div className="flex justify-end">
-                <Button type="submit" loading={savingDecision}>
-                  최종 결정 저장
-                </Button>
-              </div>
-            </form>
+            )}
           </div>
         )}
 
         {/* STEP 5: 직접 인계 및 가정방문 */}
         {step === 5 && (
           <div className="space-y-5">
-            {application.decision !== '승인' && application.status !== '인계 완료' && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                4단계에서 최종 결정을 <strong>승인</strong>으로 저장한 뒤 인계 일정을 진행해 주세요.
+            {isConsultOnly ? (
+              <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-600">
+                상담 요청 건은 직접 인계·가정방문 절차가 적용되지 않습니다.
               </div>
-            )}
-
-            <form onSubmit={handleSaveVisit} className="space-y-3">
-              <h4 className="text-sm font-bold text-gray-900">인계 · 가정방문 일정</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={LABEL_CLS}>방문 날짜 *</label>
-                  <input
-                    type="date"
-                    required
-                    value={visitDate}
-                    onChange={(e) => setVisitDate(e.target.value)}
-                    className={INPUT_CLS}
-                  />
-                </div>
-                <div>
-                  <label className={LABEL_CLS}>방문 시간</label>
-                  <input
-                    type="time"
-                    value={visitTime}
-                    onChange={(e) => setVisitTime(e.target.value)}
-                    className={INPUT_CLS}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={LABEL_CLS}>방문 주소 *</label>
-                  <input
-                    required
-                    value={visitAddress}
-                    onChange={(e) => setVisitAddress(e.target.value)}
-                    placeholder="인계 및 가정방문 주소"
-                    className={INPUT_CLS}
-                  />
-                </div>
-                <div>
-                  <label className={LABEL_CLS}>담당 활동가</label>
-                  <input
-                    value={visitStaff}
-                    onChange={(e) => setVisitStaff(e.target.value)}
-                    placeholder="담당자 이름"
-                    className={INPUT_CLS}
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <Button type="submit" variant="outline" loading={savingVisit}>
-                  인계 일정 저장
-                </Button>
-              </div>
-            </form>
-
-            {application.status !== '인계 완료' ? (
-              <form
-                onSubmit={handleFinishHandoff}
-                className="space-y-3 pt-4 border-t border-gray-100"
-              >
-                <h4 className="text-sm font-bold text-gray-900">인계 당일 확인 체크리스트</h4>
-                <div className="space-y-2">
-                  {HOME_CHECKLIST.map((item) => {
-                    const checked = handoffChecks.includes(item);
-                    return (
-                      <label
-                        key={item}
-                        className="flex items-center gap-2.5 p-2.5 rounded-xl bg-gray-50 border border-gray-100 text-sm cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setHandoffChecks((prev) =>
-                              e.target.checked ? [...prev, item] : prev.filter((x) => x !== item)
-                            )
-                          }
-                          className="w-4 h-4 accent-korean-600 flex-shrink-0"
-                        />
-                        <span className="text-gray-800">{item}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className={LABEL_CLS}>실제 인계일 *</label>
-                    <input
-                      type="date"
-                      required
-                      value={actualDate}
-                      onChange={(e) => setActualDate(e.target.value)}
-                      className={INPUT_CLS}
-                    />
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>인계 메모 (선택)</label>
-                    <input
-                      value={handoffNote}
-                      onChange={(e) => setHandoffNote(e.target.value)}
-                      placeholder="현장 특이사항"
-                      className={INPUT_CLS}
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" loading={finishingHandoff}>
-                    실제 인계 완료 저장
-                  </Button>
-                </div>
-              </form>
             ) : (
-              <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800 font-medium">
-                ✓ {application.visit?.actual || ''} 실제 인계가 완료되었습니다.
-              </div>
+              <>
+                {application.decision !== '승인' && application.status !== '인계 완료' && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    4단계에서 최종 결정을 <strong>승인</strong>으로 저장한 뒤 인계 일정을 진행해 주세요.
+                  </div>
+                )}
+
+                {canManagePortal ? (
+                  <form onSubmit={handleSaveVisit} className="space-y-3">
+                    <h4 className="text-sm font-bold text-gray-900">인계 · 가정방문 일정</h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className={LABEL_CLS}>방문 날짜 *</label>
+                        <input
+                          type="date"
+                          required
+                          value={visitDate}
+                          onChange={(e) => setVisitDate(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className={LABEL_CLS}>방문 시간</label>
+                        <input
+                          type="time"
+                          value={visitTime}
+                          onChange={(e) => setVisitTime(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className={LABEL_CLS}>방문 주소 *</label>
+                        <input
+                          required
+                          value={visitAddress}
+                          onChange={(e) => setVisitAddress(e.target.value)}
+                          placeholder="인계 및 가정방문 주소"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className={LABEL_CLS}>담당 활동가</label>
+                        <input
+                          value={visitStaff}
+                          onChange={(e) => setVisitStaff(e.target.value)}
+                          placeholder="담당자 이름"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button type="submit" variant="outline" loading={savingVisit}>
+                        인계 일정 저장
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-1.5 text-xs text-gray-600">
+                    <h4 className="text-sm font-bold text-gray-900">인계 · 가정방문 일정</h4>
+                    {application.visit?.date ? (
+                      <>
+                        <p>
+                          <strong className="text-gray-800">예정 일시:</strong>{' '}
+                          {application.visit.date} {application.visit.time || ''}
+                        </p>
+                        {application.visit.address && (
+                          <p>
+                            <strong className="text-gray-800">방문 주소:</strong>{' '}
+                            {application.visit.address}
+                          </p>
+                        )}
+                        {application.visit.staff && (
+                          <p>
+                            <strong className="text-gray-800">담당 활동가:</strong>{' '}
+                            {application.visit.staff}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-gray-400">등록된 인계·가정방문 일정이 없습니다.</p>
+                    )}
+                  </div>
+                )}
+
+                {application.status !== '인계 완료' ? (
+                  canManagePortal && (
+                    <form
+                      onSubmit={handleFinishHandoff}
+                      className="space-y-3 pt-4 border-t border-gray-100"
+                    >
+                      <h4 className="text-sm font-bold text-gray-900">인계 당일 확인 체크리스트</h4>
+                      <div className="space-y-2">
+                        {HOME_CHECKLIST.map((item) => {
+                          const checked = handoffChecks.includes(item);
+                          return (
+                            <label
+                              key={item}
+                              className="flex items-center gap-2.5 p-2.5 rounded-xl bg-gray-50 border border-gray-100 text-sm cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setHandoffChecks((prev) =>
+                                    e.target.checked ? [...prev, item] : prev.filter((x) => x !== item)
+                                  )
+                                }
+                                className="w-4 h-4 accent-korean-600 flex-shrink-0"
+                              />
+                              <span className="text-gray-800">{item}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className={LABEL_CLS}>실제 인계일 *</label>
+                          <input
+                            type="date"
+                            required
+                            value={actualDate}
+                            onChange={(e) => setActualDate(e.target.value)}
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className={LABEL_CLS}>인계 메모 (선택)</label>
+                          <input
+                            value={handoffNote}
+                            onChange={(e) => setHandoffNote(e.target.value)}
+                            placeholder="현장 특이사항"
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button type="submit" loading={finishingHandoff}>
+                          실제 인계 완료 저장
+                        </Button>
+                      </div>
+                    </form>
+                  )
+                ) : (
+                  <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-sm text-green-800 font-medium">
+                    ✓ {application.visit?.actual || ''} 실제 인계가 완료되었습니다.
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

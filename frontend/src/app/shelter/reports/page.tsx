@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { reportsApi, sheltersApi } from '@/lib/api';
 import { Shelter } from '@/types';
+import { useAuth } from '@/lib/auth';
+import { usePermission } from '@/hooks/usePermission';
 import Button from '@/components/ui/Button';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import {
@@ -35,6 +37,8 @@ function toInputDate(date: Date): string {
 }
 
 export default function ReportsPage() {
+  const { user } = useAuth();
+  const canViewReports = usePermission('report_excel');
   const [activeTab, setActiveTab] = useState<ReportTab>('dogs');
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [data, setData] = useState<any[]>([]);
@@ -47,15 +51,17 @@ export default function ReportsPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
+    if (!canViewReports) return;
     sheltersApi
       .getAll()
       .then((d: any) => setShelters(Array.isArray(d) ? d : d?.shelters || []))
       .catch(console.error);
-  }, []);
+  }, [canViewReports]);
 
   useEffect(() => {
+    if (!canViewReports) return;
     loadData();
-  }, [activeTab]);
+  }, [activeTab, canViewReports]);
 
   const loadData = async (overrides?: {
     shelterId?: string;
@@ -231,7 +237,7 @@ export default function ReportsPage() {
       ];
     }
     if (activeTab === 'hospital') {
-      const active = filteredData.filter((r) => !r.returnDate).length;
+      const active = filteredData.filter((r) => r.recordType === '입원' && !r.returnDate).length;
       const discharged = filteredData.length - active;
       const uniqueDogs = new Set(filteredData.map((r) => r.dogId || r.dog?.id).filter(Boolean)).size;
       return [
@@ -264,6 +270,16 @@ export default function ReportsPage() {
     { id: 'hospital', label: '병원 기록', shortLabel: '병원', icon: Stethoscope },
     { id: 'adoption', label: '입양 기록', shortLabel: '입양', icon: Heart },
   ];
+
+  if (user && !canViewReports) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <BarChart3 className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">보고서 페이지에 접근할 권한이 없습니다.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3.5 sm:space-y-5">
@@ -530,7 +546,7 @@ export default function ReportsPage() {
                       <p className="text-sm font-semibold text-gray-900">{dog.name}</p>
                       <p className="text-xs text-gray-500 mt-0.5">
                         {dog.breed || '품종 미상'} · {getGenderText(dog.gender)}
-                        {dog.age ? ` · ${dog.age}살` : ''}
+                        {dog.age != null ? ` · ${dog.age}살` : ''}
                       </p>
                     </div>
                     <span
@@ -556,7 +572,9 @@ export default function ReportsPage() {
               ))}
 
             {activeTab === 'hospital' &&
-              filteredData.map((r: any) => (
+              filteredData.map((r: any) => {
+                const isInpatientActive = r.recordType === '입원' && !r.returnDate;
+                return (
                 <div
                   key={r.id}
                   className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-2.5"
@@ -573,10 +591,12 @@ export default function ReportsPage() {
                         'text-xs px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap',
                         r.returnDate
                           ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-orange-50 text-orange-700'
+                          : isInpatientActive
+                          ? 'bg-orange-50 text-orange-700'
+                          : 'bg-gray-100 text-gray-600'
                       )}
                     >
-                      {r.returnDate ? '퇴원 완료' : '재원 중'}
+                      {r.returnDate ? '퇴원 완료' : isInpatientActive ? '재원 중' : (r.recordType || '진료')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-50 text-xs">
@@ -587,7 +607,7 @@ export default function ReportsPage() {
                     <div>
                       <span className="text-gray-400 block">퇴원일</span>
                       <span className="font-medium text-emerald-600">
-                        {r.returnDate ? formatDate(r.returnDate) : '재원 중'}
+                        {r.returnDate ? formatDate(r.returnDate) : isInpatientActive ? '재원 중' : '-'}
                       </span>
                     </div>
                   </div>
@@ -598,7 +618,8 @@ export default function ReportsPage() {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
 
             {activeTab === 'adoption' &&
               filteredData.map((r: any) => (
@@ -666,7 +687,7 @@ export default function ReportsPage() {
                         <td className="px-5 py-3.5 text-sm text-gray-500">{dog.breed || '-'}</td>
                         <td className="px-5 py-3.5 text-sm text-gray-500">{getGenderText(dog.gender)}</td>
                         <td className="px-5 py-3.5 text-sm text-gray-500">
-                          {dog.age ? `${dog.age}살` : '-'}
+                          {dog.age != null ? `${dog.age}살` : '-'}
                         </td>
                         <td className="px-5 py-3.5 text-sm text-gray-500">
                           {dog.shelter?.name || '-'}
@@ -717,10 +738,12 @@ export default function ReportsPage() {
                         <td className="px-5 py-3.5 text-sm whitespace-nowrap">
                           {r.returnDate ? (
                             <span className="text-emerald-600">{formatDate(r.returnDate)}</span>
-                          ) : (
+                          ) : r.recordType === '입원' ? (
                             <span className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 font-medium">
                               재원 중
                             </span>
+                          ) : (
+                            <span className="text-gray-400">-</span>
                           )}
                         </td>
                         <td className="px-5 py-3.5 text-sm text-gray-600">{r.reason || '-'}</td>

@@ -30,6 +30,7 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
 
 const INTERNAL_ONLY_SECTIONS = new Set([
   'role_permissions',
+  'sponsor_portal_settings',
   'email_password_reset',
   'email_backup_notification',
   'email_adopt_application',
@@ -40,6 +41,46 @@ const INTERNAL_ONLY_SECTIONS = new Set([
 
 function isInternalSection(section: string): boolean {
   return INTERNAL_ONLY_SECTIONS.has(section) || section.startsWith('shelter_medications_');
+}
+
+function sanitizeContentUrl(raw: unknown, allowLocalUploads = true): string | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return '';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '';
+  if (allowLocalUploads && trimmed.startsWith('/uploads/')) {
+    if (trimmed.includes('\\') || trimmed.includes('..') || trimmed.includes('\0')) {
+      return '';
+    }
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
+
+function sanitizeFooterContent(section: string, content: unknown): unknown {
+  if (section !== 'footer' || typeof content !== 'string' || !content.trim()) return content;
+  try {
+    const parsed = JSON.parse(content);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const key of ['facebook', 'instagram', 'youtube', 'naverBlog'] as const) {
+        if (typeof parsed[key] === 'string') {
+          parsed[key] = sanitizeContentUrl(parsed[key], false) ?? '';
+        }
+      }
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // non-JSON footer content
+  }
+  return content;
 }
 
 // GET /api/content/all (admin only; internal security settings restricted to SUPER_ADMIN)
@@ -73,7 +114,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       const image = await prisma.galleryImage.create({
         data: {
           id: uuidv4(),
-          url: imageUrl || '',
+          url: sanitizeContentUrl(imageUrl) ?? '',
           caption: title,
           order: order || 0,
           isVisible: isVisible !== false,
@@ -93,13 +134,16 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
+    const sanitizedContent = sanitizeFooterContent(String(section), content) as string | undefined;
+    const sanitizedImageUrl = imageUrl !== undefined ? sanitizeContentUrl(imageUrl) : undefined;
+
     const item = await prisma.websiteContent.create({
       data: {
         id: uuidv4(),
         section,
         title,
-        content,
-        imageUrl,
+        content: sanitizedContent,
+        imageUrl: sanitizedImageUrl,
         order: order || 0,
         isVisible: isInternalSection(String(section)) ? false : isVisible !== false,
       },
@@ -119,10 +163,14 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const { section, title, content, imageUrl, order, isVisible, type, caption, url } = req.body;
 
     if (type === 'gallery') {
+      const sanitizedGalleryUrl =
+        url !== undefined || imageUrl !== undefined
+          ? sanitizeContentUrl(url ?? imageUrl)
+          : undefined;
       const image = await prisma.galleryImage.update({
         where: { id },
         data: {
-          url: url || imageUrl,
+          url: sanitizedGalleryUrl,
           caption,
           order,
           isVisible,
@@ -146,13 +194,19 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     }
 
     const targetSection = section ? String(section) : existing.section;
+    const sanitizedContent =
+      content !== undefined
+        ? (sanitizeFooterContent(targetSection, content) as string)
+        : undefined;
+    const sanitizedImageUrl = imageUrl !== undefined ? sanitizeContentUrl(imageUrl) : undefined;
+
     const item = await prisma.websiteContent.update({
       where: { id },
       data: {
         section,
         title,
-        content,
-        imageUrl,
+        content: sanitizedContent,
+        imageUrl: sanitizedImageUrl,
         order,
         isVisible: isInternalSection(targetSection) ? false : isVisible,
       },

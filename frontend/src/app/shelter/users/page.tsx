@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { usersApi, sheltersApi, contentApi } from '@/lib/api';
 import { User, UserRole, Shelter } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { usePermissions } from '@/hooks/usePermission';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -80,6 +81,7 @@ const DEFAULT_ROLE_LABELS: Record<string, string> = {
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
+  const perms = usePermissions(['user_view', 'user_create', 'user_delete']);
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
@@ -128,8 +130,9 @@ export default function UsersPage() {
   };
 
   useEffect(() => {
-    if (!isAdminOrAbove && !isManager) {
-      router.push('/shelter/dashboard');
+    if (!currentUser) return;
+    if (!perms.user_view) {
+      setIsLoading(false);
       return;
     }
     load();
@@ -140,7 +143,7 @@ export default function UsersPage() {
         .then((d: any) => setShelters(Array.isArray(d) ? d : d?.shelters || []))
         .catch(console.error);
     }
-  }, []);
+  }, [currentUser?.id, perms.user_view]);
 
   const load = async (silent = false) => {
     if (silent) setIsRefreshing(true);
@@ -247,6 +250,10 @@ export default function UsersPage() {
       if (!data.password) delete data.password;
       if (!data.shelterId) data.shelterId = null;
       if (editing) {
+        if (!isSuperAdmin) {
+          delete data.role;
+          delete data.shelterId;
+        }
         await usersApi.update(editing.id, data);
         toast.success('수정되었습니다.');
       } else {
@@ -340,6 +347,16 @@ export default function UsersPage() {
 
   const getRoleLabel = (role: string) => roleLabels[role] || getRoleText(role);
 
+  if (currentUser && !perms.user_view) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <Users className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">사용자 관리 페이지에 접근할 권한이 없습니다.</p>
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -386,10 +403,12 @@ export default function UsersPage() {
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
-            <Button size="sm" className="sm:text-sm sm:px-4 sm:py-2" onClick={openCreate}>
-              <Plus className="w-4 h-4" />
-              직원 추가
-            </Button>
+            {perms.user_create && (
+              <Button size="sm" className="sm:text-sm sm:px-4 sm:py-2" onClick={openCreate}>
+                <Plus className="w-4 h-4" />
+                직원 추가
+              </Button>
+            )}
           </div>
         </div>
 
@@ -691,7 +710,7 @@ export default function UsersPage() {
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
-          {activeTab === 'users' && (
+          {activeTab === 'users' && perms.user_create && (
             <Button size="sm" className="sm:text-sm sm:px-4 sm:py-2" onClick={openCreate}>
               <Plus className="w-4 h-4" />
               사용자 추가
@@ -986,7 +1005,7 @@ export default function UsersPage() {
                   </div>
 
                   {manageable && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-gray-50">
+                    <div className={`grid gap-1.5 pt-2 border-t border-gray-50 ${perms.user_delete ? 'grid-cols-3' : 'grid-cols-2'}`}>
                       <button
                         type="button"
                         onClick={() => openEdit(u)}
@@ -1011,14 +1030,16 @@ export default function UsersPage() {
                         )}
                         {u.isActive ? '비활성' : '활성화'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => openDelete(u)}
-                        className="min-h-[36px] px-2 py-1.5 rounded-xl border border-red-200 bg-red-50/60 text-red-600 hover:bg-red-50 text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 flex-shrink-0" />
-                        삭제
-                      </button>
+                      {perms.user_delete && (
+                        <button
+                          type="button"
+                          onClick={() => openDelete(u)}
+                          className="min-h-[36px] px-2 py-1.5 rounded-xl border border-red-200 bg-red-50/60 text-red-600 hover:bg-red-50 text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 flex-shrink-0" />
+                          삭제
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1138,14 +1159,16 @@ export default function UsersPage() {
                                     <UserCheck className="w-4 h-4" />
                                   )}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openDelete(u)}
-                                  className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors"
-                                  title="삭제"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                {perms.user_delete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openDelete(u)}
+                                    className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors"
+                                    title="삭제"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -1270,6 +1293,7 @@ export default function UsersPage() {
             label="역할"
             value={formData.role}
             onChange={(e) => setFormData((p) => ({ ...p, role: e.target.value }))}
+            disabled={Boolean(editing && !isSuperAdmin)}
             options={ALL_ROLE_OPTIONS.filter((opt) => {
               if (currentUser?.role === UserRole.SUPER_ADMIN) return true;
               const myRank = ROLE_RANK[currentUser?.role || ''] ?? 99;
@@ -1284,6 +1308,7 @@ export default function UsersPage() {
             label="담당 보호소"
             value={formData.shelterId}
             onChange={(e) => setFormData((p) => ({ ...p, shelterId: e.target.value }))}
+            disabled={Boolean(editing && !isSuperAdmin)}
             placeholder="보호소 선택 (선택사항)"
             options={shelters.map((s) => ({ value: s.id, label: s.name }))}
           />

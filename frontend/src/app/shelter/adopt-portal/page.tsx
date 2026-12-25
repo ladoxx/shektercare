@@ -10,6 +10,8 @@ import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import {
+  Check,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -44,6 +46,7 @@ export default function UnifiedAdoptPortalPage() {
 
   const [tab, setTab] = useState<WorkspaceTab>('applications');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const [animals, setAnimals] = useState<any[]>([]);
@@ -67,9 +70,11 @@ export default function UnifiedAdoptPortalPage() {
   const [editingAnimal, setEditingAnimal] = useState<AnimalFormState | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [deletingAnimalId, setDeletingAnimalId] = useState<string | null>(null);
+  const [copiedAnimalId, setCopiedAnimalId] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     setLoadError(false);
+    setRefreshing(true);
     try {
       const data = await adoptPortalApi.getWorkspace();
       setAnimals(data.animals || []);
@@ -81,6 +86,7 @@ export default function UnifiedAdoptPortalPage() {
       toast.error(err?.response?.data?.error || '입양 포털 데이터를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -193,6 +199,20 @@ export default function UnifiedAdoptPortalPage() {
     }
   };
 
+  const handleCopyAnimalLink = async (id: string, name: string) => {
+    const url = `${window.location.origin}/adopt?animal=${id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedAnimalId(id);
+      toast.success(`"${name}" 공개 링크가 복사되었습니다.`);
+      setTimeout(() => {
+        setCopiedAnimalId((prev) => (prev === id ? null : prev));
+      }, 2000);
+    } catch {
+      toast.error('링크 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center items-center py-24">
@@ -227,10 +247,11 @@ export default function UnifiedAdoptPortalPage() {
           <button
             type="button"
             onClick={loadWorkspace}
+            disabled={refreshing}
             aria-label="새로고침"
-            className="p-2.5 border border-gray-200 bg-white rounded-xl hover:bg-gray-50 text-gray-600 transition-colors"
+            className="p-2.5 border border-gray-200 bg-white rounded-xl hover:bg-gray-50 text-gray-600 transition-colors disabled:opacity-50"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
           <Link
             href="/adopt"
@@ -472,6 +493,7 @@ export default function UnifiedAdoptPortalPage() {
                 animalName={animalName(activeApp.animalId)}
                 notes={notes}
                 currentUserName={user?.name}
+                canManagePortal={canManagePortal}
                 onClose={() => setActiveAppId(null)}
                 onRefresh={loadWorkspace}
               />
@@ -529,8 +551,8 @@ export default function UnifiedAdoptPortalPage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative flex-1 sm:w-52">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-52">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
                   value={animalSearch}
@@ -540,21 +562,21 @@ export default function UnifiedAdoptPortalPage() {
                 />
               </div>
               {canManagePortal && (
-                <>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Button
                     variant="outline"
                     onClick={() => setShowImportModal(true)}
-                    className="min-h-[42px]"
+                    className="flex-1 sm:flex-none min-h-[42px]"
                   >
                     <Download className="w-4 h-4" /> 보호소에서 가져오기
                   </Button>
                   <Button
                     onClick={() => setEditingAnimal({ ...EMPTY_ANIMAL })}
-                    className="min-h-[42px]"
+                    className="flex-1 sm:flex-none min-h-[42px]"
                   >
                     <Plus className="w-4 h-4" /> 새 동물 등록
                   </Button>
-                </>
+                </div>
               )}
             </div>
           </div>
@@ -567,58 +589,91 @@ export default function UnifiedAdoptPortalPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filteredAnimals.map((a) => (
-                <div
-                  key={a.id}
-                  className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center gap-3.5 hover:border-gray-200 transition-colors"
-                >
-                  {a.photos?.[0] ? (
-                    <img
-                      src={a.photos[0]}
-                      alt={a.name}
-                      className="w-16 h-16 rounded-xl object-cover flex-shrink-0"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-xl bg-korean-50 text-korean-700 flex items-center justify-center font-bold text-sm flex-shrink-0">
-                      {a.name.slice(0, 2)}
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-gray-900 truncate">{a.name}</h3>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">
-                      {[a.species, a.sex, a.age, a.weight].filter(Boolean).join(' · ')}
-                    </p>
-                    <div className="mt-1.5">
-                      <StatusBadge status={a.status} />
-                    </div>
-                  </div>
-                  {canManagePortal && (
-                    <div className="flex flex-col gap-1.5 flex-shrink-0">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setEditingAnimal({ ...EMPTY_ANIMAL, ...a, photos: a.photos || [] })}
-                        className="min-h-[34px]"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" /> 수정
-                      </Button>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          disabled={deletingAnimalId === a.id}
-                          aria-label="프로필 삭제"
-                          onClick={() => handleDeleteAnimal(a.id, a.name)}
-                          className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> 삭제
-                        </button>
+              {filteredAnimals.map((a) => {
+                const isPublic = a.status !== '비공개';
+                const isCopied = copiedAnimalId === a.id;
+                return (
+                  <div
+                    key={a.id}
+                    className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col gap-3 hover:border-gray-200 transition-colors"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      {a.photos?.[0] ? (
+                        <img
+                          src={a.photos[0]}
+                          alt={a.name}
+                          className="w-16 h-16 rounded-xl object-cover flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-xl bg-korean-50 text-korean-700 flex items-center justify-center font-bold text-sm flex-shrink-0">
+                          {a.name.slice(0, 2)}
+                        </div>
                       )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-gray-900 truncate">{a.name}</h3>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5 truncate">
+                          {[a.species, a.sex, a.age, a.weight].filter(Boolean).join(' · ')}
+                        </p>
+                        <div className="mt-1.5">
+                          <StatusBadge status={a.status} />
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+                    {(isPublic || canManagePortal) && (
+                      <div className="flex items-center justify-end gap-1.5 pt-2.5 border-t border-gray-100 flex-wrap">
+                        {isPublic && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyAnimalLink(a.id, a.name)}
+                            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium min-h-[34px] transition-colors ${
+                              isCopied
+                                ? 'border-green-200 bg-green-50 text-green-700'
+                                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                            }`}
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> 복사됨
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" /> 링크 복사
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {canManagePortal && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setEditingAnimal({ ...EMPTY_ANIMAL, ...a, photos: a.photos || [] })
+                              }
+                              className="min-h-[34px]"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> 수정
+                            </Button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                disabled={deletingAnimalId === a.id}
+                                aria-label="프로필 삭제"
+                                onClick={() => handleDeleteAnimal(a.id, a.name)}
+                                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50 min-h-[34px] disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> 삭제
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -630,7 +685,7 @@ export default function UnifiedAdoptPortalPage() {
           animals={animals}
           tasks={tasks}
           animalName={animalName}
-          isAdmin={isAdmin}
+          canManagePortal={canManagePortal}
           onOpenApplication={handleOpenApplicationFromSchedule}
           onRefresh={loadWorkspace}
         />
@@ -642,6 +697,7 @@ export default function UnifiedAdoptPortalPage() {
           animals={animals}
           notes={notes}
           animalName={animalName}
+          canManagePortal={canManagePortal}
           onRefresh={loadWorkspace}
         />
       )}
@@ -659,6 +715,7 @@ export default function UnifiedAdoptPortalPage() {
             animalName={animalName(activeApp.animalId)}
             notes={notes}
             currentUserName={user?.name}
+            canManagePortal={canManagePortal}
             onRefresh={loadWorkspace}
           />
         )}

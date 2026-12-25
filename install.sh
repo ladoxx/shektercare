@@ -79,7 +79,7 @@ http {
       proxy_set_header   X-Real-IP $remote_addr;
       proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto $scheme;
-      client_max_body_size 10m;
+      client_max_body_size 25m;
     }
 
     location /uploads/ {
@@ -698,7 +698,7 @@ http {
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
-      client_max_body_size 10m;
+      client_max_body_size 25m;
     }
 
     location /uploads/ {
@@ -1209,7 +1209,7 @@ ${_ip_rule}
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
-      client_max_body_size 10m;
+      client_max_body_size 25m;
     }
 
     location /uploads/ {
@@ -1262,7 +1262,7 @@ ${_ip_rule}
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
-      client_max_body_size 10m;
+      client_max_body_size 25m;
     }
 
     location /uploads/ {
@@ -1441,7 +1441,7 @@ http {
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
-      client_max_body_size 10m;
+      client_max_body_size 25m;
     }
 
     location /uploads/ {

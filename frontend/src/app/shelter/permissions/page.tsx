@@ -10,7 +10,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
-import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck, PawPrint, Building2, Stethoscope, Heart, Globe, FileBarChart2, Lock } from 'lucide-react';
+import { Users, Shield, BookTemplate, History, ChevronDown, ChevronRight, RotateCcw, Save, Plus, Trash2, Search, Check, X, Edit3, UserCheck, PawPrint, Building2, Stethoscope, Heart, Globe, FileBarChart2, Lock, HeartHandshake } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
@@ -62,6 +62,13 @@ const PERMISSION_CATEGORIES = [
     ],
   },
   {
+    key: 'sponsor_portal', label: '대모·대부 관리', icon: HeartHandshake, iconTone: 'bg-amber-50 text-amber-700 border-amber-100',
+    permissions: [
+      { key: 'sponsor_portal_view', label: '대모·대부 조회' },
+      { key: 'sponsor_portal_manage', label: '게시글 등록 · 수정 · 삭제' },
+    ],
+  },
+  {
     key: 'report', label: '보고서', icon: FileBarChart2, iconTone: 'bg-purple-50 text-purple-600 border-purple-100',
     permissions: [
       { key: 'report_excel', label: 'Excel 다운로드' },
@@ -110,7 +117,7 @@ export default function PermissionsPage() {
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">권한 관리</h1>
               <p className="text-indigo-100/85 text-xs sm:text-sm mt-1">
-                입양 포털 · 정기 투약 일정 · 사용자 관리를 포함해 역할별·개인별 접근 권한을 세밀하게 설정합니다
+                입양 포털 · 대모·대부 관리 · 정기 투약 일정 · 사용자 관리를 포함해 역할별·개인별 접근 권한을 세밀하게 설정합니다
               </p>
             </div>
           </div>
@@ -272,7 +279,7 @@ function PermissionDetail({ userId, userName, userRole, onUpdated }: {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ dog: true, adopt_portal: true });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ dog: true, adopt_portal: true, sponsor_portal: true });
   const [templates, setTemplates] = useState<PermissionTemplate[]>([]);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
 
@@ -877,7 +884,7 @@ function TemplatesTab() {
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-400"
               >
                 <option value="">역할 선택...</option>
-                {ROLE_ORDER.map(r => (
+                {ROLE_ORDER.filter(r => r !== 'SUPER_ADMIN').map(r => (
                   <option key={r} value={r}>{getRoleText(r)} ({allUsers.filter(u => u.role === r).length}명)</option>
                 ))}
               </select>
@@ -886,7 +893,7 @@ function TemplatesTab() {
             <div className="space-y-2">
               <p className="text-xs text-gray-500">개별 사용자를 선택합니다.</p>
               <div className="max-h-56 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-50">
-                {ROLE_ORDER.map(role => {
+                {ROLE_ORDER.filter(r => r !== 'SUPER_ADMIN').map(role => {
                   const roleUsers = allUsers.filter(u => u.role === role);
                   if (roleUsers.length === 0) return null;
                   return (
@@ -936,12 +943,14 @@ function LogsTab() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
-  const load = async () => {
+  const load = async (overrides?: { from?: string; to?: string }) => {
     setIsLoading(true);
     try {
+      const f = overrides?.from !== undefined ? overrides.from : fromDate;
+      const t = overrides?.to !== undefined ? overrides.to : toDate;
       const params: any = {};
-      if (fromDate) params.from = fromDate;
-      if (toDate) params.to = toDate;
+      if (f) params.from = f;
+      if (t) params.to = t;
       const data = await permissionsApi.getLogs(params);
       setLogs(data);
     } catch { toast.error('로그 로드 실패'); }
@@ -966,9 +975,9 @@ function LogsTab() {
           <input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
             className="text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-korean-400" />
         </div>
-        <Button variant="outline" onClick={load}>검색</Button>
+        <Button variant="outline" onClick={() => load()}>검색</Button>
         {(fromDate || toDate) && (
-          <Button variant="ghost" onClick={() => { setFromDate(''); setToDate(''); }}>초기화</Button>
+          <Button variant="ghost" onClick={() => { setFromDate(''); setToDate(''); load({ from: '', to: '' }); }}>초기화</Button>
         )}
       </div>
 

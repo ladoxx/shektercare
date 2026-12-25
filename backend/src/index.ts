@@ -23,6 +23,7 @@ import fosterRouter from './routes/foster.js';
 import backupRouter, { createBackup, sendBackupEmail } from './routes/backup.js';
 import permissionsRouter from './routes/permissions.js';
 import adoptPortalRouter from './routes/adoptPortal.js';
+import sponsorPortalRouter from './routes/sponsorPortal.js';
 import { authenticateToken } from './middleware/auth.js';
 import { PrismaClient } from '@prisma/client';
 
@@ -156,8 +157,6 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
   } else {
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   }
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-
   const lower = normalized.toLowerCase();
   const isProtectedDir =
     lower === '/medical' ||
@@ -166,6 +165,7 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
     lower.startsWith('/foster/');
 
   if (isProtectedDir) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cache-Control', 'private, no-store');
     if (ext === '.pdf') {
       res.setHeader('Content-Disposition', 'inline');
@@ -174,6 +174,7 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
     return;
   }
 
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   if (!res.getHeader('Cache-Control')) {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
@@ -193,11 +194,44 @@ const volunteerLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// 파일 업로드 전용: 15분에 40번
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  message: { error: '업로드 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+});
+
+// 모바일 APK 다운로드: 15분에 15번
+const apkLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: { error: 'APK 다운로드 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+});
+
+// 프로필 변경: 15분에 15번
+const profileLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: { error: '프로필 수정 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+});
+
 // Rate limit 적용
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth/forgot-password', loginLimiter);
 app.use('/api/auth/reset-password', loginLimiter);
 app.use('/api/auth/change-password', loginLimiter);
+app.put('/api/auth/profile', profileLimiter);
+app.use('/api/upload', uploadLimiter);
+app.use('/api/sponsor-portal/upload', uploadLimiter);
+app.use('/api/dogs/:id/hospital-records/upload', uploadLimiter);
+app.use('/api/foster/:id/documents', uploadLimiter);
+app.use('/api/system/mobile-apk', apkLimiter);
 app.use('/api/backup', sensitiveOpLimiter);
 app.use('/api/system', sensitiveOpLimiter);
 app.post('/api/volunteers', volunteerLimiter);
@@ -219,6 +253,7 @@ app.use('/api/foster', fosterRouter);
 app.use('/api/backup', backupRouter);
 app.use('/api/permissions', permissionsRouter);
 app.use('/api/adopt-portal', adoptPortalRouter);
+app.use('/api/sponsor-portal', sponsorPortalRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route ${req.method} ${req.path} not found` });

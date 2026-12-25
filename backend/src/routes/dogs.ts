@@ -11,6 +11,18 @@ import { AuthRequest, UserRole } from '../types/index.js';
 const router = Router();
 const prisma = new PrismaClient();
 
+const isScoped = (role?: string) => role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
+const isUnauthorizedShelter = (user: AuthRequest['user'], targetShelterId?: string | null) =>
+  isScoped(user?.role) && (!user?.shelterId || !targetShelterId || targetShelterId !== user.shelterId);
+
+async function syncCageStatus(db: any, cageId: string): Promise<void> {
+  const count = await db.dog.count({ where: { cageId } });
+  await db.cage.update({
+    where: { id: cageId },
+    data: { status: count > 0 ? 'OCCUPIED' : 'EMPTY', lastUpdated: new Date() },
+  });
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const medicalUploadsDir = path.join(__dirname, '..', '..', 'uploads', 'medical');
@@ -137,14 +149,14 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       }
     }
 
-    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능
-    if (
-      (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
-      req.user.shelterId && req.user.shelterId !== shelterId
-    ) {
+    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능 (fail-closed)
+    if (isUnauthorizedShelter(req.user, shelterId)) {
       res.status(403).json({ error: '자신의 보호소에만 강아지를 등록할 수 있습니다.' });
       return;
     }
+
+    const parsedAge = age !== undefined && age !== null && age !== '' ? parseInt(String(age), 10) : null;
+    const parsedWeight = weight !== undefined && weight !== null && weight !== '' ? parseFloat(String(weight)) : null;
 
     const dogData: any = {
       id: uuidv4(),
@@ -153,8 +165,8 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       registrationNumber: normalizedRegNum,
       breed,
       gender: gender || 'MALE',
-      age: age ? parseInt(age) : null,
-      weight: weight ? parseFloat(weight) : null,
+      age: parsedAge !== null && !Number.isNaN(parsedAge) ? parsedAge : null,
+      weight: parsedWeight !== null && !Number.isNaN(parsedWeight) ? parsedWeight : null,
       color,
       character,
       healthStatus,
@@ -231,11 +243,8 @@ router.post('/bulk', authenticateToken, checkPermission('dog_create'), async (re
       return;
     }
 
-    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능
-    if (
-      (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
-      req.user.shelterId && req.user.shelterId !== shelterId
-    ) {
+    // SHELTER_MANAGER/STAFF는 자신의 보호소에만 강아지 등록 가능 (fail-closed)
+    if (isUnauthorizedShelter(req.user, shelterId)) {
       res.status(403).json({ error: '자신의 보호소에만 강아지를 등록할 수 있습니다.' });
       return;
     }
@@ -383,12 +392,17 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
       return;
     }
 
+    if (isScoped(role) && !req.user?.shelterId) {
+      res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
+      return;
+    }
+
     const targetDogs = await prisma.dog.findMany({
       where: {
         id: { in: dogIds },
-        ...(isManager && req.user?.shelterId ? { shelterId: req.user.shelterId } : {}),
+        ...(isScoped(role) ? { shelterId: req.user!.shelterId! } : {}),
       },
-      select: { id: true, status: true, shelterId: true },
+      select: { id: true, status: true, shelterId: true, cageId: true },
     });
 
     if (targetDogs.length === 0) {
@@ -425,6 +439,17 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
           })
         ),
       ]);
+      if (status === 'FOSTER') {
+        await prisma.adoptAnimal.updateMany({
+          where: { dogId: { in: validIds } },
+          data: { status: '임시보호 중' },
+        });
+      } else if (status === 'IN_SHELTER') {
+        await prisma.adoptAnimal.updateMany({
+          where: { dogId: { in: validIds }, status: '임시보호 중' },
+          data: { status: '임시보호·입양 모집' },
+        });
+      }
       res.json({ updatedCount: validIds.length });
       return;
     }
@@ -434,18 +459,23 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
         res.status(400).json({ error: '이동할 보호소를 선택해주세요.' });
         return;
       }
+      if (isUnauthorizedShelter(req.user, newShelterId)) {
+        res.status(403).json({ error: '다른 보호소로 이송할 권한이 없습니다.' });
+        return;
+      }
       const toShelter = await prisma.shelter.findUnique({ where: { id: newShelterId }, select: { id: true, name: true } });
       if (!toShelter) {
         res.status(404).json({ error: '이동할 보호소를 찾을 수 없습니다.' });
         return;
       }
-      await prisma.$transaction([
-        prisma.dog.updateMany({
+      const oldCageIds = Array.from(new Set(targetDogs.map(d => d.cageId).filter(Boolean) as string[]));
+      await prisma.$transaction(async (tx) => {
+        await tx.dog.updateMany({
           where: { id: { in: validIds } },
           data: { shelterId: newShelterId, sectionId: null, cageId: null },
-        }),
-        ...targetDogs.map(d =>
-          prisma.dogStatusLog.create({
+        });
+        for (const d of targetDogs) {
+          await tx.dogStatusLog.create({
             data: {
               id: uuidv4(),
               dogId: d.id,
@@ -453,9 +483,12 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
               notes: `일괄 보호소 이동 → ${toShelter.name}`,
               userId: req.user?.id,
             },
-          })
-        ),
-      ]);
+          });
+        }
+        for (const cageId of oldCageIds) {
+          await syncCageStatus(tx, cageId);
+        }
+      });
       res.json({ updatedCount: validIds.length });
       return;
     }
@@ -465,10 +498,17 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
         res.status(403).json({ error: '일괄 삭제는 관리자만 가능합니다.' });
         return;
       }
-      const deleted = await prisma.dog.deleteMany({ where: { id: { in: validIds } } });
-      await prisma.adoptAnimal.updateMany({
-        where: { dogId: { in: validIds } },
-        data: { status: '비공개', dogId: null },
+      const oldCageIds = Array.from(new Set(targetDogs.map(d => d.cageId).filter(Boolean) as string[]));
+      const deleted = await prisma.$transaction(async (tx) => {
+        const result = await tx.dog.deleteMany({ where: { id: { in: validIds } } });
+        for (const cageId of oldCageIds) {
+          await syncCageStatus(tx, cageId);
+        }
+        await tx.adoptAnimal.updateMany({
+          where: { dogId: { in: validIds } },
+          data: { status: '비공개', dogId: null },
+        });
+        return result;
       });
       res.json({ deletedCount: deleted.count });
       return;
@@ -542,8 +582,8 @@ router.get('/:id', authenticateToken, checkPermission('dog_view'), async (req: A
       return;
     }
 
-    // SHELTER_MANAGER/STAFF는 자신의 보호소 강아지만 조회 가능
-    if ((req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) && dog.shelterId !== req.user.shelterId) {
+    // SHELTER_MANAGER/STAFF는 자신의 보호소 강아지만 조회 가능 (fail-closed)
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }
@@ -565,13 +605,19 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       shelterId, sectionId, specialCare, fosterEligible, notes,
     } = req.body;
 
-    // SHELTER_MANAGER / STAFF는 자신의 보호소 강아지만 수정 가능
-    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
-      const existing = await prisma.dog.findUnique({ where: { id }, select: { shelterId: true } });
-      if (!existing || existing.shelterId !== req.user.shelterId) {
-        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
-        return;
-      }
+    const existing = await prisma.dog.findUnique({
+      where: { id },
+      select: { shelterId: true, sectionId: true, cageId: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+      return;
+    }
+
+    // SHELTER_MANAGER / STAFF는 자신의 보호소 강아지만 수정 가능 (fail-closed)
+    if (isUnauthorizedShelter(req.user, existing.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
     }
 
     // registrationNumber가 명시적으로 전달된 경우에만 정규화 및 중복 확인
@@ -588,6 +634,9 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
 
     // shelterId 변경은 SUPER_ADMIN만 가능
     const resolvedShelterId = req.user?.role === UserRole.SUPER_ADMIN ? shelterId : undefined;
+    const shelterChanged = resolvedShelterId !== undefined && resolvedShelterId !== existing.shelterId;
+    const sectionChanged = sectionId !== undefined && sectionId !== existing.sectionId;
+    const shouldClearCage = (shelterChanged || sectionChanged) && Boolean(existing.cageId);
 
     const resolvedAge = age === undefined
       ? undefined
@@ -596,33 +645,40 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       ? undefined
       : (weight === null || weight === '' ? null : (Number.isNaN(parseFloat(String(weight))) ? undefined : parseFloat(String(weight))));
 
-    const dog = await prisma.dog.update({
-      where: { id },
-      data: {
-        name,
-        photo,
-        ...(hasRegNumField && { registrationNumber: normalizedRegNum }),
-        breed,
-        gender,
-        ...(resolvedAge !== undefined && { age: resolvedAge }),
-        ...(resolvedWeight !== undefined && { weight: resolvedWeight }),
-        color,
-        character,
-        healthStatus,
-        vaccineStatus,
-        neutered,
-        arrivalDate: arrivalDate ? new Date(arrivalDate) : undefined,
-        ...(resolvedShelterId !== undefined && { shelterId: resolvedShelterId }),
-        sectionId,
-        specialCare,
-        fosterEligible,
-        notes,
-      },
-      include: {
-        shelter: { select: { id: true, name: true } },
-        section: { select: { id: true, name: true } },
-        cage: { select: { id: true, number: true } },
-      },
+    const dog = await prisma.$transaction(async (tx) => {
+      const updated = await tx.dog.update({
+        where: { id },
+        data: {
+          name,
+          photo,
+          ...(hasRegNumField && { registrationNumber: normalizedRegNum }),
+          breed,
+          gender,
+          ...(resolvedAge !== undefined && { age: resolvedAge }),
+          ...(resolvedWeight !== undefined && { weight: resolvedWeight }),
+          color,
+          character,
+          healthStatus,
+          vaccineStatus,
+          neutered,
+          arrivalDate: arrivalDate ? new Date(arrivalDate) : undefined,
+          ...(resolvedShelterId !== undefined && { shelterId: resolvedShelterId }),
+          ...(shelterChanged && sectionId === undefined ? { sectionId: null } : { sectionId }),
+          ...(shouldClearCage && { cageId: null }),
+          specialCare,
+          fosterEligible,
+          notes,
+        },
+        include: {
+          shelter: { select: { id: true, name: true } },
+          section: { select: { id: true, name: true } },
+          cage: { select: { id: true, number: true } },
+        },
+      });
+      if (shouldClearCage && existing.cageId) {
+        await syncCageStatus(tx, existing.cageId);
+      }
+      return updated;
     });
 
     res.json(dog);
@@ -643,17 +699,20 @@ router.delete('/:id', authenticateToken, checkPermission('dog_delete'), async (r
       return;
     }
 
-    if (dog.cageId) {
-      await prisma.cage.update({
-        where: { id: dog.cageId },
-        data: { status: 'EMPTY', lastUpdated: new Date() },
-      });
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
     }
 
-    await prisma.dog.delete({ where: { id } });
-    await prisma.adoptAnimal.updateMany({
-      where: { dogId: id },
-      data: { status: '비공개', dogId: null },
+    await prisma.$transaction(async (tx) => {
+      await tx.dog.delete({ where: { id } });
+      if (dog.cageId) {
+        await syncCageStatus(tx, dog.cageId);
+      }
+      await tx.adoptAnimal.updateMany({
+        where: { dogId: id },
+        data: { status: '비공개', dogId: null },
+      });
     });
     res.json({ message: '강아지 정보가 삭제되었습니다.' });
   } catch (error) {
@@ -674,7 +733,7 @@ router.post('/:id/hospital', authenticateToken, checkPermission('hospital_admit'
       return;
     }
 
-    if (req.user?.role === UserRole.SHELTER_MANAGER && dog.shelterId !== req.user.shelterId) {
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }
@@ -713,10 +772,15 @@ router.post('/:id/hospital', authenticateToken, checkPermission('hospital_admit'
     ]);
 
     if (dog.cageId) {
-      await prisma.cage.update({
-        where: { id: dog.cageId },
-        data: { status: 'HOSPITAL', lastUpdated: new Date() },
+      const otherDogsInCage = await prisma.dog.count({
+        where: { cageId: dog.cageId, id: { not: id } },
       });
+      if (otherDogsInCage === 0) {
+        await prisma.cage.update({
+          where: { id: dog.cageId },
+          data: { status: 'HOSPITAL', lastUpdated: new Date() },
+        });
+      }
     }
 
     const updatedDog = await prisma.dog.findUnique({
@@ -748,6 +812,11 @@ router.post('/:id/return', authenticateToken, checkPermission('hospital_discharg
       return;
     }
 
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
+    }
+
     const returnDate = new Date();
 
     const latestHospitalRecord = await prisma.hospitalRecord.findFirst({
@@ -776,10 +845,14 @@ router.post('/:id/return', authenticateToken, checkPermission('hospital_discharg
     ];
 
     if (latestHospitalRecord) {
+      const trimmedNotes = typeof notes === 'string' ? notes.trim() : '';
+      const mergedNotes = latestHospitalRecord.notes && trimmedNotes
+        ? `${latestHospitalRecord.notes}\n[복귀] ${trimmedNotes}`
+        : (latestHospitalRecord.notes || trimmedNotes || null);
       updates.push(
         prisma.hospitalRecord.update({
           where: { id: latestHospitalRecord.id },
-          data: { returnDate, notes },
+          data: { returnDate, notes: mergedNotes },
         })
       );
     }
@@ -814,6 +887,16 @@ router.get('/:id/logs', authenticateToken, checkPermission('dog_view'), async (r
   try {
     const { id } = req.params;
 
+    const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true, shelterId: true } });
+    if (!dog) {
+      res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+      return;
+    }
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
+    }
+
     const logs = await prisma.dogStatusLog.findMany({
       where: { dogId: id },
       orderBy: { createdAt: 'desc' },
@@ -843,6 +926,11 @@ router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), 
     const dog = await prisma.dog.findUnique({ where: { id } });
     if (!dog) {
       res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+      return;
+    }
+
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }
 
@@ -937,6 +1025,11 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
       return;
     }
 
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
+    }
+
     if (cageId) {
       const cage = await prisma.cage.findUnique({
         where: { id: cageId },
@@ -956,6 +1049,18 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
           adoptionDate: null,
           ...(sectionId && { sectionId }),
           cageId: cageId || null,
+        },
+      }),
+      prisma.adoptionRecord.deleteMany({
+        where: { dogId: id },
+      }),
+      prisma.adoptAnimal.updateMany({
+        where: { dogId: id },
+        data: {
+          status: dog.fosterEligible ? '임시보호·입양 모집' : '입양 모집',
+          adoptDate: '',
+          adopter: '',
+          recurring: false,
         },
       }),
       prisma.dogStatusLog.create({
@@ -1003,11 +1108,9 @@ router.patch('/:id/foster-eligible', authenticateToken, checkPermission('foster_
     const dog = await prisma.dog.findUnique({ where: { id } });
     if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
 
-    // SHELTER_MANAGER/STAFF는 자신의 보호소만
-    if (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) {
-      if (dog.shelterId !== req.user.shelterId) {
-        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' }); return;
-      }
+    // SHELTER_MANAGER/STAFF는 자신의 보호소만 (fail-closed)
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' }); return;
     }
 
     const updated = await prisma.dog.update({
@@ -1043,19 +1146,14 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
       return;
     }
 
-    // Shelter-assigned STAFF / SHELTER_MANAGER can only transfer dogs within their own shelter
-    if (
-      (req.user?.role === UserRole.STAFF || req.user?.role === UserRole.SHELTER_MANAGER) &&
-      req.user.shelterId
-    ) {
-      if (dog.shelterId !== req.user.shelterId) {
-        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
-        return;
-      }
-      if (newShelterId !== req.user.shelterId) {
-        res.status(403).json({ error: '다른 보호소로 이송할 권한이 없습니다.' });
-        return;
-      }
+    // Shelter-assigned STAFF / SHELTER_MANAGER can only transfer dogs within their own shelter (fail-closed)
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+      res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+      return;
+    }
+    if (isUnauthorizedShelter(req.user, newShelterId)) {
+      res.status(403).json({ error: '다른 보호소로 이송할 권한이 없습니다.' });
+      return;
     }
 
     // Validate new cage BEFORE modifying old cage
@@ -1142,8 +1240,8 @@ router.post('/:id/deceased', authenticateToken,
     const dog = await prisma.dog.findUnique({ where: { id } });
     if (!dog) { res.status(404).json({ error: '강아지를 찾을 수 없습니다.' }); return; }
 
-    // SHELTER_MANAGER는 자신의 보호소 개만
-    if (req.user?.role === UserRole.SHELTER_MANAGER && dog.shelterId !== req.user.shelterId) {
+    // SHELTER_MANAGER는 자신의 보호소 개만 (fail-closed)
+    if (isUnauthorizedShelter(req.user, dog.shelterId)) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' }); return;
     }
 
@@ -1218,8 +1316,27 @@ router.post(
   checkPermission('hospital_notes'),
   medicalUpload.array('files', 10),
   async (req: AuthRequest, res: Response): Promise<void> => {
+    const files = (req.files as Express.Multer.File[]) || [];
+    const cleanupUploaded = () => {
+      for (const f of files) {
+        if (f.path && fs.existsSync(f.path)) {
+          try { fs.unlinkSync(f.path); } catch {}
+        }
+      }
+    };
     try {
-      const files = (req.files as Express.Multer.File[]) || [];
+      const { id } = req.params;
+      const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true, shelterId: true } });
+      if (!dog) {
+        cleanupUploaded();
+        res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+        cleanupUploaded();
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+        return;
+      }
       if (files.length === 0) {
         res.status(400).json({ error: '업로드할 파일을 선택해 주세요.' });
         return;
@@ -1231,6 +1348,7 @@ router.post(
       }));
       res.status(201).json({ files: uploaded });
     } catch (error) {
+      cleanupUploaded();
       console.error('Medical file upload error:', error);
       res.status(500).json({ error: '파일 업로드에 실패했습니다.' });
     }
@@ -1245,9 +1363,13 @@ router.post(
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
       const { id } = req.params;
-      const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true } });
+      const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true, shelterId: true } });
       if (!dog) {
         res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (isUnauthorizedShelter(req.user, dog.shelterId)) {
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
         return;
       }
       const {
@@ -1300,9 +1422,14 @@ router.put(
       const { id, recordId } = req.params;
       const existing = await prisma.hospitalRecord.findFirst({
         where: { id: recordId, dogId: id },
+        include: { dog: { select: { shelterId: true } } },
       });
       if (!existing) {
         res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
+        return;
+      }
+      if (isUnauthorizedShelter(req.user, existing.dog.shelterId)) {
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
         return;
       }
 
@@ -1355,12 +1482,34 @@ router.delete(
       const { id, recordId } = req.params;
       const existing = await prisma.hospitalRecord.findFirst({
         where: { id: recordId, dogId: id },
+        include: { dog: { select: { shelterId: true } } },
       });
       if (!existing) {
         res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
         return;
       }
+      if (isUnauthorizedShelter(req.user, existing.dog.shelterId)) {
+        res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+        return;
+      }
       await prisma.hospitalRecord.delete({ where: { id: recordId } });
+      try {
+        const attachments = JSON.parse((existing as any).attachments || '[]');
+        if (Array.isArray(attachments)) {
+          for (const att of attachments) {
+            const rawUrl = typeof att === 'string' ? att : att?.url;
+            if (typeof rawUrl === 'string' && rawUrl.startsWith('/uploads/medical/')) {
+              const safeFilename = path.basename(rawUrl);
+              const filePath = path.join(medicalUploadsDir, safeFilename);
+              if (fs.existsSync(filePath)) {
+                try { fs.unlinkSync(filePath); } catch {}
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore malformed attachments JSON
+      }
       res.json({ success: true });
     } catch (error) {
       console.error('Delete hospital record error:', error);

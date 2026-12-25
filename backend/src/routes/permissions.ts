@@ -12,7 +12,10 @@ const prisma = new PrismaClient();
 
 // Helper: get role defaults from DB, fallback to hardcoded constants
 async function getDynamicRoleDefaults(): Promise<Record<string, any>> {
-  const record = await prisma.websiteContent.findFirst({ where: { section: 'role_permissions' } });
+  const record = await prisma.websiteContent.findFirst({
+    where: { section: 'role_permissions' },
+    orderBy: { updatedAt: 'desc' },
+  });
   if (record) {
     try {
       const parsed = JSON.parse(record.content as string);
@@ -25,6 +28,18 @@ async function getDynamicRoleDefaults(): Promise<Record<string, any>> {
     } catch {}
   }
   return ROLE_DEFAULT_PERMISSIONS;
+}
+
+function sanitizeTemplatePermissions(raw: unknown): Record<string, boolean> {
+  const sanitized: Record<string, boolean> = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const key of PERMISSION_KEYS) {
+      if (typeof (raw as Record<string, unknown>)[key] === 'boolean') {
+        sanitized[key] = (raw as Record<string, boolean>)[key];
+      }
+    }
+  }
+  return sanitized;
 }
 
 // GET /api/permissions/role-defaults
@@ -110,7 +125,7 @@ router.post('/templates/:id/apply-bulk', authenticateToken, requireRole(UserRole
 
     for (const userId of targets) {
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
-      if (!user) continue;
+      if (!user || user.role === UserRole.SUPER_ADMIN) continue;
 
       const defaults = roleDefaults[user.role] || ROLE_DEFAULT_PERMISSIONS[user.role] || {};
       const existingOverrides = await prisma.userPermission.findMany({ where: { userId } });
@@ -192,7 +207,12 @@ router.get('/logs/all', authenticateToken, requireRole(UserRole.SUPER_ADMIN), as
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from as string);
-      if (to) where.createdAt.lte = new Date(to as string);
+      if (to) {
+        const toStr = String(to);
+        where.createdAt.lte = /^\d{4}-\d{2}-\d{2}$/.test(toStr)
+          ? new Date(`${toStr}T23:59:59.999Z`)
+          : new Date(toStr);
+      }
     }
 
     const logs = await prisma.permissionLog.findMany({
@@ -227,11 +247,15 @@ router.get('/templates/list', authenticateToken, requireRole(UserRole.SUPER_ADMI
 router.post('/templates', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { name, description, permissions } = req.body;
-    if (!name || !permissions) { res.status(400).json({ error: '이름과 권한은 필수입니다.' }); return; }
+    if (!name || !permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
+      res.status(400).json({ error: '이름과 권한은 필수입니다.' });
+      return;
+    }
+    const sanitizedPermissions = sanitizeTemplatePermissions(permissions);
     const template = await prisma.permissionTemplate.create({
-      data: { id: uuidv4(), name, description, permissions: JSON.stringify(permissions), createdById: req.user!.id },
+      data: { id: uuidv4(), name, description, permissions: JSON.stringify(sanitizedPermissions), createdById: req.user!.id },
     });
-    res.status(201).json({ ...template, permissions });
+    res.status(201).json({ ...template, permissions: sanitizedPermissions });
   } catch (error: any) {
     if (error.code === 'P2002') { res.status(400).json({ error: '같은 이름의 템플릿이 이미 존재합니다.' }); return; }
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -243,12 +267,19 @@ router.put('/templates/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN
   try {
     const { id } = req.params;
     const { name, description, permissions } = req.body;
+    if (permissions !== undefined && (typeof permissions !== 'object' || permissions === null || Array.isArray(permissions))) {
+      res.status(400).json({ error: '유효하지 않은 권한 데이터입니다.' });
+      return;
+    }
+    const sanitizedPermissions = permissions !== undefined ? sanitizeTemplatePermissions(permissions) : undefined;
     const template = await prisma.permissionTemplate.update({
       where: { id },
-      data: { name, description, ...(permissions && { permissions: JSON.stringify(permissions) }) },
+      data: { name, description, ...(sanitizedPermissions !== undefined && { permissions: JSON.stringify(sanitizedPermissions) }) },
     });
     res.json({ ...template, permissions: JSON.parse(template.permissions) });
-  } catch {
+  } catch (error: any) {
+    if (error.code === 'P2002') { res.status(400).json({ error: '같은 이름의 템플릿이 이미 존재합니다.' }); return; }
+    if (error.code === 'P2025') { res.status(404).json({ error: '템플릿을 찾을 수 없습니다.' }); return; }
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
   }
 });
@@ -294,6 +325,10 @@ router.put('/:userId', authenticateToken, requireRole(UserRole.SUPER_ADMIN), asy
 
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (!user) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      res.status(400).json({ error: '시스템 관리자의 권한은 변경할 수 없습니다.' });
+      return;
+    }
 
     const dynamicDefaults = await getDynamicRoleDefaults();
     const roleDefaults = dynamicDefaults[user.role] || {};
@@ -351,6 +386,10 @@ router.post('/:userId/reset', authenticateToken, requireRole(UserRole.SUPER_ADMI
 
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (!user) { res.status(404).json({ error: '사용자를 찾을 수 없습니다.' }); return; }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      res.status(400).json({ error: '시스템 관리자의 권한은 변경할 수 없습니다.' });
+      return;
+    }
 
     const existing = await prisma.userPermission.findMany({ where: { userId } });
     const resetDynamic = await getDynamicRoleDefaults();
@@ -392,6 +431,10 @@ router.post('/:userId/apply-template', authenticateToken, requireRole(UserRole.S
       prisma.permissionTemplate.findUnique({ where: { id: templateId } }),
     ]);
     if (!user || !template) { res.status(404).json({ error: '찾을 수 없습니다.' }); return; }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      res.status(400).json({ error: '시스템 관리자의 권한은 변경할 수 없습니다.' });
+      return;
+    }
 
     const templatePerms: Record<string, boolean> = JSON.parse(template.permissions);
     const applyDynamic = await getDynamicRoleDefaults();

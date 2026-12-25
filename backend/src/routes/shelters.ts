@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
-import { authenticateToken, requireRole, checkPermission } from '../middleware/auth.js';
+import { authenticateToken, requireRole, checkPermission, hasShelterAccess, getScopedShelterId } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
 
 const router = Router();
@@ -24,12 +24,8 @@ router.get('/public', async (_req, res: Response): Promise<void> => {
 // GET /api/shelters
 router.get('/', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { role, shelterId } = req.user!;
-    let whereClause: any = {};
-
-    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId) {
-      whereClause = { id: shelterId };
-    }
+    const scopedShelterId = getScopedShelterId(req.user);
+    const whereClause: any = scopedShelterId ? { id: scopedShelterId } : {};
 
     const shelters = await prisma.shelter.findMany({
       where: whereClause,
@@ -94,10 +90,9 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
 router.get('/:id', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { role, shelterId: userShelterId } = req.user!;
 
-    // STAFF and SHELTER_MANAGER can only access their own shelter
-    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && userShelterId && userShelterId !== id) {
+    // STAFF and SHELTER_MANAGER can only access their own shelter (fail-closed)
+    if (!hasShelterAccess(req.user, id)) {
       res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
       return;
     }
@@ -184,12 +179,11 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
   }
 });
 
-// GET /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 조회 (로그인한 모든 사용자 열람 가능)
-router.get('/:id/medications', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
+// GET /api/shelters/:id/medications — 보호소 정기 투약·예방 일정 조회
+router.get('/:id/medications', authenticateToken, checkPermission('cage_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { role, shelterId } = req.user!;
-    if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId && shelterId !== id) {
+    if (!hasShelterAccess(req.user, id)) {
       res.status(403).json({ error: '권한이 없습니다.' });
       return;
     }
@@ -219,8 +213,7 @@ router.put(
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
       const { id } = req.params;
-      const { role, shelterId } = req.user!;
-      if ((role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF) && shelterId && shelterId !== id) {
+      if (!hasShelterAccess(req.user, id)) {
         res.status(403).json({ error: '해당 보호소의 투약 일정을 수정할 권한이 없습니다.' });
         return;
       }
@@ -275,6 +268,17 @@ router.put(
 router.delete('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+
+    const [dogCount, volunteerCount, userCount] = await Promise.all([
+      prisma.dog.count({ where: { shelterId: id } }),
+      prisma.volunteerApplication.count({ where: { shelterId: id } }),
+      prisma.user.count({ where: { shelterId: id } }),
+    ]);
+
+    if (dogCount > 0 || volunteerCount > 0 || userCount > 0) {
+      res.status(400).json({ error: '보호소에 등록된 강아지 또는 신청 기록이 있어 삭제할 수 없습니다.' });
+      return;
+    }
 
     await prisma.shelter.delete({ where: { id } });
 

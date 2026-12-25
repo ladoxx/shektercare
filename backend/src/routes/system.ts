@@ -452,7 +452,14 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
     if (smtp && typeof smtp === 'object') {
       if (smtp.host !== undefined && smtp.host !== '') {
         const hostStr = String(smtp.host).trim();
-        if (!/^[a-zA-Z0-9.-]+$/.test(hostStr) || /^(localhost|127\.|169\.254\.|0\.0\.0\.0)/i.test(hostStr)) {
+        const hostLower = hostStr.toLowerCase().replace(/^\[|\]$/g, '');
+        const isBlockedSmtpHost =
+          hostLower === '::1' ||
+          /^(fc|fd|fe80)[0-9a-f]*:/i.test(hostLower) ||
+          !/^[a-zA-Z0-9.-]+$/.test(hostStr) ||
+          /^(localhost|frontend|backend|nginx|host\.docker\.internal)$/i.test(hostLower) ||
+          /^(127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|172\.(1[6-9]|2\d|3[01])\.)/.test(hostLower);
+        if (isBlockedSmtpHost) {
           res.status(400).json({ error: '유효하지 않은 SMTP 호스트입니다.' });
           return;
         }
@@ -606,7 +613,7 @@ router.post('/test-adopt-email', authenticateToken, requireRole(UserRole.SUPER_A
     });
   } catch (error: any) {
     console.error('Test adopt email error:', error);
-    res.status(500).json({ error: error?.message || '테스트 메일 발송에 실패했습니다.' });
+    res.status(500).json({ error: '테스트 메일 발송에 실패했습니다.' });
   }
 });
 
@@ -683,7 +690,7 @@ router.get('/mobile-apk', (_req, res: Response): void => {
   ];
   const apkFile = candidates.find((p) => fs.existsSync(p));
   if (!apkFile) {
-    res.status(404).json({ error: 'APK 파일이 서버에 없습니다. install.sh → 5번으로 먼저 빌드해 주세요.' });
+    res.status(404).json({ error: 'APK 파일이 아직 준비되지 않았습니다.' });
     return;
   }
   try {

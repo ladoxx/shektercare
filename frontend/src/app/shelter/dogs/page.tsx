@@ -45,7 +45,7 @@ const statusBadgeColor: Record<string, 'green' | 'orange' | 'yellow' | 'purple' 
 
 export default function DogsPage() {
   const { user } = useAuth();
-  const perms = usePermissions(['dog_create', 'report_excel']);
+  const perms = usePermissions(['dog_view', 'dog_create', 'report_excel']);
   const searchParams = useSearchParams();
   const isStaff = user?.role === UserRole.STAFF;
   const isManager = user?.role === UserRole.SHELTER_MANAGER;
@@ -81,6 +81,10 @@ export default function DogsPage() {
   const limit = 20;
 
   const load = async () => {
+    if (!perms.dog_view) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const params: any = { page, limit };
@@ -100,17 +104,27 @@ export default function DogsPage() {
   };
 
   useEffect(() => {
+    if (!perms.dog_view) return;
     sheltersApi.getAll().then(setShelters).catch(console.error);
-  }, []);
+  }, [perms.dog_view]);
 
   useEffect(() => {
+    if (!perms.dog_view) {
+      setIsLoading(false);
+      return;
+    }
     load();
-  }, [page, statusFilter, shelterFilter, noChipFilter]);
+  }, [page, statusFilter, shelterFilter, noChipFilter, perms.dog_view]);
 
   useEffect(() => {
+    if (!perms.dog_view) return;
     const timer = setTimeout(() => { setPage(1); load(); }, 400);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, perms.dog_view]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [page, search, statusFilter, shelterFilter, noChipFilter]);
 
   const handleDogClick = (dogId: string) => {
     setSelectedDogId(dogId);
@@ -188,6 +202,16 @@ export default function DogsPage() {
   };
 
   const totalPages = Math.ceil(total / limit);
+
+  if (user && !perms.dog_view) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 py-20 px-6 text-center space-y-2">
+        <PawPrint className="w-12 h-12 mx-auto text-gray-300" />
+        <h2 className="text-lg font-bold text-gray-900">접근 권한이 없습니다</h2>
+        <p className="text-sm text-gray-500">강아지 목록을 조회할 권한이 없습니다.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3.5 sm:space-y-5">
@@ -390,7 +414,7 @@ export default function DogsPage() {
                         </Badge>
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5 truncate">
-                        {dog.breed || '품종 미상'} · {getGenderText(dog.gender)} · {dog.age ? `${dog.age}살` : '-'}
+                        {dog.breed || '품종 미상'} · {getGenderText(dog.gender)} · {dog.age != null ? `${dog.age}살` : '-'}
                       </p>
                       <div className="flex items-center justify-between text-[11px] text-gray-400 mt-1">
                         <span className="truncate">{dog.shelter?.name || '-'}</span>
@@ -459,7 +483,7 @@ export default function DogsPage() {
                         <td className="px-5 py-3 align-middle text-sm font-semibold text-gray-900">{dog.name}</td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">{dog.breed || '-'}</td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">
-                          {getGenderText(dog.gender)} · {dog.age ? `${dog.age}살` : '-'}
+                          {getGenderText(dog.gender)} · {dog.age != null ? `${dog.age}살` : '-'}
                         </td>
                         <td className="px-5 py-3 align-middle text-sm text-gray-500">{dog.shelter?.name || '-'}</td>
                         <td className="px-5 py-3 align-middle">

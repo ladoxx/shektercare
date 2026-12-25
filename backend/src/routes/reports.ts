@@ -203,15 +203,27 @@ function buildStyledReport(
   return wb;
 }
 
-// If a SHELTER_MANAGER or STAFF is assigned to a specific shelter, scope all reports to that shelter
+const isScoped = (role?: string) => role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
+
+// If a SHELTER_MANAGER or STAFF is scoped to a specific shelter, fail-closed if unassigned
 function getAssignedShelterId(req: AuthRequest): string | null {
-  if (
-    (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF) &&
-    req.user.shelterId
-  ) {
-    return req.user.shelterId;
+  if (isScoped(req.user?.role)) {
+    return req.user?.shelterId || '__NONE__';
   }
   return null;
+}
+
+function buildDateFilter(startDate: unknown, endDate: unknown): { gte?: Date; lte?: Date } | undefined {
+  const filter: { gte?: Date; lte?: Date } = {};
+  if (typeof startDate === 'string' && startDate.trim()) {
+    const d = new Date(startDate.trim());
+    if (!Number.isNaN(d.getTime())) filter.gte = d;
+  }
+  if (typeof endDate === 'string' && endDate.trim()) {
+    const d = new Date(`${endDate.trim()}T23:59:59.999Z`);
+    if (!Number.isNaN(d.getTime())) filter.lte = d;
+  }
+  return Object.keys(filter).length > 0 ? filter : undefined;
 }
 
 // GET /api/reports/dogs
@@ -224,11 +236,8 @@ router.get('/dogs', authenticateToken, checkPermission('report_excel'), async (r
     if (scopedShelterId) where.shelterId = scopedShelterId;
     else if (shelterId) where.shelterId = shelterId as string;
     if (status) where.status = status as string;
-    if (startDate || endDate) {
-      where.arrivalDate = {};
-      if (startDate) where.arrivalDate.gte = new Date(startDate as string);
-      if (endDate) where.arrivalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
+    const arrivalDateFilter = buildDateFilter(startDate, endDate);
+    if (arrivalDateFilter) where.arrivalDate = arrivalDateFilter;
 
     const dogs = await prisma.dog.findMany({
       where,
@@ -288,11 +297,8 @@ router.get('/hospital', authenticateToken, checkPermission('report_excel'), asyn
 
     const where: any = {};
     if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
-    if (startDate || endDate) {
-      where.hospitalDate = {};
-      if (startDate) where.hospitalDate.gte = new Date(startDate as string);
-      if (endDate) where.hospitalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
+    const hospitalDateFilter = buildDateFilter(startDate, endDate);
+    if (hospitalDateFilter) where.hospitalDate = hospitalDateFilter;
 
     const records = await prisma.hospitalRecord.findMany({
       where,
@@ -321,11 +327,8 @@ router.get('/adoption', authenticateToken, checkPermission('report_excel'), asyn
 
     const where: any = {};
     if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
-    if (startDate || endDate) {
-      where.adoptionDate = {};
-      if (startDate) where.adoptionDate.gte = new Date(startDate as string);
-      if (endDate) where.adoptionDate.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
+    const adoptionDateFilter = buildDateFilter(startDate, endDate);
+    if (adoptionDateFilter) where.adoptionDate = adoptionDateFilter;
 
     const records = await prisma.adoptionRecord.findMany({
       where,
@@ -355,11 +358,8 @@ router.get('/export/dogs', authenticateToken, checkPermission('report_excel'), a
     if (scopedShelterId) where.shelterId = scopedShelterId;
     else if (shelterId) where.shelterId = shelterId as string;
     if (status) where.status = status as string;
-    if (startDate || endDate) {
-      where.arrivalDate = {};
-      if (startDate) where.arrivalDate.gte = new Date(startDate as string);
-      if (endDate) where.arrivalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
+    const arrivalDateFilter = buildDateFilter(startDate, endDate);
+    if (arrivalDateFilter) where.arrivalDate = arrivalDateFilter;
 
     const dogs = await prisma.dog.findMany({
       where,
@@ -506,11 +506,8 @@ router.get('/export/hospital', authenticateToken, checkPermission('report_excel'
     const scopedShelterId = getAssignedShelterId(req);
     const where: any = {};
     if (scopedShelterId) where.dog = { shelterId: scopedShelterId };
-    if (startDate || endDate) {
-      where.hospitalDate = {};
-      if (startDate) where.hospitalDate.gte = new Date(startDate as string);
-      if (endDate) where.hospitalDate.lte = new Date(`${endDate}T23:59:59.999Z`);
-    }
+    const hospitalDateFilter = buildDateFilter(startDate, endDate);
+    if (hospitalDateFilter) where.hospitalDate = hospitalDateFilter;
 
     const records = await prisma.hospitalRecord.findMany({
       where,
@@ -545,7 +542,7 @@ router.get('/export/hospital', authenticateToken, checkPermission('report_excel'
       record.dog?.shelter?.name || '-',
       record.hospitalName || '-',
       fmtDate(record.hospitalDate),
-      record.returnDate ? fmtDate(record.returnDate) : '재원 중',
+      record.returnDate ? fmtDate(record.returnDate) : (record.recordType === '입원' ? '재원 중' : '-'),
       record.reason || '-',
       record.diagnosis || '-',
       record.treatment || '-',

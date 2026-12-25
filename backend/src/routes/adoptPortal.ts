@@ -10,12 +10,40 @@ import { buildAdoptPdfFilename, generateAdoptApplicationPdf } from '../utils/ado
 const router = Router();
 const prisma = new PrismaClient();
 
-const WORKSPACE_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.SHELTER_ADMIN,
-  UserRole.SHELTER_MANAGER,
-  UserRole.ADOPTION_TEAM,
-] as const;
+const isScoped = (role?: string) => role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
+
+const ALLOWED_APP_STATUSES = new Set([
+  '신규 접수',
+  '전화상담 중',
+  '전화상담 완료',
+  '부재중',
+  '재연락 필요',
+  '추가 상담 필요',
+  '사진 확인 중',
+  '내부 검토 중',
+  '최종 승인',
+  '최종 확정',
+  '승인',
+  '확정',
+  '보류',
+  '불가',
+  '거절',
+  '취소',
+  '인계 예정',
+  '인계 완료',
+]);
+
+const ALLOWED_APP_DECISIONS = new Set([
+  '',
+  '내부 검토 중',
+  '승인',
+  '확정',
+  '보류',
+  '불가',
+  '거절',
+  '미선정',
+  '취소',
+]);
 
 const publicApplyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -24,6 +52,25 @@ const publicApplyLimiter = rateLimit({
   standardHeaders: false,
   legacyHeaders: false,
 });
+
+function sanitizeUrl(raw?: unknown, allowLocalUploads = true): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (allowLocalUploads && trimmed.startsWith('/uploads/')) {
+    if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.includes('\0')) return '';
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
 
 function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -294,8 +341,10 @@ router.post(
           health: health || '',
           story: story || '',
           family: family || '',
-          video: video || '',
-          photos: JSON.stringify(Array.isArray(photos) ? photos : []),
+          video: sanitizeUrl(video),
+          photos: JSON.stringify(
+            (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 12)
+          ),
         },
       });
       res.status(201).json({ animal: formatAnimal(created) });
@@ -333,7 +382,7 @@ router.post(
         res.status(404).json({ error: '보호소 강아지를 찾을 수 없습니다.' });
         return;
       }
-      if (req.user?.role === UserRole.SHELTER_MANAGER && req.user.shelterId && dog.shelterId !== req.user.shelterId) {
+      if (isScoped(req.user?.role) && (!req.user?.shelterId || dog.shelterId !== req.user.shelterId)) {
         res.status(403).json({ error: '자신의 보호소 강아지만 가져올 수 있습니다.' });
         return;
       }
@@ -398,8 +447,12 @@ router.put(
           ...(health !== undefined && { health }),
           ...(story !== undefined && { story }),
           ...(family !== undefined && { family }),
-          ...(video !== undefined && { video }),
-          ...(photos !== undefined && { photos: JSON.stringify(Array.isArray(photos) ? photos : []) }),
+          ...(video !== undefined && { video: sanitizeUrl(video) }),
+          ...(photos !== undefined && {
+            photos: JSON.stringify(
+              (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 12)
+            ),
+          }),
         },
       });
       res.json({ animal: formatAnimal(updated) });
@@ -469,11 +522,30 @@ router.put(
       }
 
       const data: any = {};
-      if (status !== undefined) data.status = status;
-      if (homePhotos !== undefined) data.homePhotos = JSON.stringify(Array.isArray(homePhotos) ? homePhotos : []);
+      if (status !== undefined) {
+        if (typeof status !== 'string' || !ALLOWED_APP_STATUSES.has(status)) {
+          res.status(400).json({ error: '허용되지 않는 신청 상태입니다.' });
+          return;
+        }
+        data.status = status;
+      }
+      if (homePhotos !== undefined) {
+        data.homePhotos = JSON.stringify(
+          (Array.isArray(homePhotos) ? homePhotos : [])
+            .map((u: unknown) => sanitizeUrl(u))
+            .filter(Boolean)
+            .slice(0, 12)
+        );
+      }
       if (photosReviewed !== undefined) data.photosReviewed = Boolean(photosReviewed);
       if (reviewNotes !== undefined) data.reviewNotes = JSON.stringify(Array.isArray(reviewNotes) ? reviewNotes : []);
-      if (decision !== undefined) data.decision = decision;
+      if (decision !== undefined) {
+        if (typeof decision !== 'string' || !ALLOWED_APP_DECISIONS.has(decision)) {
+          res.status(400).json({ error: '허용되지 않는 결정 값입니다.' });
+          return;
+        }
+        data.decision = decision;
+      }
       if (decisionReason !== undefined) data.decisionReason = decisionReason;
       if (visit !== undefined) data.visit = JSON.stringify(visit && typeof visit === 'object' ? visit : {});
 
@@ -532,6 +604,10 @@ router.post(
         res.status(400).json({ error: '이미 인계 완료 처리된 신청서입니다.' });
         return;
       }
+      if (appRecord.type === '상담') {
+        res.status(400).json({ error: '상담 신청은 인계 완료 처리할 수 없습니다.' });
+        return;
+      }
       if (!appRecord.animalId) {
         res.status(400).json({ error: '동물이 지정되지 않은 신청서입니다.' });
         return;
@@ -549,6 +625,17 @@ router.post(
       if (!animal) {
         res.status(404).json({ error: '대상 동물을 찾을 수 없습니다.' });
         return;
+      }
+
+      if (isScoped(req.user?.role) && animal.dogId) {
+        const targetDog = await prisma.dog.findUnique({
+          where: { id: animal.dogId },
+          select: { shelterId: true },
+        });
+        if (!targetDog || !req.user?.shelterId || targetDog.shelterId !== req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소의 동물만 인계 완료 처리할 수 있습니다.' });
+          return;
+        }
       }
 
       const prevVisit = safeJson<Record<string, any>>(appRecord.visit, {});
@@ -596,10 +683,18 @@ router.post(
           if (animal.dogId) {
             const linkedDog = await tx.dog.findUnique({ where: { id: animal.dogId } });
             if (linkedDog) {
+              const prevCageId = linkedDog.cageId;
               await tx.dog.update({
                 where: { id: linkedDog.id },
                 data: { status: 'ADOPTED', adopted: true, adoptionDate: actualDateObj, cageId: null },
               });
+              if (prevCageId) {
+                const remainingCount = await tx.dog.count({ where: { cageId: prevCageId } });
+                await tx.cage.update({
+                  where: { id: prevCageId },
+                  data: { status: remainingCount > 0 ? 'OCCUPIED' : 'EMPTY', lastUpdated: new Date() },
+                });
+              }
               await tx.adoptionRecord.upsert({
                 where: { dogId: linkedDog.id },
                 create: {
@@ -655,9 +750,21 @@ router.post(
           if (animal.dogId) {
             const linkedDog = await tx.dog.findUnique({ where: { id: animal.dogId } });
             if (linkedDog) {
+              const prevCageId = linkedDog.cageId;
               await tx.dog.update({
                 where: { id: linkedDog.id },
                 data: { status: 'FOSTER', cageId: null },
+              });
+              if (prevCageId) {
+                const remainingCount = await tx.dog.count({ where: { cageId: prevCageId } });
+                await tx.cage.update({
+                  where: { id: prevCageId },
+                  data: { status: remainingCount > 0 ? 'OCCUPIED' : 'EMPTY', lastUpdated: new Date() },
+                });
+              }
+              await tx.fosterRecord.updateMany({
+                where: { dogId: linkedDog.id, status: 'ACTIVE' },
+                data: { status: 'ENDED', endDate: actualDateObj },
               });
               await tx.fosterRecord.create({
                 data: {
@@ -750,7 +857,7 @@ router.post(
 
       if (applicationId && result) {
         const app = await prisma.adoptApplication.findUnique({ where: { id: applicationId } });
-        if (app && app.decision !== '확정' && app.status !== '인계 완료') {
+        if (app && app.decision !== '확정' && app.decision !== '승인' && app.status !== '인계 완료') {
           await prisma.adoptApplication.update({
             where: { id: applicationId },
             data: { status: result === '상담 완료' ? '전화상담 완료' : result },

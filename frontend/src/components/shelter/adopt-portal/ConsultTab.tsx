@@ -13,10 +13,17 @@ interface ConsultTabProps {
   animals: any[];
   notes: any[];
   animalName: (id?: string | null) => string;
+  canManagePortal?: boolean;
   onRefresh: () => void;
 }
 
-export default function ConsultTab({ animals, notes, animalName, onRefresh }: ConsultTabProps) {
+export default function ConsultTab({
+  animals,
+  notes,
+  animalName,
+  canManagePortal = true,
+  onRefresh,
+}: ConsultTabProps) {
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
 
@@ -41,6 +48,7 @@ export default function ConsultTab({ animals, notes, animalName, onRefresh }: Co
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManagePortal || saving) return;
     if (!content.trim()) {
       toast.error('상담 내용을 입력해 주세요.');
       return;
@@ -88,38 +96,60 @@ export default function ConsultTab({ animals, notes, animalName, onRefresh }: Co
             className={`${INPUT_CLS} pl-9`}
           />
         </div>
-        <Button onClick={() => setShowAdd(true)} className="min-h-[42px]">
-          <Plus className="w-4 h-4" /> 상담 기록 추가
-        </Button>
+        {canManagePortal && (
+          <Button onClick={() => setShowAdd(true)} className="w-full sm:w-auto min-h-[42px]">
+            <Plus className="w-4 h-4" /> 상담 기록 추가
+          </Button>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-14 text-center text-gray-400">
-            <MessageSquare className="w-10 h-10 mx-auto mb-2.5 opacity-30" />
-            <p className="text-sm">표시할 상담 기록이 없습니다.</p>
+          <div className="py-14 text-center text-gray-400 space-y-2">
+            <MessageSquare className="w-10 h-10 mx-auto opacity-30" />
+            <p className="text-sm">
+              {search.trim()
+                ? '검색 조건에 맞는 상담 기록이 없습니다.'
+                : '아직 등록된 상담 기록이 없습니다.'}
+            </p>
+            {search.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="text-xs font-medium text-korean-600 hover:underline"
+              >
+                검색 초기화
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-gray-100">
             {filtered.map((n) => (
               <div key={n.id} className="p-4 sm:p-5 space-y-1.5 hover:bg-gray-50/50 transition-colors">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <span className="font-semibold text-sm text-gray-900">
                       {animalName(n.animalId)}
                     </span>
                     <span className="text-xs text-gray-500">· {n.person || '미지정'}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 whitespace-nowrap">
                       {n.method}
                     </span>
+                    {n.result && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-korean-50 text-korean-700 whitespace-nowrap">
+                        {n.result}
+                      </span>
+                    )}
                   </div>
-                  <span className="text-xs text-gray-400">
+                  <span className="text-xs text-gray-400 whitespace-nowrap">
                     {n.date} · {n.staff}
                   </span>
                 </div>
-                <p className="text-sm text-gray-700 whitespace-pre-wrap">{n.content}</p>
+                <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{n.content}</p>
                 {n.followup && (
-                  <p className="text-xs text-korean-600 font-medium">후속: {n.followup}</p>
+                  <p className="text-xs text-korean-600 font-medium break-words">
+                    후속: {n.followup}
+                  </p>
                 )}
               </div>
             ))}
@@ -220,7 +250,12 @@ export default function ConsultTab({ animals, notes, animalName, onRefresh }: Co
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-            <Button type="button" variant="outline" onClick={() => setShowAdd(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setShowAdd(false)}
+            >
               취소
             </Button>
             <Button type="submit" loading={saving}>

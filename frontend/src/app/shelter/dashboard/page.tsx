@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { dashboardApi } from '@/lib/api';
-import { usePermission } from '@/hooks/usePermission';
+import { usePermissions } from '@/hooks/usePermission';
 import StatCard from '@/components/shelter/StatCard';
 import DogModal from '@/components/shelter/DogModal';
 import {
@@ -23,7 +23,8 @@ import Link from 'next/link';
 import toast from 'react-hot-toast';
 
 export default function DashboardPage() {
-  const canViewPortal = usePermission('adopt_portal_view');
+  const perms = usePermissions(['adopt_portal_view', 'cage_view', 'dog_view', 'hospital_view', 'adoption_view']);
+  const canViewPortal = perms.adopt_portal_view;
   const [stats, setStats] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -121,24 +122,60 @@ export default function DashboardPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-        <Link href="/shelter/shelters" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 0 }}>
-          <StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" />
-        </Link>
-        <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 1 }}>
-          <StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" />
-        </Link>
-        <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 2 }}>
-          <StatCard title="보호 중" value={stats.inShelterDogs ?? 0} icon={ShieldCheck} color="teal" />
-        </Link>
-        <Link href="/shelter/hospital" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 3 }}>
-          <StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" />
-        </Link>
-        <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 4 }}>
-          <StatCard title="임시 보호" value={stats.fosterDogs ?? 0} icon={HandHeart} color="purple" />
-        </Link>
-        <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 5 }}>
-          <StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" />
-        </Link>
+        {perms.cage_view ? (
+          <Link href="/shelter/shelters" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 0 }}>
+            <StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 0 }}>
+            <StatCard title="전체 보호소" value={stats.totalShelters} icon={Building2} color="blue" />
+          </div>
+        )}
+        {perms.dog_view ? (
+          <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 1 }}>
+            <StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 1 }}>
+            <StatCard title="전체 강아지" value={stats.totalDogs} icon={PawPrint} color="green" />
+          </div>
+        )}
+        {perms.dog_view ? (
+          <Link href="/shelter/dogs" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 2 }}>
+            <StatCard title="보호 중" value={stats.inShelterDogs ?? 0} icon={ShieldCheck} color="teal" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 2 }}>
+            <StatCard title="보호 중" value={stats.inShelterDogs ?? 0} icon={ShieldCheck} color="teal" />
+          </div>
+        )}
+        {perms.hospital_view ? (
+          <Link href="/shelter/hospital" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 3 }}>
+            <StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 3 }}>
+            <StatCard title="병원 중" value={stats.hospitalDogs} icon={Stethoscope} color="orange" />
+          </div>
+        )}
+        {perms.adoption_view ? (
+          <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 4 }}>
+            <StatCard title="임시 보호" value={stats.fosterDogs ?? 0} icon={HandHeart} color="purple" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 4 }}>
+            <StatCard title="임시 보호" value={stats.fosterDogs ?? 0} icon={HandHeart} color="purple" />
+          </div>
+        )}
+        {perms.adoption_view ? (
+          <Link href="/shelter/adoption" className="animate-stagger-item hover:-translate-y-0.5 transition-transform" style={{ ['--stagger' as any]: 5 }}>
+            <StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" />
+          </Link>
+        ) : (
+          <div className="animate-stagger-item" style={{ ['--stagger' as any]: 5 }}>
+            <StatCard title="입양 완료" value={stats.adoptedDogs} icon={Heart} color="red" />
+          </div>
+        )}
       </div>
 
       {/* CARE ADOPT Portal Summary Banner */}
@@ -206,9 +243,11 @@ export default function DashboardPage() {
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900">최근 등록 강아지</h2>
-            <Link href="/shelter/dogs" className="text-xs font-medium text-korean-600 hover:underline">
-              전체 보기 →
-            </Link>
+            {perms.dog_view && (
+              <Link href="/shelter/dogs" className="text-xs font-medium text-korean-600 hover:underline">
+                전체 보기 →
+              </Link>
+            )}
           </div>
 
           {recentDogs.length === 0 ? (
@@ -375,14 +414,19 @@ export default function DashboardPage() {
           <div className="py-10 text-center text-sm text-gray-400">등록된 보호소가 없습니다.</div>
         ) : (
           <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {shelterSummary.map((shelter: any) => (
-              <Link key={shelter.id} href={`/shelter/shelters/${shelter.id}`} className="block group">
-                <div className="border border-gray-200 rounded-xl p-4 hover:border-korean-300 hover:bg-korean-50/40 transition-all">
+            {shelterSummary.map((shelter: any) => {
+              const cardContent = (
+                <div className={cn(
+                  'border border-gray-200 rounded-xl p-4 transition-all',
+                  perms.cage_view && 'hover:border-korean-300 hover:bg-korean-50/40'
+                )}>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <h3 className="font-semibold text-gray-900 truncate">{shelter.name}</h3>
                     <span className="inline-flex items-center gap-0.5 text-sm font-bold text-korean-700 flex-shrink-0">
                       {shelter.totalDogs}마리
-                      <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                      {perms.cage_view && (
+                        <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                      )}
                     </span>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5 text-center">
@@ -406,8 +450,18 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 </div>
-              </Link>
-            ))}
+              );
+
+              return perms.cage_view ? (
+                <Link key={shelter.id} href={`/shelter/shelters/${shelter.id}`} className="block group">
+                  {cardContent}
+                </Link>
+              ) : (
+                <div key={shelter.id} className="block">
+                  {cardContent}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

@@ -2,9 +2,31 @@ import { Router, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { authenticateToken } from '../middleware/auth.js';
 import { AuthRequest, UserRole } from '../types/index.js';
+import { ROLE_DEFAULT_PERMISSIONS } from '../constants/permissions.js';
 
 const router = Router();
 const prisma = new PrismaClient();
+
+async function hasAdoptPortalView(userId: string, role: string): Promise<boolean> {
+  if (role === UserRole.SUPER_ADMIN) return true;
+  try {
+    let roleDefaults: Record<string, boolean> = { ...(ROLE_DEFAULT_PERMISSIONS[role] || {}) };
+    const record = await prisma.websiteContent.findFirst({ where: { section: 'role_permissions' } });
+    if (record?.content) {
+      const parsed = JSON.parse(record.content as string);
+      if (parsed && parsed[role]) {
+        roleDefaults = { ...roleDefaults, ...parsed[role] };
+      }
+    }
+    const override = await prisma.userPermission.findUnique({
+      where: { userId_permissionKey: { userId, permissionKey: 'adopt_portal_view' } },
+    });
+    if (override) return override.value === true;
+    return roleDefaults.adopt_portal_view === true;
+  } catch {
+    return false;
+  }
+}
 
 // GET /api/dashboard/stats
 router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
@@ -85,12 +107,21 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
       };
     });
 
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const [pendingApplications, dueAdoptTasks, activeAdoptAnimals] = await Promise.all([
-      prisma.adoptApplication.count({ where: { status: '신규 접수' } }),
-      prisma.adoptTask.count({ where: { done: false, date: { lte: todayIso } } }),
-      prisma.adoptAnimal.count({ where: { status: { notIn: ['비공개', '입양 완료'] } } }),
-    ]);
+    const canViewAdoptPortal = await hasAdoptPortalView(req.user!.id, role);
+    let adoptPortal: { pendingApplications: number; dueTasks: number; activeAnimals: number } | undefined;
+    if (canViewAdoptPortal) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const [pendingApplications, dueAdoptTasks, activeAdoptAnimals] = await Promise.all([
+        prisma.adoptApplication.count({ where: { status: '신규 접수' } }),
+        prisma.adoptTask.count({ where: { done: false, date: { lte: todayIso } } }),
+        prisma.adoptAnimal.count({ where: { status: { notIn: ['비공개', '입양 완료'] } } }),
+      ]);
+      adoptPortal = {
+        pendingApplications,
+        dueTasks: dueAdoptTasks,
+        activeAnimals: activeAdoptAnimals,
+      };
+    }
 
     res.json({
       totalShelters,
@@ -102,11 +133,7 @@ router.get('/stats', authenticateToken, async (req: AuthRequest, res: Response):
       recentDogs,
       recentLogs,
       shelterSummary,
-      adoptPortal: {
-        pendingApplications,
-        dueTasks: dueAdoptTasks,
-        activeAnimals: activeAdoptAnimals,
-      },
+      ...(adoptPortal ? { adoptPortal } : {}),
     });
   } catch (error) {
     console.error('Dashboard stats error:', error);

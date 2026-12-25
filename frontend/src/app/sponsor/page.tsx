@@ -83,12 +83,20 @@ export default function SponsorPortalPage() {
   const [legalModalMode, setLegalModalMode] = useState<PublicModalMode | null>(null);
   const [visibleCardCount, setVisibleCardCount] = useState(12);
   const [accountCopied, setAccountCopied] = useState(false);
+  const accountCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (accountCopiedTimerRef.current) clearTimeout(accountCopiedTimerRef.current);
+    };
+  }, []);
 
   const handleCopyBank = async () => {
     const text = `${settings.bankName} ${settings.bankAccount} ${settings.bankHolder}`.trim();
     const mark = () => {
       setAccountCopied(true);
-      setTimeout(() => setAccountCopied(false), 2400);
+      if (accountCopiedTimerRef.current) clearTimeout(accountCopiedTimerRef.current);
+      accountCopiedTimerRef.current = setTimeout(() => setAccountCopied(false), 2400);
     };
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
@@ -567,19 +575,29 @@ export default function SponsorPortalPage() {
                                 )}
                                 <span>{leadStory.status}</span>
                               </span>
-                              {(leadStory.videoUrl || leadStory.photos.length > 1) && (
-                                <span className="absolute bottom-3.5 left-3.5 px-3 py-1 rounded-full bg-[#121428]/80 backdrop-blur-md border border-white/15 text-white text-[11px] font-bold inline-flex items-center gap-1.5">
-                                  {leadStory.videoUrl && <Play className="w-3 h-3 fill-current" />}
-                                  <span>
-                                    {[
-                                      leadStory.videoUrl ? '구조 영상' : '',
-                                      leadStory.photos.length > 1 ? `사진 ${leadStory.photos.length}` : '',
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' · ')}
+                              {(() => {
+                                const leadVideoCount =
+                                  (leadStory.videos?.filter(Boolean).length || 0) ||
+                                  (leadStory.videoUrl ? 1 : 0);
+                                if (leadVideoCount === 0 && leadStory.photos.length <= 1) return null;
+                                return (
+                                  <span className="absolute bottom-3.5 left-3.5 px-3 py-1 rounded-full bg-[#121428]/80 backdrop-blur-md border border-white/15 text-white text-[11px] font-bold inline-flex items-center gap-1.5">
+                                    {leadVideoCount > 0 && <Play className="w-3 h-3 fill-current" />}
+                                    <span>
+                                      {[
+                                        leadVideoCount > 0
+                                          ? leadVideoCount > 1
+                                            ? `구조 영상 ${leadVideoCount}`
+                                            : '구조 영상'
+                                          : '',
+                                        leadStory.photos.length > 1 ? `사진 ${leadStory.photos.length}` : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </span>
                                   </span>
-                                </span>
-                              )}
+                                );
+                              })()}
                             </div>
 
                             {leadStory.photos.length > 1 && (
@@ -662,8 +680,10 @@ export default function SponsorPortalPage() {
                     <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       {topPair.map((post, idx) => {
                         const isUrgent = post.status === '긴급 구조 · 치료';
+                        const videoCount =
+                          (post.videos?.filter(Boolean).length || 0) || (post.videoUrl ? 1 : 0);
                         const mediaLabel = [
-                          post.videoUrl ? '영상' : '',
+                          videoCount > 0 ? (videoCount > 1 ? `영상 ${videoCount}` : '영상') : '',
                           post.photos.length > 1 ? `사진 ${post.photos.length}` : '',
                         ]
                           .filter(Boolean)
@@ -796,6 +816,8 @@ export default function SponsorPortalPage() {
                       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
                         {visibleRestPosts.map((post, idx) => {
                           const isUrgent = post.status === '긴급 구조 · 치료';
+                          const videoCount =
+                            (post.videos?.filter(Boolean).length || 0) || (post.videoUrl ? 1 : 0);
                           return (
                             <article
                               key={post.id}
@@ -843,12 +865,12 @@ export default function SponsorPortalPage() {
                                 </span>
 
                                 {/* Bottom Media Pills (Video / Multi-photo) */}
-                                {(post.videoUrl || post.photos.length > 1) && (
+                                {(videoCount > 0 || post.photos.length > 1) && (
                                   <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                                    {post.videoUrl ? (
+                                    {videoCount > 0 ? (
                                       <span className="px-2 py-0.5 rounded-full bg-[#121428]/80 backdrop-blur-md border border-white/15 text-white text-[10px] font-bold inline-flex items-center gap-1 shadow-sm">
                                         <Play className="w-2.5 h-2.5 fill-current" />
-                                        <span>영상</span>
+                                        <span>{videoCount > 1 ? `영상 ${videoCount}` : '영상'}</span>
                                       </span>
                                     ) : (
                                       <span />
@@ -1167,7 +1189,7 @@ export default function SponsorPortalPage() {
                   Instagram
                 </a>
                 <a
-                  href="https://youtube.com/@thefromcare?si=vnFMGS1Onfrk_Aat"
+                  href="https://www.youtube.com/@thefromcare"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold transition"

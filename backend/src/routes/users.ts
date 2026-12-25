@@ -36,9 +36,9 @@ const USER_SELECT = {
 router.get('/', authenticateToken, checkPermission('user_view'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const where: any = {};
-    if (req.user?.role === UserRole.SHELTER_MANAGER) {
+    if (isShelterScopedRole(req.user?.role)) {
       where.role = UserRole.STAFF;
-      where.shelterId = req.user.shelterId || '__NONE__';
+      where.shelterId = req.user?.shelterId || '__NONE__';
     }
 
     const users = await (prisma.user as any).findMany({
@@ -78,7 +78,7 @@ router.post('/', authenticateToken, checkPermission('user_create'), async (req: 
       return;
     }
 
-    const managerAllowedRoles = [UserRole.READ_ONLY, UserRole.STAFF];
+    const managerAllowedRoles = [UserRole.STAFF];
     const resolvedRole = role
       ? String(role)
       : req.user?.role === UserRole.SHELTER_MANAGER
@@ -93,7 +93,7 @@ router.post('/', authenticateToken, checkPermission('user_create'), async (req: 
         return;
       }
       if (req.user?.role === UserRole.SHELTER_MANAGER && !managerAllowedRoles.includes(resolvedRole as UserRole)) {
-        res.status(403).json({ error: '보호소 담당자는 읽기 전용 또는 케어 직원 역할만 생성할 수 있습니다.' });
+        res.status(403).json({ error: '보호소 담당자는 케어 직원 역할만 생성할 수 있습니다.' });
         return;
       }
     }

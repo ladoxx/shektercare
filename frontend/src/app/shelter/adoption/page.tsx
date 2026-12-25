@@ -30,7 +30,7 @@ function safeParseDocs(raw?: string | null): any[] {
 
 export default function AdoptionPage() {
   const { user } = useAuth();
-  const perms = usePermissions(['adoption_view', 'adoption_start', 'adopt_portal_manage']);
+  const perms = usePermissions(['adoption_view', 'adoption_start', 'adopt_portal_view', 'adopt_portal_manage']);
   const isAdminOrAbove = user?.role === UserRole.SUPER_ADMIN || user?.role === UserRole.SHELTER_ADMIN;
   const canManageFoster =
     user?.role === UserRole.SUPER_ADMIN ||
@@ -38,6 +38,7 @@ export default function AdoptionPage() {
     user?.role === UserRole.SHELTER_MANAGER ||
     user?.role === UserRole.ADOPTION_TEAM;
   const canUsePortal = perms.adopt_portal_manage;
+  const canViewPortal = perms.adopt_portal_view || perms.adopt_portal_manage;
   const [dogs, setDogs] = useState<any[]>([]);
   const [portalByDogId, setPortalByDogId] = useState<Record<string, any>>({});
   const [importingDogId, setImportingDogId] = useState<string | null>(null);
@@ -102,7 +103,7 @@ export default function AdoptionPage() {
         dogsApi.getAll({ ...params, status: 'FOSTER' }),
         dogsApi.getAll({ ...params, status: 'ADOPTED' }),
         fosterApi.getAll({ status: 'ACTIVE', ...(filterShelterId ? { shelterId: filterShelterId } : {}) }),
-        canUsePortal ? adoptPortalApi.getWorkspace().catch(() => null) : Promise.resolve(null),
+        canViewPortal ? adoptPortalApi.getWorkspace().catch(() => null) : Promise.resolve(null),
       ]);
       setDogs(availRes.dogs || []);
       setEligibleDogs(eligibleRes.dogs || []);
@@ -118,7 +119,7 @@ export default function AdoptionPage() {
       }
     } catch { toast.error('로드 실패'); }
     setLoading(false);
-  }, [filterShelterId, canUsePortal, perms.adoption_view]);
+  }, [filterShelterId, canViewPortal, perms.adoption_view]);
 
   useEffect(() => {
     load();
@@ -285,7 +286,16 @@ export default function AdoptionPage() {
   };
 
   const filterDogs = (list: any[]) =>
-    list.filter(d => !search || d.name?.toLowerCase().includes(search.toLowerCase()) || d.breed?.toLowerCase().includes(search.toLowerCase()));
+    list
+      .filter(d => !search || d.name?.toLowerCase().includes(search.toLowerCase()) || d.breed?.toLowerCase().includes(search.toLowerCase()))
+      .slice()
+      .sort((a, b) => {
+        const pa = portalByDogId[a.id];
+        const pb = portalByDogId[b.id];
+        const aRank = pa ? (pa.status === '긴급 임시보호' ? 0 : 1) : 2;
+        const bRank = pb ? (pb.status === '긴급 임시보호' ? 0 : 1) : 2;
+        return aRank - bRank;
+      });
 
   const stats = {
     available: dogs.length,
@@ -546,6 +556,14 @@ export default function AdoptionPage() {
                         r.fosterName?.toLowerCase().includes(q) ||
                         r.fosterContact?.toLowerCase().includes(q)
                       );
+                    })
+                    .slice()
+                    .sort((a, b) => {
+                      const pa = a.dog?.id ? portalByDogId[a.dog.id] : undefined;
+                      const pb = b.dog?.id ? portalByDogId[b.dog.id] : undefined;
+                      const aRank = pa ? (pa.status === '긴급 임시보호' ? 0 : 1) : 2;
+                      const bRank = pb ? (pb.status === '긴급 임시보호' ? 0 : 1) : 2;
+                      return aRank - bRank;
                     })
                     .map(record => {
                       const dog = record.dog;

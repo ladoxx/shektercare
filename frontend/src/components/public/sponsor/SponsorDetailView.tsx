@@ -15,7 +15,6 @@ import {
   X,
   Check,
   Copy,
-  Info,
   Landmark,
   Maximize2,
 } from 'lucide-react';
@@ -39,6 +38,7 @@ export interface SponsorPostItem {
   ownSponsorUrl?: string;
   photos: string[];
   videoUrl: string;
+  videos?: string[];
   videoType?: string;
   isVisible: boolean;
   order: number;
@@ -78,13 +78,11 @@ export default function SponsorDetailView({
 }: SponsorDetailViewProps) {
   const [photoIdx, setPhotoIdx] = useState(0);
   const [mediaTab, setMediaTab] = useState<'photo' | 'video'>('photo');
+  const [activeVideoIdx, setActiveVideoIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [sponsorModalOpen, setSponsorModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [accountCopied, setAccountCopied] = useState(false);
-  const [placeholderNoticeSlot, setPlaceholderNoticeSlot] = useState<
-    'hero' | 'closing' | 'aside' | 'mobile' | null
-  >(null);
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -104,12 +102,25 @@ export default function SponsorDetailView({
 
   const photos = Array.isArray(post.photos) ? post.photos.filter(Boolean) : [];
   const currentPhoto = photos[photoIdx] || photos[0] || '';
-  const hasVideo = Boolean(post.videoUrl);
+  const videos = Array.from(
+    new Set(
+      (Array.isArray(post.videos) && post.videos.length > 0
+        ? post.videos
+        : post.videoUrl
+        ? [post.videoUrl]
+        : []
+      )
+        .map((v) => (v || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 2);
+  const hasVideo = videos.length > 0;
+  const activeVideoUrl = videos[Math.min(activeVideoIdx, Math.max(0, videos.length - 1))] || '';
 
   useEffect(() => {
     setPhotoIdx(0);
     setMediaTab('photo');
-    setPlaceholderNoticeSlot(null);
+    setActiveVideoIdx(0);
     setSponsorModalOpen(false);
   }, [post.id]);
 
@@ -250,7 +261,7 @@ export default function SponsorDetailView({
     }
   };
 
-  const handleSponsorClick = (_slot: 'hero' | 'closing' | 'aside' | 'mobile') => {
+  const handleSponsorClick = () => {
     setSponsorModalOpen(true);
   };
 
@@ -274,64 +285,6 @@ export default function SponsorDetailView({
     .split(/\n+/)
     .map((s) => s.trim())
     .filter(Boolean);
-
-  const WarmGratitudeNotice = ({ dark = false, onDismiss }: { dark?: boolean; onDismiss?: () => void }) => (
-    <div
-      className={`rounded-xl p-4 flex items-start gap-2.5 text-xs leading-relaxed ${
-        dark
-          ? 'bg-white/10 border border-white/20 text-indigo-100'
-          : 'bg-[#faf9f6] border border-[#dcdaf0] text-[#3b3c4d]'
-      }`}
-    >
-      <Info className={`w-4 h-4 flex-shrink-0 mt-0.5 ${dark ? 'text-indigo-200' : 'text-[#2d3082]'}`} />
-      <div className="flex-1 space-y-2">
-        <p className={`font-bold ${dark ? 'text-white' : 'text-[#24243a]'}`}>
-          마음을 내어주셔서 진심으로 감사합니다.
-        </p>
-        <p className={dark ? 'text-indigo-100/85' : 'text-[#5a5b6e]'}>
-          {post.dogName}의 1:1 대모·대부 결연 신청 페이지를 정성껏 준비하고 있습니다.
-          오픈 전 먼저 마음을 전하고 싶으시다면 아래로 편하게 연결해 주세요.
-        </p>
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <a
-            href="https://www.instagram.com/care_korea_official/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
-              dark
-                ? 'bg-white text-[#2d3082] hover:bg-indigo-50'
-                : 'bg-[#2d3082] text-white hover:bg-[#24266b]'
-            }`}
-          >
-            <span>케어 인스타그램 문의</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
-          <button
-            type="button"
-            onClick={handleShare}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
-              dark
-                ? 'border-white/25 text-white hover:bg-white/10'
-                : 'border-[#d6d3e6] text-[#2d3082] bg-white hover:bg-[#f4f3fa]'
-            }`}
-          >
-            <Share2 className="w-3 h-3" />
-            <span>{copied ? '링크 복사됨' : '이야기 널리 알리기'}</span>
-          </button>
-        </div>
-      </div>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="안내 닫기"
-          className="min-w-[44px] min-h-[44px] -m-2.5 flex items-center justify-center text-[#676877] hover:text-[#24243a]"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      )}
-    </div>
-  );
 
   return (
     <div className="bg-[#faf9f6] pb-28 md:pb-16">
@@ -383,20 +336,41 @@ export default function SponsorDetailView({
                     }`}
                   >
                     <Film className="w-3.5 h-3.5" />
-                    <span>구조 영상 보기</span>
+                    <span>{videos.length > 1 ? `구조 영상 (${videos.length})` : '구조 영상 보기'}</span>
                   </button>
                 </div>
               )}
 
               {mediaTab === 'video' && hasVideo ? (
-                <div className="rounded-2xl overflow-hidden border border-white/15 bg-black">
-                  <RescueVideoEmbed
-                    variant="theater"
-                    videoUrl={post.videoUrl}
-                    videoType={post.videoType}
-                    poster={photos[0]}
-                    title={`${post.dogName} 구조 영상`}
-                  />
+                <div className="space-y-2.5">
+                  {videos.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      {videos.map((_, vIdx) => (
+                        <button
+                          key={vIdx}
+                          type="button"
+                          onClick={() => setActiveVideoIdx(vIdx)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                            activeVideoIdx === vIdx
+                              ? 'bg-white text-[#121428] border-white'
+                              : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                          }`}
+                        >
+                          영상 {vIdx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-black">
+                    <RescueVideoEmbed
+                      key={activeVideoUrl}
+                      variant="theater"
+                      videoUrl={activeVideoUrl}
+                      videoType={activeVideoIdx === 0 ? post.videoType : undefined}
+                      poster={photos[0]}
+                      title={`${post.dogName} 구조 영상 ${activeVideoIdx + 1}`}
+                    />
+                  </div>
                 </div>
               ) : (
                 <>
@@ -508,16 +482,12 @@ export default function SponsorDetailView({
               <div className="pt-2 hidden md:block space-y-3">
                 <button
                   type="button"
-                  onClick={() => handleSponsorClick('hero')}
+                  onClick={handleSponsorClick}
                   className="w-full min-h-[50px] px-6 py-3 rounded-xl bg-white hover:bg-indigo-50 text-[#2d3082] font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <HeartHandshake className="w-4 h-4" />
                   <span>{post.dogName}의 대모·대부 되기</span>
-                  {post.sponsorUrl && <ExternalLink className="w-3.5 h-3.5 opacity-75" />}
                 </button>
-                {placeholderNoticeSlot === 'hero' && !post.sponsorUrl && (
-                  <WarmGratitudeNotice dark onDismiss={() => setPlaceholderNoticeSlot(null)} />
-                )}
               </div>
             </div>
           </div>
@@ -608,12 +578,11 @@ export default function SponsorDetailView({
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleSponsorClick('closing')}
+                  onClick={handleSponsorClick}
                   className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-[#2d3082] hover:bg-[#24266b] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <HeartHandshake className="w-4 h-4" />
                   <span>{post.dogName}의 대모·대부 되기</span>
-                  {post.sponsorUrl && <ExternalLink className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"
@@ -624,22 +593,54 @@ export default function SponsorDetailView({
                   <span>{copied ? '링크가 복사되었습니다' : '이야기 널리 알리기'}</span>
                 </button>
               </div>
-              {placeholderNoticeSlot === 'closing' && !post.sponsorUrl && (
-                <WarmGratitudeNotice onDismiss={() => setPlaceholderNoticeSlot(null)} />
-              )}
             </section>
 
-            {/* Chapter 03 — Inline Video (when user stayed on Photo tab) */}
+            {/* Chapter 03 — Inline Video(s) (when user stayed on Photo tab) */}
             {hasVideo && mediaTab === 'photo' && (
-              <RescueVideoEmbed
-                variant="card"
-                chapterLabel={post.supportPlea ? '03' : '02'}
-                subtitle={`${post.dogName}를 만났던 순간의 기록입니다`}
-                videoUrl={post.videoUrl}
-                videoType={post.videoType}
-                poster={photos[0]}
-                title={`${post.dogName} 구조 영상`}
-              />
+              videos.length === 1 ? (
+                <RescueVideoEmbed
+                  variant="card"
+                  chapterLabel={post.supportPlea ? '03' : '02'}
+                  subtitle={`${post.dogName}를 만났던 순간의 기록입니다`}
+                  videoUrl={videos[0]}
+                  videoType={post.videoType}
+                  poster={photos[0]}
+                  title={`${post.dogName} 구조 영상`}
+                />
+              ) : (
+                <section className="bg-white border border-[#e8e6ee] rounded-2xl p-6 sm:p-9 space-y-5">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs font-bold text-[#2d3082] tracking-[0.12em]">
+                        {post.supportPlea ? '03' : '02'}
+                      </span>
+                      <span className="w-6 h-px bg-[#2d3082]/35" aria-hidden="true" />
+                      <h2 className="text-base sm:text-lg font-bold text-[#24243a]">
+                        현장 영상 기록 ({videos.length})
+                      </h2>
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#676877]">
+                      {post.dogName}를 만났던 순간의 기록입니다
+                    </p>
+                  </div>
+                  <div className="space-y-5">
+                    {videos.map((vUrl, vIdx) => (
+                      <div key={`${vUrl}-${vIdx}`} className="space-y-2">
+                        <span className="inline-block text-[11px] font-bold text-[#2d3082] bg-[#f2f1f9] px-2.5 py-0.5 rounded-full">
+                          영상 {vIdx + 1}
+                        </span>
+                        <RescueVideoEmbed
+                          variant="theater"
+                          videoUrl={vUrl}
+                          videoType={vIdx === 0 ? post.videoType : undefined}
+                          poster={photos[0]}
+                          title={`${post.dogName} 구조 영상 ${vIdx + 1}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )
             )}
           </article>
 
@@ -675,17 +676,12 @@ export default function SponsorDetailView({
               <div className="space-y-3">
                 <button
                   type="button"
-                  onClick={() => handleSponsorClick('aside')}
+                  onClick={handleSponsorClick}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#2d3082] hover:bg-[#24266b] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <HeartHandshake className="w-4 h-4" />
                   <span>{post.dogName}의 대모·대부 되기</span>
-                  {post.sponsorUrl && <ExternalLink className="w-3.5 h-3.5 opacity-80" />}
                 </button>
-
-                {placeholderNoticeSlot === 'aside' && !post.sponsorUrl && (
-                  <WarmGratitudeNotice onDismiss={() => setPlaceholderNoticeSlot(null)} />
-                )}
               </div>
             </div>
           </aside>
@@ -728,19 +724,15 @@ export default function SponsorDetailView({
         )}
       </div>
 
-      {/* Mobile Sticky Bottom CTA + Warm Gratitude Notice */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-[#e8e6ee] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2.5">
-        {placeholderNoticeSlot === 'mobile' && !post.sponsorUrl && (
-          <WarmGratitudeNotice onDismiss={() => setPlaceholderNoticeSlot(null)} />
-        )}
+      {/* Mobile Sticky Bottom CTA */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-[#e8e6ee] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <button
           type="button"
-          onClick={() => handleSponsorClick('mobile')}
+          onClick={handleSponsorClick}
           className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#2d3082] hover:bg-[#24266b] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
         >
           <HeartHandshake className="w-4 h-4" />
           <span>{post.dogName}의 대모·대부 되기</span>
-          {post.sponsorUrl && <ExternalLink className="w-3.5 h-3.5 opacity-80" />}
         </button>
       </div>
 

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Share2, X, ZoomIn } from 'lucide-react';
 import toast from 'react-hot-toast';
+import RescueVideoEmbed from '@/components/public/sponsor/RescueVideoEmbed';
 
 export interface PublicAnimal {
   id: string;
@@ -18,6 +19,7 @@ export interface PublicAnimal {
   story: string;
   family: string;
   video: string;
+  videos?: string[];
   photos: string[];
 }
 
@@ -33,17 +35,41 @@ export function withKoreanYi(name: string): string {
   return trimmed;
 }
 
-export function getSafeVideoUrl(url?: string): { href: string; label: string } | null {
+export function getSafeVideoUrl(url?: string): { href: string; label: string; embeddable?: boolean } | null {
   if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/uploads/')) {
+    return { href: trimmed, label: '영상 보기', embeddable: true };
+  }
   try {
-    const u = new URL(url);
+    const u = new URL(trimmed);
     if (u.protocol !== 'https:') return null;
     const host = u.hostname.toLowerCase();
     if (['instagram.com', 'www.instagram.com', 'instagr.am'].includes(host)) {
-      return { href: u.href, label: '인스타그램 영상 보기' };
+      return { href: u.href, label: '인스타그램 영상 보기', embeddable: false };
     }
-    if (['youtube.com', 'www.youtube.com', 'youtu.be', 'm.youtube.com'].includes(host)) {
-      return { href: u.href, label: '유튜브 영상 보기' };
+    if (['youtube.com', 'www.youtube.com', 'youtu.be', 'www.youtu.be', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(host)) {
+      let ytId: string | null = null;
+      if (host === 'youtu.be' || host === 'www.youtu.be') {
+        ytId = u.pathname.slice(1).split('/')[0] || null;
+      } else if (
+        u.pathname.startsWith('/shorts/') ||
+        u.pathname.startsWith('/live/') ||
+        u.pathname.startsWith('/embed/')
+      ) {
+        ytId = u.pathname.split('/')[2] || null;
+      } else {
+        ytId = u.searchParams.get('v');
+      }
+      return { href: u.href, label: '유튜브 영상 보기', embeddable: Boolean(ytId) };
+    }
+    if (['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(host)) {
+      const hasNumericId = /vimeo\.com\/(?:video\/)?(\d+)/i.test(u.href);
+      return { href: u.href, label: '비메오 영상 보기', embeddable: hasNumericId };
+    }
+    if (/\.(mp4|webm|mov)(\?.*)?$/i.test(u.pathname)) {
+      return { href: u.href, label: '영상 보기', embeddable: true };
     }
     return null;
   } catch {
@@ -129,7 +155,18 @@ export default function AnimalDetailView({
   const photos = animal.photos || [];
   const hasPhotos = photos.length > 0;
   const activeSrc = hasPhotos ? photos[Math.min(photoIdx, photos.length - 1)] : '';
-  const safeVideo = getSafeVideoUrl(animal.video);
+  const rawVideos =
+    Array.isArray(animal.videos) && animal.videos.length > 0
+      ? animal.videos
+      : animal.video
+      ? [animal.video]
+      : [];
+  const validVideos = Array.from(
+    new Set(rawVideos.map((v) => (v || '').trim()).filter(Boolean))
+  )
+    .slice(0, 2)
+    .map((url) => getSafeVideoUrl(url))
+    .filter((v): v is NonNullable<typeof v> => Boolean(v));
   const nameYi = withKoreanYi(animal.name);
   const isDone = animal.status === '입양 완료';
   const isInFoster = animal.status === '임시보호 중';
@@ -343,22 +380,51 @@ export default function AnimalDetailView({
           </section>
         )}
 
-        {/* Video Link */}
-        {safeVideo && (
-          <a
-            href={safeVideo.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-between gap-3 p-4 rounded-[16px] border border-[#e8e6ee] bg-white hover:bg-[#faf9f6] transition"
-          >
-            <div>
-              <p className="text-xs font-bold text-[#2d3082]">VIDEO</p>
-              <p className="text-sm font-bold text-[#24243a] mt-0.5">
-                {nameYi}의 {safeVideo.label}
-              </p>
-            </div>
-            <span className="text-[#2d3082] font-extrabold text-sm">열기 ↗</span>
-          </a>
+        {/* Videos (up to 2) */}
+        {validVideos.length > 0 && (
+          <div className="space-y-4">
+            {validVideos.map((vid, idx) =>
+              vid.embeddable ? (
+                <section
+                  key={`${vid.href}-${idx}`}
+                  className="bg-white border border-[#e8e6ee] rounded-[18px] p-5 sm:p-6 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-extrabold text-[#2d3082]">
+                      {validVideos.length > 1
+                        ? `${nameYi}의 영상 ${idx + 1}`
+                        : `${nameYi}의 영상`}
+                    </h2>
+                    <span className="text-xs font-bold text-[#676877]">VIDEO</span>
+                  </div>
+                  <RescueVideoEmbed
+                    variant="theater"
+                    videoUrl={vid.href}
+                    poster={photos[0]}
+                    title={`${animal.name} 영상 ${idx + 1}`}
+                  />
+                </section>
+              ) : (
+                <a
+                  key={`${vid.href}-${idx}`}
+                  href={vid.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 p-4 rounded-[16px] border border-[#e8e6ee] bg-white hover:bg-[#faf9f6] transition"
+                >
+                  <div>
+                    <p className="text-xs font-bold text-[#2d3082]">
+                      VIDEO{validVideos.length > 1 ? ` ${idx + 1}` : ''}
+                    </p>
+                    <p className="text-sm font-bold text-[#24243a] mt-0.5">
+                      {nameYi}의 {vid.label}
+                    </p>
+                  </div>
+                  <span className="text-[#2d3082] font-extrabold text-sm">열기 ↗</span>
+                </a>
+              )
+            )}
+          </div>
         )}
 
         {/* 4. 임보 · 입양 신청 버튼 */}

@@ -38,7 +38,7 @@ interface ChatMessage {
 interface AdoptChatbotProps {
   animals: PublicAnimal[];
   activeAnimal: PublicAnimal | null;
-  onOpenModal: (mode: PublicModalMode) => void;
+  onOpenModal: (mode: PublicModalMode, targetAnimal?: PublicAnimal) => void;
   onSelectAnimal: (animal: PublicAnimal) => void;
   onJumpToUrgent: () => void;
 }
@@ -199,7 +199,7 @@ export default function AdoptChatbot({
             onClick: () => {
               onSelectAnimal(matchedAnimal);
               setIsOpen(false);
-              onOpenModal('입양');
+              onOpenModal('입양', matchedAnimal);
             },
           },
           ...(canFoster
@@ -210,7 +210,7 @@ export default function AdoptChatbot({
                   onClick: () => {
                     onSelectAnimal(matchedAnimal);
                     setIsOpen(false);
-                    onOpenModal('임시보호');
+                    onOpenModal('임시보호', matchedAnimal);
                   },
                 },
               ]

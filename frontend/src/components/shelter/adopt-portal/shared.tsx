@@ -17,6 +17,7 @@ export interface AnimalFormState {
   story: string;
   family: string;
   video: string;
+  videos?: string[];
   photos: string[];
 }
 
@@ -33,6 +34,7 @@ export const EMPTY_ANIMAL: AnimalFormState = {
   story: '',
   family: '',
   video: '',
+  videos: [],
   photos: [],
 };
 

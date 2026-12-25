@@ -12,7 +12,7 @@ import { dogsApi, uploadApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { usePermissions } from '@/hooks/usePermission';
 import { cn, getDogStatusText, getDogStatusColor, formatDate, getGenderText } from '@/lib/utils';
-import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet, Skull, MoreHorizontal } from 'lucide-react';
+import { PawPrint, Camera, Stethoscope, RotateCcw, Heart, Trash2, Edit3, Save, Clock, ArrowRightLeft, LayoutGrid, FileSpreadsheet, Skull, MoreHorizontal, Plus, Star, X, Loader2 } from 'lucide-react';
 import { sheltersApi, sectionsApi, cagesApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { exportDogCard, exportDogCardPdf } from '@/lib/excel';
@@ -58,6 +58,8 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxPhotoSrc, setLightboxPhotoSrc] = useState<string | null>(null);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
   const [showHospitalModal, setShowHospitalModal] = useState(false);
   const [showAdoptModal, setShowAdoptModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -162,13 +164,105 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const result = await uploadApi.uploadImage(file);
-      setFormData(prev => ({ ...prev, photo: result.url }));
+      const result = await uploadApi.uploadImage(file, dog?.id);
+      setFormData(prev => {
+        const existing = Array.isArray(prev.photos) ? prev.photos.filter(Boolean) : [];
+        const nextPhotos = existing.length > 0
+          ? [result.url, ...existing.filter((p) => p !== result.url && p !== prev.photo)].slice(0, 5)
+          : [result.url];
+        return { ...prev, photo: result.url, photos: nextPhotos };
+      });
       toast.success('사진이 업로드되었습니다.');
     } catch (err: any) {
       toast.error(err?.response?.data?.error || '사진 업로드에 실패했습니다.');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const getEffectivePhotos = (): string[] => {
+    const src = isEditing ? formData : dog;
+    if (!src) return [];
+    if (Array.isArray(src.photos) && src.photos.length > 0) {
+      return src.photos.filter(Boolean).slice(0, 5);
+    }
+    return src.photo ? [src.photo] : [];
+  };
+
+  const persistGalleryPhotos = async (nextPhotos: string[], successMessage: string) => {
+    if (!dog) return;
+    const trimmed = nextPhotos.filter(Boolean).slice(0, 5);
+    const nextCover = trimmed[0] || '';
+    await dogsApi.update(dog.id, { photos: trimmed, photo: nextCover });
+    setDog(prev => (prev ? { ...prev, photos: trimmed, photo: nextCover || null } : prev));
+    setFormData(prev => ({ ...prev, photos: trimmed, photo: nextCover || null }));
+    toast.success(successMessage);
+    onUpdate?.();
+  };
+
+  const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFiles = Array.from(e.target.files || []);
+    if (!dog || rawFiles.length === 0) return;
+    const currentPhotos = getEffectivePhotos();
+    const remaining = Math.max(0, 5 - currentPhotos.length);
+    if (remaining === 0) {
+      toast.error('사진은 최대 5장까지 등록할 수 있습니다.');
+      e.target.value = '';
+      return;
+    }
+    const files = rawFiles.slice(0, remaining);
+    if (rawFiles.length > remaining) {
+      toast(`최대 5장까지 등록 가능하여 ${files.length}장만 업로드합니다.`);
+    }
+    setUploadingGallery(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of files) {
+        const res = await uploadApi.uploadImage(file, dog.id);
+        if (res?.url) uploaded.push(res.url);
+      }
+      if (uploaded.length > 0) {
+        await persistGalleryPhotos(
+          [...currentPhotos, ...uploaded],
+          `${uploaded.length}장의 사진이 추가되었습니다.`
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '사진 업로드에 실패했습니다.');
+    } finally {
+      setUploadingGallery(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSetCoverGalleryPhoto = async (idx: number) => {
+    if (!dog || idx <= 0 || uploadingGallery) return;
+    const currentPhotos = getEffectivePhotos();
+    if (idx >= currentPhotos.length) return;
+    const next = [...currentPhotos];
+    const [picked] = next.splice(idx, 1);
+    next.unshift(picked);
+    setUploadingGallery(true);
+    try {
+      await persistGalleryPhotos(next, '대표 사진이 변경되었습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '대표 사진 변경에 실패했습니다.');
+    } finally {
+      setUploadingGallery(false);
+    }
+  };
+
+  const handleRemoveGalleryPhoto = async (idx: number) => {
+    if (!dog || uploadingGallery) return;
+    const currentPhotos = getEffectivePhotos();
+    const next = currentPhotos.filter((_, i) => i !== idx);
+    setUploadingGallery(true);
+    try {
+      await persistGalleryPhotos(next, '사진이 삭제되었습니다.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '사진 삭제에 실패했습니다.');
+    } finally {
+      setUploadingGallery(false);
     }
   };
 
@@ -431,13 +525,20 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
     }
   };
 
-  const canEdit = perms.dog_edit;
+  const canEdit = Boolean(perms.dog_edit && dog?.status !== 'DECEASED');
+  const canManagePhotos = Boolean(perms.dog_photo && perms.dog_edit && dog?.status !== 'DECEASED');
   const canDeceased = user?.role === 'SUPER_ADMIN' || user?.role === 'SHELTER_ADMIN' || user?.role === 'SHELTER_MANAGER';
 
+  const galleryPhotos = getEffectivePhotos();
+  const resolvePhotoUrl = (raw?: string | null) => {
+    if (!raw) return null;
+    const url = raw.startsWith('http') ? raw : `${getUploadsBase()}${raw}`;
+    return photoCacheBust ? `${url}${url.includes('?') ? '&v=' : '?v='}${photoCacheBust}` : url;
+  };
+
   const rawPhoto = isEditing ? formData.photo : dog?.photo;
-  const photoUrl = rawPhoto
-    ? (rawPhoto.startsWith('http') ? rawPhoto : `${getUploadsBase()}${rawPhoto}`) + (photoCacheBust ? `?v=${photoCacheBust}` : '')
-    : null;
+  const photoUrl = resolvePhotoUrl(rawPhoto);
+  const activeLightboxUrl = lightboxPhotoSrc || photoUrl;
 
   if (!isOpen) return null;
 
@@ -458,7 +559,12 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-gray-100 border-2 border-white shadow-sm',
                     photoUrl && !isEditing ? 'cursor-zoom-in' : ''
                   )}
-                  onClick={() => photoUrl && !isEditing && setLightboxOpen(true)}
+                  onClick={() => {
+                    if (photoUrl && !isEditing) {
+                      setLightboxPhotoSrc(photoUrl);
+                      setLightboxOpen(true);
+                    }
+                  }}
                 >
                   {photoUrl ? (
                     <img src={photoUrl} alt={dog.name} className="w-full h-full object-cover" />
@@ -468,14 +574,16 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     </div>
                   )}
                 </div>
-                {photoUrl && !isEditing && perms.dog_photo && perms.dog_edit && (
+                {photoUrl && !isEditing && dog.photo?.startsWith('/uploads/') && dog.status !== 'DECEASED' && perms.dog_photo && perms.dog_edit && (
                   <button
                     type="button"
                     title="90° 회전"
                     aria-label="사진 90도 회전"
                     disabled={isRotating}
                     onClick={async () => {
-                      const filename = dog.photo?.split('/').pop();
+                      const filename = dog.photo?.startsWith('/uploads/')
+                        ? dog.photo.replace(/^\/uploads\//, '')
+                        : '';
                       if (!filename) return;
                       setIsRotating(true);
                       try {
@@ -504,16 +612,19 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               </div>
 
               {/* Lightbox (portaled to document.body so modal transform never clips it) */}
-              {lightboxOpen && photoUrl && typeof document !== 'undefined' && createPortal(
+              {lightboxOpen && activeLightboxUrl && typeof document !== 'undefined' && createPortal(
                 <div
                   role="dialog"
                   aria-modal="true"
                   aria-label="사진 크게 보기"
                   className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 p-4"
-                  onClick={() => setLightboxOpen(false)}
+                  onClick={() => {
+                    setLightboxOpen(false);
+                    setLightboxPhotoSrc(null);
+                  }}
                 >
                   <img
-                    src={photoUrl}
+                    src={activeLightboxUrl}
                     alt={dog.name}
                     className="max-w-[90vw] max-h-[85vh] object-contain rounded-xl shadow-2xl"
                     onClick={e => e.stopPropagation()}
@@ -522,7 +633,10 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
                     type="button"
                     aria-label="닫기"
                     className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-xl flex items-center justify-center"
-                    onClick={() => setLightboxOpen(false)}
+                    onClick={() => {
+                      setLightboxOpen(false);
+                      setLightboxPhotoSrc(null);
+                    }}
                   >
                     ✕
                   </button>
@@ -754,6 +868,127 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
             {/* Tab Contents */}
             {activeTab === 'basic' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                {/* 사진 갤러리 (최대 5장) — 콤팩트 1줄 배치 */}
+                <div className="sm:col-span-2 pb-2.5 border-b border-gray-100">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <h3 className="text-xs font-semibold text-gray-700">
+                      사진 갤러리 <span className="font-normal text-gray-400">({galleryPhotos.length}/5)</span>
+                    </h3>
+                    {canManagePhotos && galleryPhotos.length < 5 && (
+                      <label
+                        className={cn(
+                          'inline-flex items-center gap-1 px-2 py-1 rounded-md bg-korean-50 hover:bg-korean-100 text-korean-700 text-[11px] font-semibold transition-colors',
+                          uploadingGallery ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                        )}
+                      >
+                        {uploadingGallery ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                        <span>추가</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={uploadingGallery}
+                          onChange={handleGalleryUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0, 1, 2, 3, 4].map((slotIdx) => {
+                      const rawSrc = galleryPhotos[slotIdx];
+                      const resolvedSrc = resolvePhotoUrl(rawSrc);
+                      if (resolvedSrc) {
+                        return (
+                          <div
+                            key={`${rawSrc}-${slotIdx}`}
+                            className={cn(
+                              'relative h-14 sm:h-16 rounded-lg overflow-hidden border bg-gray-100 group',
+                              slotIdx === 0 ? 'border-korean-500 ring-1 ring-korean-200' : 'border-gray-200'
+                            )}
+                          >
+                            <img
+                              src={resolvedSrc}
+                              alt={`${dog.name} 사진 ${slotIdx + 1}`}
+                              onClick={() => {
+                                setLightboxPhotoSrc(resolvedSrc);
+                                setLightboxOpen(true);
+                              }}
+                              className="w-full h-full object-cover cursor-zoom-in"
+                            />
+                            {slotIdx === 0 ? (
+                              <span className="absolute bottom-0.5 left-0.5 inline-flex items-center px-1 py-px rounded bg-korean-600/95 text-white text-[9px] font-bold">
+                                대표
+                              </span>
+                            ) : canManagePhotos ? (
+                              <button
+                                type="button"
+                                disabled={uploadingGallery}
+                                onClick={() => handleSetCoverGalleryPhoto(slotIdx)}
+                                className="absolute bottom-0.5 left-0.5 px-1 py-px rounded bg-black/65 hover:bg-korean-600 text-white text-[9px] font-semibold transition-colors disabled:opacity-50"
+                              >
+                                대표
+                              </button>
+                            ) : null}
+                            {canManagePhotos && (
+                              <button
+                                type="button"
+                                aria-label="사진 삭제"
+                                disabled={uploadingGallery}
+                                onClick={() => handleRemoveGalleryPhoto(slotIdx)}
+                                className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 hover:bg-red-600 text-white flex items-center justify-center transition-colors disabled:opacity-50"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (canManagePhotos && slotIdx === galleryPhotos.length) {
+                        return (
+                          <label
+                            key={`add-slot-${slotIdx}`}
+                            className={cn(
+                              'h-14 sm:h-16 rounded-lg border border-dashed border-gray-300 hover:border-korean-400 hover:bg-korean-50/40 flex flex-col items-center justify-center gap-0.5 text-gray-400 hover:text-korean-600 transition-colors',
+                              uploadingGallery ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                            )}
+                          >
+                            {uploadingGallery ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Camera className="w-4 h-4" />
+                            )}
+                            <span className="text-[9px] font-semibold">추가</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              disabled={uploadingGallery}
+                              onChange={handleGalleryUpload}
+                              className="hidden"
+                            />
+                          </label>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={`empty-slot-${slotIdx}`}
+                          className="h-14 sm:h-16 rounded-lg border border-dashed border-gray-200/80 bg-gray-50/60 flex items-center justify-center text-gray-300 text-[10px]"
+                        >
+                          {slotIdx + 1}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <Input
                   label="이름"
                   value={isEditing ? (formData.name || '') : (dog.name || '')}
@@ -902,12 +1137,7 @@ export default function DogModal({ dogId, isOpen, onClose, onUpdate }: DogModalP
               <DogMedicalTab
                 dogId={dog.id}
                 records={dog.hospitalRecords || []}
-                canEdit={Boolean(
-                  perms.hospital_notes ||
-                    user?.role === 'SUPER_ADMIN' ||
-                    user?.role === 'SHELTER_ADMIN' ||
-                    user?.role === 'SHELTER_MANAGER'
-                )}
+                canEdit={Boolean(perms.hospital_notes && dog.status !== 'DECEASED')}
                 onChanged={() => {
                   loadDog();
                   onUpdate?.();

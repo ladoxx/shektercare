@@ -40,7 +40,7 @@ export default function SheltersPage() {
     try {
       const [shelterData, userData] = await Promise.all([
         sheltersApi.getAll(),
-        isAdmin ? usersApi.getAll() : Promise.resolve([]),
+        isAdmin ? usersApi.getAll().catch(() => []) : Promise.resolve([]),
       ]);
       const list = Array.isArray(shelterData) ? shelterData : (shelterData as any)?.shelters || [];
       const uList = Array.isArray(userData) ? userData : (userData as any)?.users || [];

@@ -259,11 +259,12 @@ async function compressImageForUpload(file: File): Promise<File> {
 
 // Upload
 export const uploadApi = {
-  uploadImage: async (file: File) => {
+  uploadImage: async (file: File, dogId?: string) => {
     const prepared = await compressImageForUpload(file);
     const formData = new FormData();
     formData.append('image', prepared, prepared.name || 'photo.jpg');
     return api.post('/upload/image', formData, {
+      params: dogId ? { dogId } : undefined,
       headers: { 'Content-Type': undefined },
     }).then(r => r.data);
   },
@@ -289,7 +290,11 @@ export const adoptPortalApi = {
   // Workspace (Auth required)
   getWorkspace: () => api.get('/adopt-portal/workspace').then(r => r.data),
   createAnimal: (data: any) => api.post('/adopt-portal/animals', data).then(r => r.data),
-  importDog: (dogId: string) => api.post('/adopt-portal/animals/import-dog', { dogId }).then(r => r.data),
+  importDog: (dogId: string, selectedPhotos?: string[]) =>
+    api.post('/adopt-portal/animals/import-dog', {
+      dogId,
+      ...(selectedPhotos ? { selectedPhotos } : {}),
+    }).then(r => r.data),
   updateAnimal: (id: string, data: any) => api.put(`/adopt-portal/animals/${id}`, data).then(r => r.data),
   deleteAnimal: (id: string) => api.delete(`/adopt-portal/animals/${id}`).then(r => r.data),
   updateApplication: (id: string, data: any) => api.put(`/adopt-portal/applications/${id}`, data).then(r => r.data),
@@ -311,7 +316,11 @@ export const sponsorPortalApi = {
   getSettings: () => api.get('/sponsor-portal/settings').then(r => r.data),
   updateSettings: (data: any) => api.put('/sponsor-portal/settings', data).then(r => r.data),
   createPost: (data: any) => api.post('/sponsor-portal/posts', data).then(r => r.data),
-  importDog: (dogId: string) => api.post('/sponsor-portal/posts/import-dog', { dogId }).then(r => r.data),
+  importDog: (dogId: string, selectedPhotos?: string[]) =>
+    api.post('/sponsor-portal/posts/import-dog', {
+      dogId,
+      ...(selectedPhotos ? { selectedPhotos } : {}),
+    }).then(r => r.data),
   updatePost: (id: string, data: any) => api.put(`/sponsor-portal/posts/${id}`, data).then(r => r.data),
   pinPost: (id: string) => api.put(`/sponsor-portal/posts/${id}/pin`).then(r => r.data),
   deletePost: (id: string) => api.delete(`/sponsor-portal/posts/${id}`).then(r => r.data),

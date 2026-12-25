@@ -121,6 +121,7 @@ model Dog {
   id                 String    @id @default(uuid())
   name               String
   photo              String?
+  photos             String    @default("[]")
   registrationNumber String?
   breed              String?
   gender             String    @default("MALE")
@@ -285,6 +286,7 @@ model AdoptAnimal {
   story      String   @default("")
   family     String   @default("")
   video      String   @default("")
+  videos     String   @default("[]")
   photos     String   @default("[]")
   adoptDate  String   @default("")
   adopter    String   @default("")
@@ -373,6 +375,7 @@ model SponsorPost {
   sponsorUrl  String   @default("")
   photos      String   @default("[]")
   videoUrl    String   @default("")
+  videos      String   @default("[]")
   videoType   String   @default("") // '' | 'youtube' | 'vimeo' | 'instagram' | 'upload'
   isVisible   Boolean  @default(true)
   order       Int      @default(0)

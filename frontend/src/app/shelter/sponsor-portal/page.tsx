@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowLeft,
+  Check,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -14,6 +16,7 @@ import {
   Film,
   HeartHandshake,
   ImagePlus,
+  Images,
   Loader2,
   PawPrint,
   Pin,
@@ -32,6 +35,16 @@ import { UserRole } from '@/types';
 import SponsorStatusTag, { SPONSOR_STATUSES } from '@/components/public/sponsor/SponsorStatusTag';
 import SponsorDetailView, { SponsorPostItem } from '@/components/public/sponsor/SponsorDetailView';
 
+const MAX_PHOTOS = 15;
+const MAX_VIDEOS = 2;
+
+function getDogGalleryPhotos(dog: any): string[] {
+  if (Array.isArray(dog?.photos) && dog.photos.length > 0) {
+    return dog.photos.filter(Boolean).slice(0, 5);
+  }
+  return dog?.photo ? [dog.photo] : [];
+}
+
 const EMPTY_FORM = {
   id: '',
   dogName: '',
@@ -47,6 +60,7 @@ const EMPTY_FORM = {
   sponsorUrl: '',
   photos: [] as string[],
   videoUrl: '',
+  videos: [''] as string[],
   isVisible: false,
   order: 0,
 };
@@ -109,7 +123,8 @@ export default function SponsorPortalAdminPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadingVideoSlot, setUploadingVideoSlot] = useState<number | null>(null);
+  const uploadingVideo = uploadingVideoSlot !== null;
 
   // Fullscreen draft/post preview
   const [previewPost, setPreviewPost] = useState<SponsorPostItem | null>(null);
@@ -121,6 +136,8 @@ export default function SponsorPortalAdminPage() {
   const [dogResults, setDogResults] = useState<any[]>([]);
   const [dogLoading, setDogLoading] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
+  const [pendingImportDog, setPendingImportDog] = useState<any | null>(null);
+  const [importSelectedPhotos, setImportSelectedPhotos] = useState<string[]>([]);
 
   const loadPosts = async () => {
     setLoading(true);
@@ -173,6 +190,8 @@ export default function SponsorPortalAdminPage() {
         setSettingsOpen(false);
       } else if (importOpen) {
         setImportOpen(false);
+        setPendingImportDog(null);
+        setImportSelectedPhotos([]);
       } else if (modalOpen) {
         setModalOpen(false);
       }
@@ -226,11 +245,17 @@ export default function SponsorPortalAdminPage() {
   const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all' || visibilityFilter !== 'all';
 
   const openCreate = () => {
-    setForm({ ...EMPTY_FORM });
+    setForm({ ...EMPTY_FORM, photos: [], videos: [''] });
     setModalOpen(true);
   };
 
   const openEdit = (post: SponsorPostItem) => {
+    const initialVideos =
+      Array.isArray(post.videos) && post.videos.length > 0
+        ? post.videos.filter(Boolean).slice(0, MAX_VIDEOS)
+        : post.videoUrl
+        ? [post.videoUrl]
+        : [];
     setForm({
       id: post.id,
       dogName: post.dogName,
@@ -245,7 +270,8 @@ export default function SponsorPortalAdminPage() {
       supportPlea: post.supportPlea,
       sponsorUrl: post.ownSponsorUrl ?? post.sponsorUrl ?? '',
       photos: post.photos || [],
-      videoUrl: post.videoUrl || '',
+      videoUrl: initialVideos[0] || '',
+      videos: initialVideos.length > 0 ? initialVideos : [''],
       isVisible: post.isVisible,
       order: post.order || 0,
     });
@@ -269,9 +295,9 @@ export default function SponsorPortalAdminPage() {
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    const remaining = Math.max(0, 12 - form.photos.length);
+    const remaining = Math.max(0, MAX_PHOTOS - form.photos.length);
     if (remaining === 0) {
-      toast.error('사진은 최대 12장까지 등록할 수 있습니다.');
+      toast.error(`사진은 최대 ${MAX_PHOTOS}장까지 등록할 수 있습니다.`);
       e.target.value = '';
       return;
     }
@@ -284,7 +310,7 @@ export default function SponsorPortalAdminPage() {
         if (res?.url) added.push(res.url);
       }
       if (added.length > 0) {
-        setForm((prev) => ({ ...prev, photos: [...prev.photos, ...added].slice(0, 12) }));
+        setForm((prev) => ({ ...prev, photos: [...prev.photos, ...added].slice(0, MAX_PHOTOS) }));
         toast.success(`${added.length}장의 사진이 업로드되었습니다.`);
       }
     } catch (err: any) {
@@ -295,7 +321,17 @@ export default function SponsorPortalAdminPage() {
     }
   };
 
-  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const updateVideoSlots = (updater: (prevSlots: string[]) => string[]) => {
+    setForm((prev) => {
+      const base = prev.videos && prev.videos.length > 0 ? prev.videos : [''];
+      const next = updater(base).slice(0, MAX_VIDEOS);
+      const normalized = next.length > 0 ? next : [''];
+      const firstValid = normalized.map((v) => v.trim()).find(Boolean) || '';
+      return { ...prev, videos: normalized, videoUrl: firstValid };
+    });
+  };
+
+  const handleVideoUpload = async (slotIdx: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 20 * 1024 * 1024) {
@@ -303,17 +339,21 @@ export default function SponsorPortalAdminPage() {
       e.target.value = '';
       return;
     }
-    setUploadingVideo(true);
+    setUploadingVideoSlot(slotIdx);
     try {
       const res = await sponsorPortalApi.uploadMedia(file);
       if (res?.url) {
-        setForm((prev) => ({ ...prev, videoUrl: res.url }));
-        toast.success('구조 영상이 업로드되었습니다.');
+        updateVideoSlots((prev) => {
+          const next = [...prev];
+          next[slotIdx] = res.url;
+          return next;
+        });
+        toast.success(`구조 영상 ${slotIdx + 1}이(가) 업로드되었습니다.`);
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.error || '영상 업로드에 실패했습니다.');
     } finally {
-      setUploadingVideo(false);
+      setUploadingVideoSlot(null);
       e.target.value = '';
     }
   };
@@ -323,8 +363,16 @@ export default function SponsorPortalAdminPage() {
       toast.error('아이 이름 또는 제목을 입력해 주세요.');
       return;
     }
-    const payload =
-      typeof overrideVisible === 'boolean' ? { ...form, isVisible: overrideVisible } : form;
+    const cleanedVideos = (form.videos || [])
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .slice(0, MAX_VIDEOS);
+    const payload = {
+      ...form,
+      videos: cleanedVideos,
+      videoUrl: cleanedVideos[0] || '',
+      ...(typeof overrideVisible === 'boolean' ? { isVisible: overrideVisible } : {}),
+    };
     setSaving(true);
     try {
       if (payload.id) {
@@ -437,16 +485,24 @@ export default function SponsorPortalAdminPage() {
 
   const openImportModal = () => {
     setImportOpen(true);
+    setPendingImportDog(null);
+    setImportSelectedPhotos([]);
     setDogSearch('');
     searchShelterDogs('');
   };
 
-  const handleImportDog = async (dogId: string) => {
+  const closeImportModal = () => {
+    setImportOpen(false);
+    setPendingImportDog(null);
+    setImportSelectedPhotos([]);
+  };
+
+  const executeImportDog = async (dogId: string, selectedPhotos?: string[]) => {
     setImportingId(dogId);
     try {
-      const res = await sponsorPortalApi.importDog(dogId);
+      const res = await sponsorPortalApi.importDog(dogId, selectedPhotos);
       toast.success('비공개 초안으로 불러왔습니다. 이야기를 다듬어 공개해 주세요.');
-      setImportOpen(false);
+      closeImportModal();
       await loadPosts();
       if (res?.post) openEdit(res.post);
     } catch (err: any) {
@@ -454,6 +510,22 @@ export default function SponsorPortalAdminPage() {
     } finally {
       setImportingId(null);
     }
+  };
+
+  const handleStartImportDog = (dog: any) => {
+    const photos = getDogGalleryPhotos(dog);
+    if (photos.length > 0) {
+      setPendingImportDog(dog);
+      setImportSelectedPhotos(photos);
+    } else {
+      executeImportDog(dog.id, []);
+    }
+  };
+
+  const toggleImportPhoto = (url: string) => {
+    setImportSelectedPhotos((prev) =>
+      prev.includes(url) ? prev.filter((item) => item !== url) : [...prev, url]
+    );
   };
 
   if (!canView) {
@@ -667,9 +739,12 @@ export default function SponsorPortalAdminPage() {
                       {post.isVisible ? '공개 중' : '비공개'}
                     </span>
                   </div>
-                  {post.videoUrl && (
+                  {((Array.isArray(post.videos) && post.videos.filter(Boolean).length > 0) || post.videoUrl) && (
                     <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                      <Film className="w-3 h-3" /> 영상
+                      <Film className="w-3 h-3" />
+                      {Array.isArray(post.videos) && post.videos.filter(Boolean).length > 1
+                        ? `영상 ${post.videos.filter(Boolean).length}`
+                        : '영상'}
                     </span>
                   )}
                 </div>
@@ -1042,7 +1117,7 @@ export default function SponsorPortalAdminPage() {
                 <div className="flex items-center justify-between mb-1.5">
                   <div>
                     <label className="text-xs font-semibold text-gray-700">
-                      사진 ({form.photos.length} / 12)
+                      사진 ({form.photos.length} / {MAX_PHOTOS}장)
                     </label>
                     <p className="text-[11px] text-gray-400">
                       첫 번째 사진이 대표 이미지로 표시됩니다. 썸네일의 &ldquo;대표&rdquo; 버튼으로 변경할 수 있습니다.
@@ -1050,7 +1125,7 @@ export default function SponsorPortalAdminPage() {
                   </div>
                   <label
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-[#2d3082] flex-shrink-0 ${
-                      uploadingPhoto || uploadingVideo || form.photos.length >= 12
+                      uploadingPhoto || uploadingVideo || form.photos.length >= MAX_PHOTOS
                         ? 'opacity-50 pointer-events-none'
                         : 'cursor-pointer'
                     }`}
@@ -1061,7 +1136,7 @@ export default function SponsorPortalAdminPage() {
                       type="file"
                       accept="image/*"
                       multiple
-                      disabled={uploadingPhoto || uploadingVideo || form.photos.length >= 12}
+                      disabled={uploadingPhoto || uploadingVideo || form.photos.length >= MAX_PHOTOS}
                       onChange={handlePhotoUpload}
                       className="hidden"
                     />
@@ -1118,45 +1193,80 @@ export default function SponsorPortalAdminPage() {
                 )}
               </div>
 
-              {/* Video */}
-              <div className="space-y-2 p-3.5 rounded-xl bg-gray-50 border border-gray-200/80">
+              {/* Videos (up to 2) */}
+              <div className="space-y-3 p-3.5 rounded-xl bg-gray-50 border border-gray-200/80">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label className="text-xs font-semibold text-gray-700">구조 영상 (YouTube/Instagram 링크 또는 MP4 업로드)</label>
-                  <label
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-xs font-semibold text-gray-700 ${
-                      uploadingPhoto || uploadingVideo ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-                    }`}
-                  >
-                    {uploadingVideo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    <span>MP4 업로드 (최대 20MB)</span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      disabled={uploadingPhoto || uploadingVideo}
-                      onChange={handleVideoUpload}
-                      className="hidden"
-                    />
+                  <label className="text-xs font-semibold text-gray-700">
+                    구조 영상 (최대 {MAX_VIDEOS}개 · YouTube/Vimeo/Instagram 링크 또는 MP4 업로드)
                   </label>
-                </div>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={form.videoUrl}
-                    onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
-                    placeholder="https://youtu.be/... 또는 업로드된 영상 경로"
-                    className="w-full border border-gray-300 bg-white rounded-xl pl-3 pr-8 py-2 text-sm"
-                  />
-                  {form.videoUrl && (
+                  {(form.videos?.length || 1) < MAX_VIDEOS && (
                     <button
                       type="button"
-                      onClick={() => setForm({ ...form, videoUrl: '' })}
-                      aria-label="영상 경로 지우기"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                      onClick={() => updateVideoSlots((prev) => [...prev, ''])}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#2d3082] text-xs font-semibold transition-colors"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>영상 추가</span>
                     </button>
                   )}
                 </div>
+
+                <div className="space-y-2.5">
+                  {(form.videos && form.videos.length > 0 ? form.videos : ['']).map((vidUrl, slotIdx) => (
+                    <div key={slotIdx} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-gray-600">영상 {slotIdx + 1}</span>
+                        <label
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-[11px] font-semibold text-gray-700 ${
+                            uploadingPhoto || uploadingVideo ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                          }`}
+                        >
+                          {uploadingVideoSlot === slotIdx ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Upload className="w-3 h-3" />
+                          )}
+                          <span>MP4 업로드 (최대 20MB)</span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            disabled={uploadingPhoto || uploadingVideo}
+                            onChange={(e) => handleVideoUpload(slotIdx, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={vidUrl}
+                          onChange={(e) =>
+                            updateVideoSlots((prev) => {
+                              const next = [...prev];
+                              next[slotIdx] = e.target.value;
+                              return next;
+                            })
+                          }
+                          placeholder="https://youtu.be/... 또는 업로드된 영상 경로"
+                          className="w-full border border-gray-300 bg-white rounded-xl pl-3 pr-8 py-2 text-sm"
+                        />
+                        {(vidUrl || (form.videos?.length || 0) > 1) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateVideoSlots((prev) => prev.filter((_, i) => i !== slotIdx))
+                            }
+                            aria-label={`영상 ${slotIdx + 1} 삭제`}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <p className="text-[11px] text-gray-500">
                   모바일·브라우저에서 원활한 재생을 위해 <span className="font-semibold text-gray-700">.mp4 (H.264)</span> 형식을 권장합니다.
                 </p>
@@ -1193,14 +1303,19 @@ export default function SponsorPortalAdminPage() {
             <div className="sticky bottom-0 z-10 bg-white border-t border-gray-100 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const previewVideos = (form.videos || [])
+                    .map((v) => sanitizePreviewVideoUrl(v))
+                    .filter(Boolean)
+                    .slice(0, MAX_VIDEOS);
                   setPreviewPost({
                     ...form,
                     id: form.id || 'preview',
-                    videoUrl: sanitizePreviewVideoUrl(form.videoUrl),
+                    videos: previewVideos,
+                    videoUrl: previewVideos[0] || sanitizePreviewVideoUrl(form.videoUrl),
                     sponsorUrl: form.sponsorUrl.trim() || savedSettings.defaultSponsorUrl || '',
-                  })
-                }
+                  });
+                }}
                 className="px-3.5 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -1249,6 +1364,9 @@ export default function SponsorPortalAdminPage() {
           <SponsorDetailView
             post={{
               ...previewPost,
+              videos: Array.isArray(previewPost.videos)
+                ? previewPost.videos.map((v) => sanitizePreviewVideoUrl(v)).filter(Boolean)
+                : undefined,
               videoUrl: sanitizePreviewVideoUrl(previewPost.videoUrl),
             }}
             portalSettings={savedSettings}
@@ -1259,83 +1377,191 @@ export default function SponsorPortalAdminPage() {
         </div>
       )}
 
-      {/* Import Shelter Dog Modal (with Duplicate Guard Badge) */}
+      {/* Import Shelter Dog Modal (with Duplicate Guard Badge + Photo Picker Step) */}
       {importOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[82vh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-bold text-gray-900">보호소 강아지 불러오기</h2>
+              <h2 className="font-bold text-gray-900">
+                {pendingImportDog ? `${pendingImportDog.name} — 가져올 사진 선택` : '보호소 강아지 불러오기'}
+              </h2>
               <button
                 type="button"
-                onClick={() => setImportOpen(false)}
+                onClick={closeImportModal}
                 className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 border-b border-gray-100">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={dogSearch}
-                  onChange={(e) => setDogSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && searchShelterDogs(dogSearch)}
-                  placeholder="강아지 이름 검색..."
-                  className="flex-1 border border-gray-300 rounded-xl px-3 py-2 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => searchShelterDogs(dogSearch)}
-                  className="px-4 py-2 rounded-xl bg-[#2d3082] text-white text-xs font-bold"
-                >
-                  검색
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-100 p-2">
-              {dogLoading ? (
-                <div className="py-10 text-center text-xs text-gray-400">검색 중...</div>
-              ) : dogResults.length === 0 ? (
-                <div className="py-10 text-center text-xs text-gray-400">검색 결과가 없습니다.</div>
-              ) : (
-                dogResults.map((d) => {
-                  const already = importedDogIds.has(d.id);
-                  return (
-                    <div key={d.id} className="p-2.5 flex items-center gap-3 hover:bg-gray-50 rounded-xl">
-                      <div className="w-11 h-11 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
-                        {d.photo ? (
-                          <img src={d.photo} alt={d.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-gray-300">
-                            <PawPrint className="w-4 h-4" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-gray-900 truncate">{d.name}</p>
-                        <p className="text-xs text-gray-500 truncate">
-                          {d.shelter?.name || '-'} · {d.breed || '믹스견'}
-                        </p>
-                      </div>
-                      {already ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-500">
-                          이미 등록됨
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={importingId === d.id}
-                          onClick={() => handleImportDog(d.id)}
-                          className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-[#2d3082] disabled:opacity-50"
-                        >
-                          {importingId === d.id ? '불러오는 중...' : '불러오기'}
-                        </button>
-                      )}
+
+            {pendingImportDog ? (() => {
+              const dogPhotos = getDogGalleryPhotos(pendingImportDog);
+              const allSelected =
+                dogPhotos.length > 0 && importSelectedPhotos.length === dogPhotos.length;
+              return (
+                <div className="p-5 space-y-4 overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200/80 rounded-xl px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-gray-900 truncate">{pendingImportDog.name}</p>
+                      <p className="text-xs text-gray-500">
+                        대모·대부 이야기에 가져올 사진을 선택하세요 ({importSelectedPhotos.length} / {dogPhotos.length}장)
+                      </p>
                     </div>
-                  );
-                })
-              )}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => setImportSelectedPhotos(allSelected ? [] : dogPhotos)}
+                      className="text-xs font-bold text-[#2d3082] hover:underline whitespace-nowrap flex-shrink-0"
+                    >
+                      {allSelected ? '전체 해제' : '전체 선택'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                    {dogPhotos.map((url, idx) => {
+                      const selIdx = importSelectedPhotos.indexOf(url);
+                      const isSelected = selIdx !== -1;
+                      return (
+                        <button
+                          key={`${url}-${idx}`}
+                          type="button"
+                          onClick={() => toggleImportPhoto(url)}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all text-left ${
+                            isSelected
+                              ? 'border-[#2d3082] ring-2 ring-[#2d3082]/25'
+                              : 'border-gray-200 opacity-55 hover:opacity-85'
+                          }`}
+                        >
+                          <img src={url} alt={`${pendingImportDog.name} 사진 ${idx + 1}`} className="w-full h-full object-cover" />
+                          <span
+                            className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
+                              isSelected
+                                ? 'bg-[#2d3082] text-white'
+                                : 'bg-black/45 text-white/70 border border-white/60'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                          {selIdx === 0 && (
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#2d3082] text-white text-[10px] font-bold shadow-sm">
+                              대표
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
+                    <button
+                      type="button"
+                      disabled={importingId === pendingImportDog.id}
+                      onClick={() => {
+                        setPendingImportDog(null);
+                        setImportSelectedPhotos([]);
+                      }}
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>뒤로</span>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={importingId === pendingImportDog.id}
+                        onClick={() => executeImportDog(pendingImportDog.id, [])}
+                        className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      >
+                        사진 없이 불러오기
+                      </button>
+                      <button
+                        type="button"
+                        disabled={importingId === pendingImportDog.id || importSelectedPhotos.length === 0}
+                        onClick={() => executeImportDog(pendingImportDog.id, importSelectedPhotos)}
+                        className="px-4 py-2 rounded-xl bg-[#2d3082] hover:bg-[#24266b] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {importingId === pendingImportDog.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>선택한 사진으로 불러오기 ({importSelectedPhotos.length}장)</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })() : (
+              <>
+                <div className="p-4 border-b border-gray-100">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={dogSearch}
+                      onChange={(e) => setDogSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && searchShelterDogs(dogSearch)}
+                      placeholder="강아지 이름 검색..."
+                      className="flex-1 border border-gray-300 rounded-xl px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => searchShelterDogs(dogSearch)}
+                      className="px-4 py-2 rounded-xl bg-[#2d3082] text-white text-xs font-bold"
+                    >
+                      검색
+                    </button>
+                  </div>
+                </div>
+                <div className="flex-1 overflow-y-auto divide-y divide-gray-100 p-2">
+                  {dogLoading ? (
+                    <div className="py-10 text-center text-xs text-gray-400">검색 중...</div>
+                  ) : dogResults.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-gray-400">검색 결과가 없습니다.</div>
+                  ) : (
+                    dogResults.map((d) => {
+                      const already = importedDogIds.has(d.id);
+                      const dogPhotos = getDogGalleryPhotos(d);
+                      return (
+                        <div key={d.id} className="p-2.5 flex items-center gap-3 hover:bg-gray-50 rounded-xl">
+                          <div className="w-11 h-11 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
+                            {dogPhotos[0] ? (
+                              <img src={dogPhotos[0]} alt={d.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-gray-300">
+                                <PawPrint className="w-4 h-4" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="text-sm font-bold text-gray-900 truncate">{d.name}</p>
+                              {dogPhotos.length > 0 && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 text-[10px] font-semibold flex-shrink-0">
+                                  <Images className="w-2.5 h-2.5" />
+                                  {dogPhotos.length}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-gray-500 truncate">
+                              {d.shelter?.name || '-'} · {d.breed || '믹스견'}
+                            </p>
+                          </div>
+                          {already ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-500">
+                              이미 등록됨
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={importingId === d.id}
+                              onClick={() => handleStartImportDog(d)}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-[#2d3082] disabled:opacity-50"
+                            >
+                              {importingId === d.id ? '불러오는 중...' : '불러오기'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

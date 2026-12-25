@@ -35,6 +35,10 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       res.status(400).json({ error: '이메일과 비밀번호를 입력해주세요.' });
       return;
     }
+    if (typeof password !== 'string' || password.length > 128) {
+      res.status(400).json({ error: '비밀번호 형식이 올바르지 않습니다.' });
+      return;
+    }
 
     const normalizedEmail = String(email).trim().toLowerCase();
 
@@ -182,7 +186,9 @@ router.post('/forgot-password', async (req: Request, res: Response): Promise<voi
         .replace(/\{\{name\}\}/g, escapeHtml(user.name))
         .replace(/\{\{resetLink\}\}/g, escapeHtml(resetLink));
 
-      await sendMail({ to: normalizedEmail, subject, html });
+      sendMail({ to: normalizedEmail, subject, html }).catch((e) => {
+        console.error('Forgot password mail error:', e);
+      });
     }
 
     res.json({ message: '이메일을 확인해주세요. 계정이 존재하면 재설정 링크가 발송됩니다.' });
@@ -200,14 +206,23 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
       res.status(400).json({ error: '토큰과 새 비밀번호를 입력해주세요.' });
       return;
     }
-    if (password.length < 8) {
-      res.status(400).json({ error: '비밀번호는 최소 8자 이상이어야 합니다.' });
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: '비밀번호는 8자 이상 128자 이하여야 합니다.' });
       return;
     }
 
     const tokenHash = hashResetToken(String(token));
     const resetToken = await (prisma as any).passwordResetToken.findUnique({ where: { token: tokenHash } });
     if (!resetToken) {
+      res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
+      return;
+    }
+
+    const targetUser = await prisma.user.findUnique({
+      where: { id: resetToken.userId },
+      select: { id: true, isActive: true },
+    });
+    if (!targetUser || !targetUser.isActive) {
       res.status(400).json({ error: '유효하지 않거나 만료된 링크입니다.' });
       return;
     }
@@ -222,7 +237,7 @@ router.post('/reset-password', async (req: Request, res: Response): Promise<void
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    await prisma.user.update({ where: { id: resetToken.userId }, data: { password: hashedPassword } });
+    await prisma.user.update({ where: { id: targetUser.id }, data: { password: hashedPassword } });
 
     res.json({ message: '비밀번호가 성공적으로 변경되었습니다.' });
   } catch (error) {
@@ -274,8 +289,12 @@ router.put('/change-password', authenticateToken, async (req: AuthRequest, res: 
       res.status(400).json({ error: '현재 비밀번호와 새 비밀번호를 입력해주세요.' });
       return;
     }
-    if (newPassword.length < 8) {
-      res.status(400).json({ error: '새 비밀번호는 최소 8자 이상이어야 합니다.' });
+    if (typeof currentPassword !== 'string' || currentPassword.length > 128) {
+      res.status(400).json({ error: '현재 비밀번호 형식이 올바르지 않습니다.' });
+      return;
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: '새 비밀번호는 8자 이상 128자 이하여야 합니다.' });
       return;
     }
 

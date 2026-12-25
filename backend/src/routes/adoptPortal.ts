@@ -12,6 +12,24 @@ const prisma = new PrismaClient();
 
 const isScoped = (role?: string) => role === UserRole.SHELTER_MANAGER || role === UserRole.STAFF;
 
+async function canScopedUserAccessAnimal(
+  req: AuthRequest,
+  animalId: string | null | undefined
+): Promise<boolean> {
+  if (!isScoped(req.user?.role)) return true;
+  if (!req.user?.shelterId || !animalId) return false;
+  const animal = await prisma.adoptAnimal.findUnique({
+    where: { id: animalId },
+    select: { dogId: true },
+  });
+  if (!animal?.dogId) return false;
+  const dog = await prisma.dog.findUnique({
+    where: { id: animal.dogId },
+    select: { shelterId: true },
+  });
+  return Boolean(dog && dog.shelterId === req.user.shelterId);
+}
+
 const ALLOWED_APP_STATUSES = new Set([
   '신규 접수',
   '전화상담 중',
@@ -81,10 +99,28 @@ function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+function parseDogPhotos(raw: string | null | undefined, fallbackPhoto?: string | null): string[] {
+  const parsed = safeJson<unknown[]>(raw, []);
+  const clean = Array.from(
+    new Set((Array.isArray(parsed) ? parsed : []).map((u) => sanitizeUrl(u)).filter(Boolean))
+  ).slice(0, 15);
+  if (clean.length === 0 && fallbackPhoto) {
+    const fb = sanitizeUrl(fallbackPhoto);
+    if (fb) return [fb];
+  }
+  return clean;
+}
+
 function formatAnimal(a: any) {
+  const parsedVideos = safeJson<string[]>(a.videos, a.video ? [a.video] : []);
+  const videos = Array.isArray(parsedVideos) && parsedVideos.length > 0
+    ? parsedVideos
+    : (a.video ? [a.video] : []);
   return {
     ...a,
     photos: safeJson<string[]>(a.photos, []),
+    videos,
+    video: videos[0] || a.video || '',
   };
 }
 
@@ -320,16 +356,39 @@ router.post(
   checkPermission('adopt_portal_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, photos, dogId } = req.body;
+      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, videos, photos, dogId } = req.body;
       if (!name || !String(name).trim()) {
         res.status(400).json({ error: '동물 이름은 필수입니다.' });
         return;
       }
 
+      const cleanDogId = typeof dogId === 'string' && dogId.trim() ? dogId.trim() : null;
+      if (isScoped(req.user?.role)) {
+        if (!req.user?.shelterId) {
+          res.status(403).json({ error: '담당 보호소 정보가 없어 등록할 수 없습니다.' });
+          return;
+        }
+        if (cleanDogId) {
+          const linkedDog = await prisma.dog.findUnique({
+            where: { id: cleanDogId },
+            select: { shelterId: true },
+          });
+          if (!linkedDog || linkedDog.shelterId !== req.user.shelterId) {
+            res.status(403).json({ error: '자신의 보호소 강아지만 연결할 수 있습니다.' });
+            return;
+          }
+        }
+      }
+
+      const rawVideos = Array.isArray(videos) ? videos : (video ? [video] : []);
+      const cleanVideos = Array.from(
+        new Set(rawVideos.map((u: unknown) => sanitizeUrl(u)).filter(Boolean))
+      ).slice(0, 2);
+
       const created = await prisma.adoptAnimal.create({
         data: {
           id: uuidv4(),
-          dogId: dogId || null,
+          dogId: cleanDogId,
           name: String(name).trim(),
           species: species || '강아지',
           sex: sex || '확인 필요',
@@ -341,9 +400,10 @@ router.post(
           health: health || '',
           story: story || '',
           family: family || '',
-          video: sanitizeUrl(video),
+          video: cleanVideos[0] || '',
+          videos: JSON.stringify(cleanVideos),
           photos: JSON.stringify(
-            (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 12)
+            (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 15)
           ),
         },
       });
@@ -362,15 +422,9 @@ router.post(
   checkPermission('adopt_portal_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const { dogId } = req.body;
+      const { dogId, selectedPhotos } = req.body;
       if (!dogId) {
         res.status(400).json({ error: '강아지 ID가 필요합니다.' });
-        return;
-      }
-
-      const existing = await prisma.adoptAnimal.findFirst({ where: { dogId } });
-      if (existing) {
-        res.status(409).json({ error: `"${existing.name}"은(는) 이미 입양 포털에 등록되어 있습니다.` });
         return;
       }
 
@@ -386,6 +440,13 @@ router.post(
         res.status(403).json({ error: '자신의 보호소 강아지만 가져올 수 있습니다.' });
         return;
       }
+
+      const existing = await prisma.adoptAnimal.findFirst({ where: { dogId } });
+      if (existing) {
+        res.status(409).json({ error: `"${existing.name}"은(는) 이미 입양 포털에 등록되어 있습니다.` });
+        return;
+      }
+
       if (dog.status === 'ADOPTED' || dog.status === 'DECEASED') {
         res.status(400).json({ error: '입양 완료되었거나 사망 처리된 강아지는 공개 포털로 가져올 수 없습니다.' });
         return;
@@ -396,6 +457,18 @@ router.post(
         dog.vaccineStatus ? `예방접종: ${dog.vaccineStatus}` : null,
         dog.healthStatus ? `건강상태: ${dog.healthStatus}` : null,
       ].filter(Boolean);
+
+      const dogPhotos = parseDogPhotos(dog.photos, dog.photo);
+      const allowedSet = new Set(dogPhotos);
+      const importedPhotos = Array.isArray(selectedPhotos)
+        ? Array.from(
+            new Set(
+              selectedPhotos
+                .map((u: unknown) => sanitizeUrl(u))
+                .filter((u): u is string => Boolean(u) && allowedSet.has(u))
+            )
+          ).slice(0, 15)
+        : dogPhotos;
 
       const created = await prisma.adoptAnimal.create({
         data: {
@@ -413,7 +486,8 @@ router.post(
           story: dog.notes || `${dog.shelter?.name || '보호소'}에서 보호 중인 아이입니다.`,
           family: '아이의 속도에 맞춰 천천히 기다려줄 가족을 기다려요.',
           video: '',
-          photos: JSON.stringify(dog.photo ? [dog.photo] : []),
+          videos: '[]',
+          photos: JSON.stringify(importedPhotos),
         },
       });
 
@@ -432,7 +506,49 @@ router.put(
   checkPermission('adopt_portal_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, photos } = req.body;
+      const existingAnimal = await prisma.adoptAnimal.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, dogId: true },
+      });
+      if (!existingAnimal) {
+        res.status(404).json({ error: '동물을 찾을 수 없습니다.' });
+        return;
+      }
+      if (isScoped(req.user?.role)) {
+        if (!req.user?.shelterId || !existingAnimal.dogId) {
+          res.status(403).json({ error: '담당 보호소의 동물만 수정할 수 있습니다.' });
+          return;
+        }
+        const linkedDog = await prisma.dog.findUnique({
+          where: { id: existingAnimal.dogId },
+          select: { shelterId: true },
+        });
+        if (!linkedDog || linkedDog.shelterId !== req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소의 동물만 수정할 수 있습니다.' });
+          return;
+        }
+      }
+
+      const { name, species, sex, age, weight, status, lead, traits, health, story, family, video, videos, photos } = req.body;
+
+      let videoFields: { video?: string; videos?: string } = {};
+      if (videos !== undefined) {
+        const cleanVideos = Array.from(
+          new Set((Array.isArray(videos) ? videos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean))
+        ).slice(0, 2);
+        videoFields = {
+          videos: JSON.stringify(cleanVideos),
+          video: cleanVideos[0] || '',
+        };
+      } else if (video !== undefined) {
+        const cleanVideo = sanitizeUrl(video);
+        const cleanVideos = cleanVideo ? [cleanVideo] : [];
+        videoFields = {
+          videos: JSON.stringify(cleanVideos),
+          video: cleanVideo,
+        };
+      }
+
       const updated = await prisma.adoptAnimal.update({
         where: { id: req.params.id },
         data: {
@@ -447,10 +563,10 @@ router.put(
           ...(health !== undefined && { health }),
           ...(story !== undefined && { story }),
           ...(family !== undefined && { family }),
-          ...(video !== undefined && { video: sanitizeUrl(video) }),
+          ...videoFields,
           ...(photos !== undefined && {
             photos: JSON.stringify(
-              (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 12)
+              (Array.isArray(photos) ? photos : []).map((u: unknown) => sanitizeUrl(u)).filter(Boolean).slice(0, 15)
             ),
           }),
         },
@@ -518,6 +634,10 @@ router.put(
       const existing = await prisma.adoptApplication.findUnique({ where: { id: req.params.id } });
       if (!existing) {
         res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+      if (!(await canScopedUserAccessAnimal(req, existing.animalId))) {
+        res.status(403).json({ error: '담당 보호소의 신청서만 수정할 수 있습니다.' });
         return;
       }
 
@@ -627,12 +747,16 @@ router.post(
         return;
       }
 
-      if (isScoped(req.user?.role) && animal.dogId) {
+      if (isScoped(req.user?.role)) {
+        if (!req.user?.shelterId || !animal.dogId) {
+          res.status(403).json({ error: '담당 보호소의 동물만 인계 완료 처리할 수 있습니다.' });
+          return;
+        }
         const targetDog = await prisma.dog.findUnique({
           where: { id: animal.dogId },
           select: { shelterId: true },
         });
-        if (!targetDog || !req.user?.shelterId || targetDog.shelterId !== req.user.shelterId) {
+        if (!targetDog || targetDog.shelterId !== req.user.shelterId) {
           res.status(403).json({ error: '담당 보호소의 동물만 인계 완료 처리할 수 있습니다.' });
           return;
         }
@@ -1027,6 +1151,10 @@ router.get(
       });
       if (!appRecord) {
         res.status(404).json({ error: '신청서를 찾을 수 없습니다.' });
+        return;
+      }
+      if (!(await canScopedUserAccessAnimal(req, appRecord.animalId))) {
+        res.status(403).json({ error: '담당 보호소의 신청서만 다운로드할 수 있습니다.' });
         return;
       }
 

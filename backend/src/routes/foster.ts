@@ -13,16 +13,10 @@ const prisma = new PrismaClient();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const uploadsDir = path.join(__dirname, '..', '..', 'uploads', 'foster');
+const uploadsBaseDir = path.join(__dirname, '..', '..', 'uploads');
+const uploadsDir = path.join(uploadsBaseDir, 'foster');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadsDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${uuidv4()}${ext}`);
-  },
-});
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg', 'image/png', 'image/webp', 'image/gif',
@@ -32,7 +26,7 @@ const ALLOWED_MIME_TYPES = new Set([
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.doc', '.docx']);
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -147,7 +141,7 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       }),
       prisma.dog.update({
         where: { id: dogId },
-        data: { status: 'FOSTER', cageId: null },
+        data: { status: 'FOSTER', isHospital: false, cageId: null },
       }),
       prisma.dogStatusLog.create({
         data: {
@@ -275,28 +269,37 @@ router.post('/:id/documents', authenticateToken,
   requireRole(UserRole.SUPER_ADMIN, UserRole.SHELTER_ADMIN, UserRole.SHELTER_MANAGER, UserRole.ADOPTION_TEAM),
   upload.single('file'),
   async (req: AuthRequest, res: Response): Promise<void> => {
+    let writtenFilePath: string | null = null;
     try {
       const record = await prisma.fosterRecord.findUnique({ where: { id: req.params.id }, include: { dog: { select: { shelterId: true } } } });
       if (!record) {
-        if (req.file && fs.existsSync(req.file.path)) {
-          try { fs.unlinkSync(req.file.path); } catch {}
-        }
         res.status(404).json({ error: '기록을 찾을 수 없습니다.' });
         return;
       }
       if (req.user?.role === UserRole.SHELTER_MANAGER) {
         if (!req.user.shelterId || record.dog.shelterId !== req.user.shelterId) {
-          if (req.file && fs.existsSync(req.file.path)) {
-            try { fs.unlinkSync(req.file.path); } catch {}
-          }
           res.status(403).json({ error: '담당 보호소의 임시 보호 기록에만 문서를 업로드할 수 있습니다.' });
           return;
         }
       }
-      if (!req.file) { res.status(400).json({ error: '파일이 없습니다.' }); return; }
+      if (!req.file || !req.file.buffer) { res.status(400).json({ error: '파일이 없습니다.' }); return; }
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(record.dogId)) {
+        res.status(400).json({ error: '잘못된 강아지 ID입니다.' });
+        return;
+      }
+
+      const ext = path.extname(req.file.originalname).toLowerCase();
+      const filename = `${uuidv4()}${ext}`;
+      const dogFosterDir = path.join(uploadsBaseDir, 'dogs', record.dogId, 'foster');
+      if (!fs.existsSync(dogFosterDir)) {
+        fs.mkdirSync(dogFosterDir, { recursive: true });
+      }
+      const destPath = path.join(dogFosterDir, filename);
+      fs.writeFileSync(destPath, req.file.buffer);
+      writtenFilePath = destPath;
 
       const docs = JSON.parse(record.documents || '[]');
-      const fileUrl = `/uploads/foster/${req.file.filename}`;
+      const fileUrl = `/uploads/dogs/${record.dogId}/foster/${filename}`;
       const decodedOriginalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
       const newDoc = {
         id: uuidv4(),
@@ -314,6 +317,9 @@ router.post('/:id/documents', authenticateToken,
 
       res.json({ document: newDoc });
     } catch (error) {
+      if (writtenFilePath && fs.existsSync(writtenFilePath)) {
+        try { fs.unlinkSync(writtenFilePath); } catch {}
+      }
       console.error('Document upload error:', error);
       res.status(500).json({ error: '업로드 실패' });
     }
@@ -336,11 +342,30 @@ router.delete('/:id/documents/:docId', authenticateToken,
 
       const docs = JSON.parse(record.documents || '[]');
       const doc = docs.find((d: any) => d.id === req.params.docId);
-      if (doc) {
-        // path.basename prevents path traversal attacks (e.g. ../../etc/passwd)
-        const safeFilename = path.basename(doc.url);
-        const filePath = path.join(uploadsDir, safeFilename);
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      if (doc && typeof doc.url === 'string') {
+        const dogFosterDir = path.join(uploadsBaseDir, 'dogs', record.dogId, 'foster');
+        let targetDir: string | null = null;
+        if (doc.url.startsWith('/uploads/foster/')) {
+          targetDir = uploadsDir;
+        } else if (doc.url.startsWith(`/uploads/dogs/${record.dogId}/foster/`)) {
+          targetDir = dogFosterDir;
+        }
+        if (targetDir && fs.existsSync(targetDir)) {
+          // path.basename + realpath prevents path traversal attacks
+          const safeFilename = path.basename(doc.url);
+          const filePath = path.join(targetDir, safeFilename);
+          if (fs.existsSync(filePath)) {
+            const realUploadsBase = fs.realpathSync(uploadsBaseDir);
+            const realTargetDir = fs.realpathSync(targetDir);
+            const realFile = fs.realpathSync(filePath);
+            if (
+              realFile.startsWith(realUploadsBase + path.sep) &&
+              realFile.startsWith(realTargetDir + path.sep)
+            ) {
+              fs.unlinkSync(realFile);
+            }
+          }
+        }
       }
       const updated = docs.filter((d: any) => d.id !== req.params.docId);
       await prisma.fosterRecord.update({

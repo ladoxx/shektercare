@@ -91,7 +91,7 @@ function renderTemplate(template: string, vars: Record<string, string>): string 
   );
 }
 
-const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SIMPLE_EMAIL_RE = /^[^\s@,;<>":]+@[^\s@,;<>":]+\.[^\s@,;<>":]+$/;
 
 function normalizeEmailList(raw: unknown): string[] {
   const list = Array.isArray(raw)
@@ -310,7 +310,7 @@ export async function sendAdoptApplicationNotification(params: {
   const html = wrapHtmlDocument(rawHtml);
   const text = htmlToPlainText(rawHtml);
   const fromAddress = getFormattedFrom('동물권단체 케어 (CARE)');
-  const replyToAddress = (process.env.SMTP_USER || process.env.SMTP_FROM || '').trim() || undefined;
+  const replyToAddress = (process.env.SMTP_USER || process.env.SMTP_FROM || '').replace(/[\r\n]+/g, '').trim() || undefined;
 
   // Generate PDF attachment of the application form (never block email if PDF fails)
   let pdfAttachments: { filename: string; content: Buffer; contentType: string }[] = [];

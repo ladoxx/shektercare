@@ -1,5 +1,7 @@
 import type { MetadataRoute } from 'next';
 
+export const dynamic = 'force-dynamic';
+
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://carekorea.cloud';
 const INTERNAL_API = process.env.INTERNAL_API_URL || 'http://127.0.0.1:3001/api';
 

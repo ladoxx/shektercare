@@ -51,9 +51,32 @@ function extractYoutubeInfo(url: string): { id: string; isShorts: boolean } | nu
   }
 }
 
+const VIMEO_HOSTS = new Set(['vimeo.com', 'www.vimeo.com', 'player.vimeo.com']);
+
+function isSafeVideoUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && !trimmed.includes('\0');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function extractVimeoId(url: string): string | null {
-  const m = url.match(/vimeo\.com\/(\d+)/i);
-  return m ? m[1] : null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return null;
+    if (!VIMEO_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    const m = parsed.pathname.match(/^\/(?:video\/)?(\d+)/);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function RescueVideoEmbed({
@@ -65,7 +88,7 @@ export default function RescueVideoEmbed({
   chapterLabel,
   subtitle,
 }: RescueVideoEmbedProps) {
-  if (!videoUrl) return null;
+  if (!videoUrl || !isSafeVideoUrl(videoUrl)) return null;
 
   const isDirectVideo =
     videoType === 'upload' ||

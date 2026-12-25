@@ -24,7 +24,7 @@ import backupRouter, { createBackup, sendBackupEmail } from './routes/backup.js'
 import permissionsRouter from './routes/permissions.js';
 import adoptPortalRouter from './routes/adoptPortal.js';
 import sponsorPortalRouter from './routes/sponsorPortal.js';
-import { authenticateToken } from './middleware/auth.js';
+import { authenticateToken, checkPermission, isShelterScopedRole } from './middleware/auth.js';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -73,7 +73,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
 }));
 
 // ── Rate Limiting ────────────────────────────────────────────────
@@ -158,11 +158,15 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   }
   const lower = normalized.toLowerCase();
-  const isProtectedDir =
+  const isMedicalPath =
     lower === '/medical' ||
     lower.startsWith('/medical/') ||
+    /^\/dogs\/[^/]+\/medical(\/|$)/i.test(lower);
+  const isFosterPath =
     lower === '/foster' ||
-    lower.startsWith('/foster/');
+    lower.startsWith('/foster/') ||
+    /^\/dogs\/[^/]+\/foster(\/|$)/i.test(lower);
+  const isProtectedDir = isMedicalPath || isFosterPath;
 
   if (isProtectedDir) {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -170,7 +174,34 @@ app.use('/uploads', uploadsLimiter, (req, res, next) => {
     if (ext === '.pdf') {
       res.setHeader('Content-Disposition', 'inline');
     }
-    authenticateToken(req as any, res, next);
+    const requiredPerm = isMedicalPath ? 'hospital_view' : 'adoption_view';
+    const dogScopedMatch = /^\/dogs\/([^/]+)\/(medical|foster)(\/|$)/i.exec(normalized);
+    authenticateToken(req as any, res, () => {
+      checkPermission(requiredPerm)(req as any, res, async () => {
+        try {
+          if (dogScopedMatch && isShelterScopedRole((req as any).user?.role)) {
+            const dogId = dogScopedMatch[1];
+            const userShelterId = (req as any).user?.shelterId;
+            if (!userShelterId) {
+              res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+              return;
+            }
+            const dog = await prisma.dog.findUnique({
+              where: { id: dogId },
+              select: { shelterId: true },
+            });
+            if (!dog || dog.shelterId !== userShelterId) {
+              res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
+              return;
+            }
+          }
+          next();
+        } catch (err) {
+          console.error('Protected upload access check error:', err);
+          res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+        }
+      });
+    });
     return;
   }
 
@@ -194,10 +225,10 @@ const volunteerLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// 파일 업로드 전용: 15분에 40번
+// 파일 업로드 전용: 15분에 150번
 const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 40,
+  max: 150,
   message: { error: '업로드 요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
   standardHeaders: false,
   legacyHeaders: false,

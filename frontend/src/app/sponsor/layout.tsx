@@ -73,7 +73,7 @@ export default function SponsorLayout({ children }: { children: React.ReactNode 
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(SPONSOR_JSON_LD) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SPONSOR_JSON_LD).replace(/</g, '\\u003c') }}
       />
       {children}
     </>

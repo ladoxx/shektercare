@@ -86,6 +86,7 @@ export interface Dog {
   id: string;
   name: string;
   photo?: string | null;
+  photos?: string[];
   registrationNumber?: string | null;
   breed?: string | null;
   gender: string;

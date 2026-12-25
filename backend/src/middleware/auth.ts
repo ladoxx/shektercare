@@ -22,7 +22,12 @@ function extractToken(req: AuthRequest): string | null {
       const key = part.slice(0, idx).trim();
       if (key === 'auth_token') {
         const val = part.slice(idx + 1).trim();
-        return val ? decodeURIComponent(val) : null;
+        if (!val) return null;
+        try {
+          return decodeURIComponent(val);
+        } catch {
+          return null;
+        }
       }
     }
   }
@@ -30,14 +35,14 @@ function extractToken(req: AuthRequest): string | null {
 }
 
 export async function authenticateToken(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
-  const token = extractToken(req);
-
-  if (!token) {
-    res.status(401).json({ error: '인증 토큰이 필요합니다.' });
-    return;
-  }
-
   try {
+    const token = extractToken(req);
+
+    if (!token) {
+      res.status(401).json({ error: '인증 토큰이 필요합니다.' });
+      return;
+    }
+
     const payload = jwt.decode(token, JWT_SECRET!, false, 'HS256') as JWTPayload & { exp?: number };
     if (!payload?.id || !payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
       res.status(401).json({ error: '토큰이 만료되었거나 유효하지 않습니다.' });

@@ -282,7 +282,7 @@ router.post('/update', authenticateToken, requireRole(UserRole.SUPER_ADMIN), (re
         execFile(
           'docker',
           ['inspect', 'sheltercare-backend', '--format', '{{index .Config.Labels "com.docker.compose.project"}}'],
-          (err, stdout) => resolve(!err && stdout.trim() ? stdout.trim() : 'shektercare')
+          (err, stdout) => resolve(!err && stdout.trim() ? stdout.trim() : 'sheltercare')
         );
       });
       const hostProjectDir = await new Promise<string>((resolve) => {
@@ -457,7 +457,7 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
           hostLower === '::1' ||
           /^(fc|fd|fe80)[0-9a-f]*:/i.test(hostLower) ||
           !/^[a-zA-Z0-9.-]+$/.test(hostStr) ||
-          /^(localhost|frontend|backend|nginx|host\.docker\.internal)$/i.test(hostLower) ||
+          /^(localhost|frontend|backend|nginx|sheltercare-backend|sheltercare-frontend|sheltercare-nginx|host\.docker\.internal)$/i.test(hostLower) ||
           /^(127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|172\.(1[6-9]|2\d|3[01])\.)/.test(hostLower);
         if (isBlockedSmtpHost) {
           res.status(400).json({ error: '유효하지 않은 SMTP 호스트입니다.' });
@@ -496,7 +496,7 @@ router.post('/server-config', authenticateToken, requireRole(UserRole.SUPER_ADMI
         ['inspect', 'sheltercare-backend', '--format', '{{index .Config.Labels "com.docker.compose.project"}}|{{range .Mounts}}{{if eq .Destination "/project"}}{{.Source}}{{end}}{{end}}|{{.Config.Image}}'],
         (err, stdout) => {
           const [proj, hostDir, img] = (!err ? stdout.trim() : '').split('|');
-          const liveProject = proj || 'shektercare';
+          const liveProject = proj || 'sheltercare';
           const hostProjectDir = hostDir || projectDir;
           const backendImage = img || `${liveProject}-backend`;
           spawn(

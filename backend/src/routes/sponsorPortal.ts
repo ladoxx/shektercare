@@ -24,6 +24,11 @@ if (!fs.existsSync(SPONSOR_UPLOAD_DIR)) {
 }
 
 const VALID_STATUSES = ['긴급 구조 · 치료', '치료 · 회복 중', '장기 보호'] as const;
+const GLOBAL_SPONSOR_ROLES = new Set<string>([
+  UserRole.SUPER_ADMIN,
+  UserRole.SHELTER_ADMIN,
+  UserRole.ADOPTION_TEAM,
+]);
 
 export interface SponsorPortalSettings {
   defaultSponsorUrl: string;
@@ -136,12 +141,32 @@ async function readSettings(): Promise<SponsorPortalSettings> {
   };
 }
 
+function parseDogPhotos(raw: string | null | undefined, fallbackPhoto?: string | null): string[] {
+  const parsed = safeJson<unknown[]>(raw, []);
+  const clean = Array.from(
+    new Set((Array.isArray(parsed) ? parsed : []).map((u) => sanitizeMediaUrl(String(u))).filter(Boolean))
+  ).slice(0, 15);
+  if (clean.length === 0 && fallbackPhoto) {
+    const fb = sanitizeMediaUrl(fallbackPhoto);
+    if (fb) return [fb];
+  }
+  return clean;
+}
+
 function formatPost(
   p: any,
   defaultSponsorUrl = '',
   linkedDog?: { status: string; adopted: boolean; shelterName?: string },
   isPublic = false
 ) {
+  const parsedVideos = safeJson<string[]>(p.videos, p.videoUrl ? [p.videoUrl] : []);
+  const rawVideos = Array.isArray(parsedVideos) && parsedVideos.length > 0
+    ? parsedVideos
+    : (p.videoUrl ? [p.videoUrl] : []);
+  const videos = rawVideos
+    .map((u) => sanitizeMediaUrl(typeof u === 'string' ? u : ''))
+    .filter(Boolean);
+  const primaryVideo = videos[0] || sanitizeMediaUrl(typeof p.videoUrl === 'string' ? p.videoUrl : '') || '';
   const base = {
     id: p.id,
     title: p.title,
@@ -156,8 +181,9 @@ function formatPost(
     supportPlea: p.supportPlea || '',
     sponsorUrl: p.sponsorUrl || defaultSponsorUrl || '',
     photos: safeJson<string[]>(p.photos, []),
-    videoUrl: p.videoUrl || '',
-    videoType: p.videoType || detectVideoType(p.videoUrl || ''),
+    videos,
+    videoUrl: primaryVideo,
+    videoType: p.videoType || detectVideoType(primaryVideo),
     isVisible: Boolean(p.isVisible),
     order: p.order ?? 0,
     createdAt: p.createdAt,
@@ -175,14 +201,35 @@ function formatPost(
   };
 }
 
-function cleanupSponsorFiles(urls: string[]) {
-  for (const url of urls) {
+async function cleanupSponsorFiles(urls: string[]): Promise<void> {
+  let realUploadDir: string;
+  try {
+    realUploadDir = fs.realpathSync(SPONSOR_UPLOAD_DIR);
+  } catch {
+    return;
+  }
+  const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
+  for (const url of uniqueUrls) {
     if (!url || !url.startsWith('/uploads/sponsor/')) continue;
     const filename = path.basename(url);
     if (!filename || PROTECTED_MEDIA_FILES.has(filename)) continue;
     const full = path.join(SPONSOR_UPLOAD_DIR, filename);
     try {
-      if (fs.existsSync(full)) fs.unlinkSync(full);
+      if (!fs.existsSync(full)) continue;
+      const realFull = fs.realpathSync(full);
+      if (!realFull.startsWith(realUploadDir + path.sep)) continue;
+      const count = await prisma.sponsorPost.count({
+        where: {
+          OR: [
+            { photos: { contains: url } },
+            { videos: { contains: url } },
+            { videoUrl: url },
+          ],
+        },
+      });
+      if (count === 0) {
+        fs.unlinkSync(realFull);
+      }
     } catch {
       // non-fatal
     }
@@ -281,6 +328,10 @@ router.put(
   checkPermission('sponsor_portal_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
+      if (!req.user?.role || !GLOBAL_SPONSOR_ROLES.has(req.user.role)) {
+        res.status(403).json({ error: '포털 설정은 관리자 또는 입양팀만 변경할 수 있습니다.' });
+        return;
+      }
       const prev = await readSettings();
       const b = req.body || {};
       const next: SponsorPortalSettings = {
@@ -438,11 +489,34 @@ router.post(
         return;
       }
 
+      const cleanDogId = typeof b.dogId === 'string' && b.dogId.trim() ? b.dogId.trim() : null;
+      if (
+        cleanDogId &&
+        (req.user?.role === UserRole.SHELTER_MANAGER || req.user?.role === UserRole.STAFF)
+      ) {
+        if (!req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소 정보가 없어 강아지를 연결할 수 없습니다.' });
+          return;
+        }
+        const linkedDog = await prisma.dog.findUnique({
+          where: { id: cleanDogId },
+          select: { shelterId: true },
+        });
+        if (!linkedDog || linkedDog.shelterId !== req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소의 강아지만 연결할 수 있습니다.' });
+          return;
+        }
+      }
+
       const status = VALID_STATUSES.includes(b.status) ? b.status : '긴급 구조 · 치료';
       const photos = Array.isArray(b.photos)
-        ? b.photos.map((u: unknown) => sanitizeMediaUrl(String(u))).filter(Boolean).slice(0, 12)
+        ? b.photos.map((u: unknown) => sanitizeMediaUrl(String(u))).filter(Boolean).slice(0, 15)
         : [];
-      const videoUrl = sanitizeMediaUrl(b.videoUrl);
+      const rawVideos: unknown[] = Array.isArray(b.videos) ? b.videos : (b.videoUrl ? [b.videoUrl] : []);
+      const cleanVideos: string[] = Array.from(
+        new Set(rawVideos.map((u: unknown) => sanitizeMediaUrl(String(u))).filter(Boolean))
+      ).slice(0, 2);
+      const videoUrl = cleanVideos[0] || '';
       const sponsorUrl = sanitizeMediaUrl(b.sponsorUrl, false);
 
       // Default order to end of list so new posts don't hijack Lead Story accidentally
@@ -452,7 +526,7 @@ router.post(
       const created = await prisma.sponsorPost.create({
         data: {
           id: uuidv4(),
-          dogId: typeof b.dogId === 'string' && b.dogId.trim() ? b.dogId.trim() : null,
+          dogId: cleanDogId,
           title,
           dogName: dogName || title,
           species: typeof b.species === 'string' && b.species.trim() ? b.species.trim() : '믹스견',
@@ -465,6 +539,7 @@ router.post(
           supportPlea: typeof b.supportPlea === 'string' ? b.supportPlea.trim() : '',
           sponsorUrl,
           photos: JSON.stringify(photos),
+          videos: JSON.stringify(cleanVideos),
           videoUrl,
           videoType: detectVideoType(videoUrl),
           isVisible: typeof b.isVisible === 'boolean' ? b.isVisible : false,
@@ -494,12 +569,6 @@ router.post(
         return;
       }
 
-      const duplicate = await prisma.sponsorPost.findFirst({ where: { dogId } });
-      if (duplicate) {
-        res.status(409).json({ error: `"${duplicate.dogName}" 아이는 이미 대모·대부 목록에 등록되어 있습니다.` });
-        return;
-      }
-
       const dog = await prisma.dog.findUnique({
         where: { id: dogId },
         include: { shelter: { select: { name: true } } },
@@ -515,6 +584,13 @@ router.post(
         res.status(403).json({ error: '담당 보호소의 강아지만 가져올 수 있습니다.' });
         return;
       }
+
+      const duplicate = await prisma.sponsorPost.findFirst({ where: { dogId } });
+      if (duplicate) {
+        res.status(409).json({ error: `"${duplicate.dogName}" 아이는 이미 대모·대부 목록에 등록되어 있습니다.` });
+        return;
+      }
+
       if (dog.status === 'DECEASED') {
         res.status(400).json({ error: '사망 처리된 개체는 등록할 수 없습니다.' });
         return;
@@ -526,6 +602,19 @@ router.post(
         dog.status === 'HOSPITAL' || dog.status === 'TREATMENT'
           ? '긴급 구조 · 치료'
           : '장기 보호';
+
+      const dogPhotos = parseDogPhotos(dog.photos, dog.photo);
+      const allowedSet = new Set(dogPhotos);
+      const selectedPhotos = req.body?.selectedPhotos;
+      const importedPhotos = Array.isArray(selectedPhotos)
+        ? Array.from(
+            new Set(
+              selectedPhotos
+                .map((u: unknown) => sanitizeMediaUrl(String(u)))
+                .filter((u): u is string => Boolean(u) && allowedSet.has(u))
+            )
+          ).slice(0, 15)
+        : dogPhotos;
 
       const created = await prisma.sponsorPost.create({
         data: {
@@ -544,7 +633,8 @@ router.post(
             `${dog.name}는 힘든 시간을 견뎌내고 구조되어 현재 ${dog.shelter?.name || '케어'} 보호소에서 안전하게 보호받고 있습니다.`,
           supportPlea: `${dog.name}가 평생 가족을 만나거나 건강을 회복할 때까지, 따뜻한 1:1 대모·대부로 함께해 주세요.`,
           sponsorUrl: '',
-          photos: JSON.stringify(dog.photo ? [dog.photo] : []),
+          photos: JSON.stringify(importedPhotos),
+          videos: '[]',
           videoUrl: '',
           videoType: '',
           isVisible: false,
@@ -569,6 +659,10 @@ router.put(
   checkPermission('sponsor_portal_manage'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
+      if (!req.user?.role || !GLOBAL_SPONSOR_ROLES.has(req.user.role)) {
+        res.status(403).json({ error: '대표 스토리 지정은 관리자 또는 입양팀만 변경할 수 있습니다.' });
+        return;
+      }
       const target = await prisma.sponsorPost.findUnique({ where: { id: req.params.id } });
       if (!target) {
         res.status(404).json({ error: '게시글을 찾을 수 없습니다.' });
@@ -621,11 +715,20 @@ router.put(
         const cleanPhotos = b.photos
           .map((u: unknown) => sanitizeMediaUrl(String(u)))
           .filter(Boolean)
-          .slice(0, 12);
+          .slice(0, 15);
         data.photos = JSON.stringify(cleanPhotos);
       }
-      if (typeof b.videoUrl === 'string') {
+      if (Array.isArray(b.videos)) {
+        const cleanVideos: string[] = Array.from(
+          new Set((b.videos as unknown[]).map((u: unknown) => sanitizeMediaUrl(String(u))).filter(Boolean))
+        ).slice(0, 2);
+        data.videos = JSON.stringify(cleanVideos);
+        data.videoUrl = cleanVideos[0] || '';
+        data.videoType = detectVideoType(data.videoUrl);
+      } else if (typeof b.videoUrl === 'string') {
         const cleanVideo = sanitizeMediaUrl(b.videoUrl);
+        const cleanVideos = cleanVideo ? [cleanVideo] : [];
+        data.videos = JSON.stringify(cleanVideos);
         data.videoUrl = cleanVideo;
         data.videoType = detectVideoType(cleanVideo);
       }
@@ -637,11 +740,19 @@ router.put(
         data,
       });
 
-      const prevUrls = [...safeJson<string[]>(prev.photos, []), prev.videoUrl || ''].filter(Boolean);
-      const nextSet = new Set([...safeJson<string[]>(updated.photos, []), updated.videoUrl || ''].filter(Boolean));
+      const prevUrls = [
+        ...safeJson<string[]>(prev.photos, []),
+        ...safeJson<string[]>(prev.videos, []),
+        prev.videoUrl || '',
+      ].filter(Boolean);
+      const nextSet = new Set([
+        ...safeJson<string[]>(updated.photos, []),
+        ...safeJson<string[]>(updated.videos, []),
+        updated.videoUrl || '',
+      ].filter(Boolean));
       const removed = prevUrls.filter((u) => !nextSet.has(u));
       if (removed.length > 0) {
-        cleanupSponsorFiles(removed);
+        await cleanupSponsorFiles(removed);
       }
 
       res.json({ post: formatPost(updated) });
@@ -664,7 +775,8 @@ router.delete(
     try {
       const deleted = await prisma.sponsorPost.delete({ where: { id: req.params.id } });
       const oldPhotos = safeJson<string[]>(deleted.photos, []);
-      cleanupSponsorFiles([...oldPhotos, deleted.videoUrl || '']);
+      const oldVideos = safeJson<string[]>(deleted.videos, []);
+      await cleanupSponsorFiles([...oldPhotos, ...oldVideos, deleted.videoUrl || '']);
       res.json({ message: '삭제되었습니다.' });
     } catch (error: any) {
       if (error?.code === 'P2025') {

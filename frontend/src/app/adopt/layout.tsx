@@ -29,7 +29,7 @@ export const metadata: Metadata = {
       '케어가 구조한 아이들이 새로운 가족과 따뜻한 임시보호 가정을 기다리고 있습니다.',
     images: [
       {
-        url: '/sponsor/sponsor-hero-poster.jpg',
+        url: '/home/adopt-banner.jpg',
         width: 1280,
         height: 720,
         alt: '동물권단체 케어 입양·임시보호 모집',
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     title: '입양·임시보호 모집 | 동물권단체 케어',
     description:
       '케어가 구조한 아이들이 새로운 가족과 따뜻한 임시보호 가정을 기다리고 있습니다.',
-    images: ['/sponsor/sponsor-hero-poster.jpg'],
+    images: ['/home/adopt-banner.jpg'],
   },
 };
 
@@ -72,7 +72,7 @@ export default function AdoptLayout({ children }: { children: React.ReactNode })
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(ADOPT_JSON_LD) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(ADOPT_JSON_LD).replace(/</g, '\\u003c') }}
       />
       {children}
     </>

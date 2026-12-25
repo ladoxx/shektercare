@@ -5,11 +5,12 @@ import { adoptPortalApi, uploadApi } from '@/lib/api';
 import { ADOPT_STATUSES } from '@/lib/adoptConfig';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
-import { Info, Star, Upload, X } from 'lucide-react';
+import { Info, Plus, Star, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AnimalFormState, EMPTY_ANIMAL, INPUT_CLS, LABEL_CLS } from './shared';
 
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = 15;
+const MAX_VIDEOS = 2;
 
 interface AnimalFormModalProps {
   animal: AnimalFormState | null;
@@ -24,7 +25,19 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
 
   useEffect(() => {
     if (animal) {
-      setForm({ ...EMPTY_ANIMAL, ...animal, photos: animal.photos || [] });
+      const initialVideos =
+        Array.isArray(animal.videos) && animal.videos.length > 0
+          ? animal.videos.filter(Boolean).slice(0, MAX_VIDEOS)
+          : animal.video
+          ? [animal.video]
+          : [];
+      setForm({
+        ...EMPTY_ANIMAL,
+        ...animal,
+        photos: animal.photos || [],
+        videos: initialVideos.length > 0 ? initialVideos : [''],
+        video: initialVideos[0] || '',
+      });
     }
   }, [animal]);
 
@@ -74,6 +87,33 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
     });
   };
 
+  const handleVideoChange = (idx: number, value: string) => {
+    setForm((prev) => {
+      const next = [...(prev.videos && prev.videos.length > 0 ? prev.videos : [''])];
+      next[idx] = value;
+      const firstValid = next.map((v) => v.trim()).find(Boolean) || '';
+      return { ...prev, videos: next, video: firstValid };
+    });
+  };
+
+  const handleAddVideoSlot = () => {
+    setForm((prev) => {
+      const current = prev.videos && prev.videos.length > 0 ? prev.videos : [''];
+      if (current.length >= MAX_VIDEOS) return prev;
+      return { ...prev, videos: [...current, ''] };
+    });
+  };
+
+  const handleRemoveVideoSlot = (idx: number) => {
+    setForm((prev) => {
+      const current = prev.videos && prev.videos.length > 0 ? prev.videos : [''];
+      const next = current.filter((_, i) => i !== idx);
+      const normalized = next.length > 0 ? next : [''];
+      const firstValid = normalized.map((v) => v.trim()).find(Boolean) || '';
+      return { ...prev, videos: normalized, video: firstValid };
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || uploading) return;
@@ -81,13 +121,22 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
       toast.error('동물 이름을 입력해 주세요.');
       return;
     }
+    const cleanedVideos = (form.videos || [])
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .slice(0, MAX_VIDEOS);
+    const payload = {
+      ...form,
+      videos: cleanedVideos,
+      video: cleanedVideos[0] || '',
+    };
     setSaving(true);
     try {
-      if (form.id) {
-        await adoptPortalApi.updateAnimal(form.id, form);
+      if (payload.id) {
+        await adoptPortalApi.updateAnimal(payload.id, payload);
         toast.success('동물 정보가 수정되었습니다.');
       } else {
-        await adoptPortalApi.createAnimal(form);
+        await adoptPortalApi.createAnimal(payload);
         toast.success('새 동물이 공개 포털에 등록되었습니다.');
       }
       onSaved();
@@ -234,15 +283,50 @@ export default function AnimalFormModal({ animal, onClose, onSaved }: AnimalForm
           />
         </div>
 
-        <div>
-          <label className={LABEL_CLS}>영상 링크 (인스타그램 / 유튜브)</label>
-          <input
-            type="url"
-            placeholder="https://www.instagram.com/... 또는 https://youtu.be/..."
-            value={form.video}
-            onChange={(e) => setForm({ ...form, video: e.target.value })}
-            className={INPUT_CLS}
-          />
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-gray-700">
+              영상 링크 (최대 {MAX_VIDEOS}개 · 유튜브 / 인스타그램 / 비메오 / MP4 URL)
+            </label>
+            {(form.videos?.length || 1) < MAX_VIDEOS && (
+              <button
+                type="button"
+                onClick={handleAddVideoSlot}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-korean-50 hover:bg-korean-100 text-korean-700 text-xs font-semibold transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                영상 추가
+              </button>
+            )}
+          </div>
+          <div className="space-y-2">
+            {(form.videos && form.videos.length > 0 ? form.videos : ['']).map((videoUrl, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-gray-500 bg-gray-100 px-2 py-1 rounded-lg flex-shrink-0">
+                  영상 {idx + 1}
+                </span>
+                <div className="relative flex-1">
+                  <input
+                    type="text"
+                    placeholder="https://youtu.be/... 또는 https://www.instagram.com/..."
+                    value={videoUrl}
+                    onChange={(e) => handleVideoChange(idx, e.target.value)}
+                    className={`${INPUT_CLS} pr-8`}
+                  />
+                  {(videoUrl || (form.videos?.length || 0) > 1) && (
+                    <button
+                      type="button"
+                      aria-label={`영상 ${idx + 1} 삭제`}
+                      onClick={() => handleRemoveVideoSlot(idx)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div>

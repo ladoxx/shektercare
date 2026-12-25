@@ -54,15 +54,48 @@ const upload = multer({
 });
 
 // POST /api/upload/image
-router.post('/image', authenticateToken, checkPermission('dog_photo'), upload.single('image'), async (req: Request, res: Response): Promise<void> => {
+router.post('/image', authenticateToken, checkPermission('dog_photo'), upload.single('image'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    if (isScoped(req.user?.role) && !req.user?.shelterId) {
+      res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
+      return;
+    }
+
     if (!req.file || !req.file.buffer) {
       res.status(400).json({ error: '파일이 업로드되지 않았습니다.' });
       return;
     }
 
+    const rawDogId = req.query.dogId ?? req.body?.dogId;
+    const dogId = typeof rawDogId === 'string' ? rawDogId.trim() : '';
+    let targetDir = uploadsDir;
+    let relativePrefix = '';
+
+    if (dogId) {
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(dogId)) {
+        res.status(400).json({ error: '잘못된 강아지 ID입니다.' });
+        return;
+      }
+      const dog = await prisma.dog.findUnique({ where: { id: dogId }, select: { id: true, shelterId: true } });
+      if (!dog) {
+        res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (isScoped(req.user?.role)) {
+        if (!req.user?.shelterId || dog.shelterId !== req.user.shelterId) {
+          res.status(403).json({ error: '담당 보호소 강아지의 사진만 업로드할 수 있습니다.' });
+          return;
+        }
+      }
+      targetDir = path.join(uploadsDir, 'dogs', dogId, 'photos');
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      relativePrefix = `dogs/${dogId}/photos/`;
+    }
+
     const webpFilename = `${uuidv4()}.webp`;
-    const webpPath = path.join(uploadsDir, webpFilename);
+    const webpPath = path.join(targetDir, webpFilename);
 
     try {
       await sharp(req.file.buffer, { limitInputPixels: 40_000_000 })
@@ -76,10 +109,11 @@ router.post('/image', authenticateToken, checkPermission('dog_photo'), upload.si
       return;
     }
 
-    const url = `/uploads/${webpFilename}`;
+    const relFilename = `${relativePrefix}${webpFilename}`;
+    const url = `/uploads/${relFilename}`;
     res.json({
       url,
-      filename: webpFilename,
+      filename: relFilename,
       originalName: req.file.originalname,
       size: req.file.size,
     });
@@ -99,32 +133,63 @@ router.post('/rotate', authenticateToken, checkPermission('dog_photo'), async (r
       return;
     }
 
-    // Strict filename validation & realpath containment check
-    const safeName = path.basename(filename);
-    if (safeName !== filename || !/^[a-zA-Z0-9._-]+\.(webp|jpg|jpeg|png)$/i.test(safeName)) {
+    if (filename.includes('..') || filename.includes('\\') || filename.includes('\0')) {
       res.status(400).json({ error: '허용되지 않는 파일명입니다.' });
       return;
     }
+
+    // Allow either top-level `abc.webp` OR `dogs/{dogId}/photos/{uuid}.webp`
+    const dogPhotoMatch = /^dogs\/([a-zA-Z0-9_-]{8,64})\/photos\/([a-zA-Z0-9._-]+\.(webp|jpg|jpeg|png))$/i.exec(filename);
+    const isTopLevel = path.basename(filename) === filename && /^[a-zA-Z0-9._-]+\.(webp|jpg|jpeg|png)$/i.test(filename);
+
+    if (!dogPhotoMatch && !isTopLevel) {
+      res.status(400).json({ error: '허용되지 않는 파일명입니다.' });
+      return;
+    }
+
+    const dogIdFromPath = dogPhotoMatch ? dogPhotoMatch[1] : null;
+    const baseFilename = dogPhotoMatch ? dogPhotoMatch[2] : filename;
 
     if (isScoped(req.user?.role)) {
       if (!req.user?.shelterId) {
         res.status(403).json({ error: '보호소가 배정되지 않은 계정입니다.' });
         return;
       }
-      const referencedDog = await prisma.dog.findFirst({
-        where: {
-          shelterId: req.user.shelterId,
-          photo: `/uploads/${safeName}`,
-        },
-        select: { id: true },
-      });
-      if (!referencedDog) {
-        res.status(403).json({ error: '담당 보호소 강아지의 사진만 회전할 수 있습니다.' });
-        return;
+      if (dogIdFromPath) {
+        const referencedDog = await prisma.dog.findFirst({
+          where: {
+            id: dogIdFromPath,
+            shelterId: req.user.shelterId,
+          },
+          select: { id: true },
+        });
+        if (!referencedDog) {
+          res.status(403).json({ error: '담당 보호소 강아지의 사진만 회전할 수 있습니다.' });
+          return;
+        }
+      } else {
+        const targetUrl = `/uploads/${baseFilename}`;
+        const referencedDog = await prisma.dog.findFirst({
+          where: {
+            shelterId: req.user.shelterId,
+            OR: [
+              { photo: targetUrl },
+              { photos: { contains: targetUrl } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (!referencedDog) {
+          res.status(403).json({ error: '담당 보호소 강아지의 사진만 회전할 수 있습니다.' });
+          return;
+        }
       }
     }
 
-    const filePath = path.join(uploadsDir, safeName);
+    const targetDir = dogIdFromPath
+      ? path.join(uploadsDir, 'dogs', dogIdFromPath, 'photos')
+      : uploadsDir;
+    const filePath = path.join(targetDir, baseFilename);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: '파일을 찾을 수 없습니다.' });
       return;
@@ -139,16 +204,17 @@ router.post('/rotate', authenticateToken, checkPermission('dog_photo'), async (r
 
     // 새 파일명으로 저장 → 브라우저 캐시 우회
     const newFilename = `${uuidv4()}.webp`;
-    const newFilePath = path.join(uploadsDir, newFilename);
+    const newFilePath = path.join(targetDir, newFilename);
 
-    await sharp(filePath)
+    await sharp(realFilePath, { limitInputPixels: 40_000_000 })
       .rotate(Number(degrees))
       .webp({ quality: 85 })
       .toFile(newFilePath);
 
-    fs.unlinkSync(filePath);
+    fs.unlinkSync(realFilePath);
 
-    res.json({ url: `/uploads/${newFilename}` });
+    const newRelPath = dogIdFromPath ? `dogs/${dogIdFromPath}/photos/${newFilename}` : newFilename;
+    res.json({ url: `/uploads/${newRelPath}` });
   } catch (error) {
     console.error('Rotate error:', error);
     res.status(500).json({ error: '회전 처리 중 오류가 발생했습니다.' });

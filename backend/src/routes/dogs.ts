@@ -25,16 +25,99 @@ async function syncCageStatus(db: any, cageId: string): Promise<void> {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const medicalUploadsDir = path.join(__dirname, '..', '..', 'uploads', 'medical');
+const uploadsBaseDir = path.join(__dirname, '..', '..', 'uploads');
+const medicalUploadsDir = path.join(uploadsBaseDir, 'medical');
 if (!fs.existsSync(medicalUploadsDir)) fs.mkdirSync(medicalUploadsDir, { recursive: true });
 
-const medicalStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, medicalUploadsDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
-    cb(null, `${uuidv4()}${ext}`);
-  },
-});
+function sanitizePhotoUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/uploads/')) {
+    const normalized = path.posix.normalize(trimmed.replace(/\\/g, '/'));
+    if (!normalized.startsWith('/uploads/') || normalized.includes('..') || normalized.includes('\0')) {
+      return '';
+    }
+    return normalized;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
+
+function sanitizeDogPhotos(arr: unknown): string[] {
+  if (!Array.isArray(arr)) return [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const item of arr) {
+    const clean = sanitizePhotoUrl(item);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      unique.push(clean);
+      if (unique.length >= 5) break;
+    }
+  }
+  return unique;
+}
+
+function parsePhotos(raw: unknown, fallbackPhoto?: string | null): string[] {
+  let parsed: unknown = [];
+  if (Array.isArray(raw)) {
+    parsed = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = [];
+    }
+  }
+  const clean = sanitizeDogPhotos(parsed);
+  if (clean.length === 0 && fallbackPhoto) {
+    const cleanFallback = sanitizePhotoUrl(fallbackPhoto);
+    if (cleanFallback) return [cleanFallback];
+  }
+  return clean;
+}
+
+function formatDog<T extends { photo?: string | null; photos?: unknown }>(dog: T) {
+  return {
+    ...dog,
+    photos: parsePhotos(dog.photos, dog.photo),
+  };
+}
+
+function validateMedicalAttachments(
+  raw: unknown,
+  dogId: string,
+  allowedLegacyUrls: Set<string> = new Set()
+): { valid: true; attachments: any[] } | { valid: false } {
+  if (raw === undefined || raw === null) return { valid: true, attachments: [] };
+  if (!Array.isArray(raw)) return { valid: false };
+  const requiredPrefix = `/uploads/dogs/${dogId}/medical/`;
+  const normalizedList: any[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const normalized = path.posix.normalize(item.trim().replace(/\\/g, '/'));
+      if (!normalized || normalized.includes('..') || normalized.includes('\0')) return { valid: false };
+      if (!normalized.startsWith(requiredPrefix) && !allowedLegacyUrls.has(normalized)) return { valid: false };
+      normalizedList.push(normalized);
+    } else if (item && typeof item === 'object' && typeof (item as any).url === 'string') {
+      const normalized = path.posix.normalize((item as any).url.trim().replace(/\\/g, '/'));
+      if (!normalized || normalized.includes('..') || normalized.includes('\0')) return { valid: false };
+      if (!normalized.startsWith(requiredPrefix) && !allowedLegacyUrls.has(normalized)) return { valid: false };
+      normalizedList.push({ ...item, url: normalized });
+    } else {
+      return { valid: false };
+    }
+  }
+  return { valid: true, attachments: normalizedList };
+}
 
 const MEDICAL_ALLOWED_MIMES = new Set([
   'image/jpeg',
@@ -46,7 +129,7 @@ const MEDICAL_ALLOWED_MIMES = new Set([
 const MEDICAL_ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf']);
 
 const medicalUpload = multer({
-  storage: medicalStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -116,7 +199,7 @@ router.get('/', authenticateToken, checkPermission('dog_view'), async (req: Auth
       prisma.dog.count({ where }),
     ]);
 
-    res.json({ dogs, total, page: parseInt(page as string), limit: parseInt(limit as string) });
+    res.json({ dogs: dogs.map(formatDog), total, page: parseInt(page as string), limit: parseInt(limit as string) });
   } catch (error) {
     console.error('Get dogs error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -127,7 +210,7 @@ router.get('/', authenticateToken, checkPermission('dog_view'), async (req: Auth
 router.post('/', authenticateToken, checkPermission('dog_create'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const {
-      name, photo, registrationNumber, breed, gender, age, weight, color,
+      name, photo, photos, registrationNumber, breed, gender, age, weight, color,
       character, healthStatus, vaccineStatus, neutered, arrivalDate,
       shelterId, sectionId, cageId, status, specialCare, notes,
     } = req.body;
@@ -158,10 +241,19 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
     const parsedAge = age !== undefined && age !== null && age !== '' ? parseInt(String(age), 10) : null;
     const parsedWeight = weight !== undefined && weight !== null && weight !== '' ? parseFloat(String(weight)) : null;
 
+    let cleanPhotos: string[] = [];
+    if (photos !== undefined) {
+      cleanPhotos = sanitizeDogPhotos(photos);
+    } else if (photo) {
+      const cleanSingle = sanitizePhotoUrl(photo);
+      if (cleanSingle) cleanPhotos = [cleanSingle];
+    }
+
     const dogData: any = {
       id: uuidv4(),
       name,
-      photo,
+      photo: cleanPhotos[0] || null,
+      photos: JSON.stringify(cleanPhotos),
       registrationNumber: normalizedRegNum,
       breed,
       gender: gender || 'MALE',
@@ -180,12 +272,30 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       notes,
     };
 
+    if (sectionId) {
+      const section = await prisma.shelterSection.findUnique({
+        where: { id: sectionId },
+        select: { id: true, shelterId: true },
+      });
+      if (!section || section.shelterId !== shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 구역입니다.' });
+        return;
+      }
+    }
+
     if (cageId) {
       const cage = await prisma.cage.findUnique({
         where: { id: cageId },
-        include: { _count: { select: { dogs: true } } },
+        include: {
+          _count: { select: { dogs: true } },
+          section: { select: { shelterId: true } },
+        },
       });
-      if (cage && cage._count.dogs < cage.capacity) {
+      if (!cage || cage.section.shelterId !== shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 케이지입니다.' });
+        return;
+      }
+      if (cage._count.dogs < cage.capacity) {
         dogData.cageId = cageId;
       }
     }
@@ -216,7 +326,7 @@ router.post('/', authenticateToken, checkPermission('dog_create'), async (req: A
       },
     });
 
-    res.status(201).json(dog);
+    res.status(201).json(formatDog(dog));
   } catch (error) {
     console.error('Create dog error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -305,7 +415,7 @@ router.post('/bulk', authenticateToken, checkPermission('dog_create'), async (re
       normalizedDogs.push({
         id: uuidv4(),
         name,
-        photo: item.photo || null,
+        photo: sanitizePhotoUrl(item.photo) || null,
         registrationNumber: normalizedRegNum,
         breed: typeof item.breed === 'string' && item.breed.trim() ? item.breed.trim() : null,
         gender: item.gender === 'FEMALE' ? 'FEMALE' : 'MALE',
@@ -413,11 +523,16 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
     const validIds = targetDogs.map(d => d.id);
 
     if (action === 'status') {
-      const ALLOWED = new Set(['IN_SHELTER', 'HOSPITAL', 'TREATMENT', 'QUARANTINE', 'FOSTER']);
+      if (status === 'FOSTER') {
+        res.status(400).json({ error: '임시 보호는 개별 임시 보호 등록 메뉴를 이용해 주세요.' });
+        return;
+      }
+      const ALLOWED = new Set(['IN_SHELTER', 'HOSPITAL', 'TREATMENT', 'QUARANTINE']);
       if (!status || !ALLOWED.has(status)) {
         res.status(400).json({ error: '올바른 상태를 선택해주세요.' });
         return;
       }
+      const leavingFosterIds = targetDogs.filter(d => d.status === 'FOSTER').map(d => d.id);
       await prisma.$transaction([
         prisma.dog.updateMany({
           where: { id: { in: validIds } },
@@ -427,6 +542,14 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
             ...(status === 'HOSPITAL' ? { hospitalDate: new Date() } : {}),
           },
         }),
+        ...(leavingFosterIds.length > 0
+          ? [
+              prisma.fosterRecord.updateMany({
+                where: { dogId: { in: leavingFosterIds }, status: 'ACTIVE' },
+                data: { status: 'ENDED', endDate: new Date() },
+              }),
+            ]
+          : []),
         ...validIds.map(dogId =>
           prisma.dogStatusLog.create({
             data: {
@@ -439,12 +562,7 @@ router.post('/bulk-action', authenticateToken, async (req: AuthRequest, res: Res
           })
         ),
       ]);
-      if (status === 'FOSTER') {
-        await prisma.adoptAnimal.updateMany({
-          where: { dogId: { in: validIds } },
-          data: { status: '임시보호 중' },
-        });
-      } else if (status === 'IN_SHELTER') {
+      if (status === 'IN_SHELTER') {
         await prisma.adoptAnimal.updateMany({
           where: { dogId: { in: validIds }, status: '임시보호 중' },
           data: { status: '임시보호·입양 모집' },
@@ -588,7 +706,7 @@ router.get('/:id', authenticateToken, checkPermission('dog_view'), async (req: A
       return;
     }
 
-    res.json(dog);
+    res.json(formatDog(dog));
   } catch (error) {
     console.error('Get dog error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -600,14 +718,14 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
   try {
     const { id } = req.params;
     const {
-      name, photo, registrationNumber, breed, gender, age, weight, color,
+      name, photo, photos, registrationNumber, breed, gender, age, weight, color,
       character, healthStatus, vaccineStatus, neutered, arrivalDate,
       shelterId, sectionId, specialCare, fosterEligible, notes,
     } = req.body;
 
     const existing = await prisma.dog.findUnique({
       where: { id },
-      select: { shelterId: true, sectionId: true, cageId: true },
+      select: { shelterId: true, sectionId: true, cageId: true, photo: true, photos: true },
     });
     if (!existing) {
       res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
@@ -634,6 +752,17 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
 
     // shelterId 변경은 SUPER_ADMIN만 가능
     const resolvedShelterId = req.user?.role === UserRole.SUPER_ADMIN ? shelterId : undefined;
+    const targetShelterId = resolvedShelterId || existing.shelterId;
+    if (sectionId) {
+      const section = await prisma.shelterSection.findUnique({
+        where: { id: sectionId },
+        select: { id: true, shelterId: true },
+      });
+      if (!section || section.shelterId !== targetShelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 구역입니다.' });
+        return;
+      }
+    }
     const shelterChanged = resolvedShelterId !== undefined && resolvedShelterId !== existing.shelterId;
     const sectionChanged = sectionId !== undefined && sectionId !== existing.sectionId;
     const shouldClearCage = (shelterChanged || sectionChanged) && Boolean(existing.cageId);
@@ -645,12 +774,33 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       ? undefined
       : (weight === null || weight === '' ? null : (Number.isNaN(parseFloat(String(weight))) ? undefined : parseFloat(String(weight))));
 
+    let resolvedPhoto: string | null | undefined = undefined;
+    let resolvedPhotosJson: string | undefined = undefined;
+    if (photos !== undefined) {
+      const cleanPhotos = sanitizeDogPhotos(photos);
+      resolvedPhotosJson = JSON.stringify(cleanPhotos);
+      resolvedPhoto = cleanPhotos[0] || null;
+    } else if (photo !== undefined) {
+      const cleanCover = sanitizePhotoUrl(photo);
+      const existingGallery = parsePhotos(existing.photos, existing.photo);
+      const extraPhotos = existingGallery.filter((u) => u !== existing.photo && u !== cleanCover);
+      if (cleanCover) {
+        const merged = [cleanCover, ...extraPhotos].slice(0, 5);
+        resolvedPhoto = cleanCover;
+        resolvedPhotosJson = JSON.stringify(merged);
+      } else {
+        resolvedPhoto = null;
+        resolvedPhotosJson = JSON.stringify(extraPhotos.slice(0, 5));
+      }
+    }
+
     const dog = await prisma.$transaction(async (tx) => {
       const updated = await tx.dog.update({
         where: { id },
         data: {
           name,
-          photo,
+          ...(resolvedPhoto !== undefined && { photo: resolvedPhoto }),
+          ...(resolvedPhotosJson !== undefined && { photos: resolvedPhotosJson }),
           ...(hasRegNumField && { registrationNumber: normalizedRegNum }),
           breed,
           gender,
@@ -681,7 +831,7 @@ router.put('/:id', authenticateToken, checkPermission('dog_edit'), async (req: A
       return updated;
     });
 
-    res.json(dog);
+    res.json(formatDog(dog));
   } catch (error) {
     console.error('Update dog error:', error);
     res.status(500).json({ error: '서버 오류가 발생했습니다.' });
@@ -934,6 +1084,11 @@ router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), 
       return;
     }
 
+    if (dog.status === 'DECEASED' || dog.status === 'ADOPTED') {
+      res.status(400).json({ error: '이미 입양되었거나 사망한 강아지는 입양 처리할 수 없습니다.' });
+      return;
+    }
+
     const adoptionDate = new Date();
 
     await prisma.$transaction([
@@ -942,6 +1097,7 @@ router.post('/:id/adopt', authenticateToken, checkPermission('adoption_start'), 
         data: {
           status: 'ADOPTED',
           adopted: true,
+          isHospital: false,
           adoptionDate,
           cageId: null,
         },
@@ -1030,12 +1186,35 @@ router.post('/:id/unadopt', authenticateToken, checkPermission('adoption_start')
       return;
     }
 
+    if (dog.status !== 'ADOPTED') {
+      res.status(400).json({ error: '입양 완료 상태의 강아지만 입양 취소할 수 있습니다.' });
+      return;
+    }
+
+    if (sectionId) {
+      const section = await prisma.shelterSection.findUnique({
+        where: { id: sectionId },
+        select: { id: true, shelterId: true },
+      });
+      if (!section || section.shelterId !== dog.shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 구역입니다.' });
+        return;
+      }
+    }
+
     if (cageId) {
       const cage = await prisma.cage.findUnique({
         where: { id: cageId },
-        include: { _count: { select: { dogs: true } } },
+        include: {
+          _count: { select: { dogs: true } },
+          section: { select: { shelterId: true } },
+        },
       });
-      if (cage && cage._count.dogs >= cage.capacity) {
+      if (!cage || cage.section.shelterId !== dog.shelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 케이지입니다.' });
+        return;
+      }
+      if (cage._count.dogs >= cage.capacity) {
         res.status(400).json({ error: '선택한 케이지가 가득 찼습니다.' }); return;
       }
     }
@@ -1156,14 +1335,32 @@ router.post('/:id/transfer', authenticateToken, checkPermission('cage_transfer')
       return;
     }
 
-    // Validate new cage BEFORE modifying old cage
+    // Validate new section and cage BEFORE modifying old cage
+    if (newSectionId) {
+      const section = await prisma.shelterSection.findUnique({
+        where: { id: newSectionId },
+        select: { id: true, shelterId: true },
+      });
+      if (!section || section.shelterId !== newShelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 구역입니다.' });
+        return;
+      }
+    }
+
     if (newCageId) {
       const newCage = await prisma.cage.findUnique({
         where: { id: newCageId },
-        include: { _count: { select: { dogs: true } } },
+        include: {
+          _count: { select: { dogs: true } },
+          section: { select: { shelterId: true } },
+        },
       });
       if (!newCage) {
         res.status(404).json({ error: '선택한 케이지를 찾을 수 없습니다.' });
+        return;
+      }
+      if (newCage.section.shelterId !== newShelterId) {
+        res.status(400).json({ error: '해당 보호소에 속하지 않은 케이지입니다.' });
         return;
       }
       if (newCage._count.dogs >= newCage.capacity && dog.cageId !== newCageId) {
@@ -1317,10 +1514,11 @@ router.post(
   medicalUpload.array('files', 10),
   async (req: AuthRequest, res: Response): Promise<void> => {
     const files = (req.files as Express.Multer.File[]) || [];
-    const cleanupUploaded = () => {
-      for (const f of files) {
-        if (f.path && fs.existsSync(f.path)) {
-          try { fs.unlinkSync(f.path); } catch {}
+    const writtenPaths: string[] = [];
+    const cleanupWritten = () => {
+      for (const p of writtenPaths) {
+        if (fs.existsSync(p)) {
+          try { fs.unlinkSync(p); } catch {}
         }
       }
     };
@@ -1328,12 +1526,10 @@ router.post(
       const { id } = req.params;
       const dog = await prisma.dog.findUnique({ where: { id }, select: { id: true, shelterId: true } });
       if (!dog) {
-        cleanupUploaded();
         res.status(404).json({ error: '강아지를 찾을 수 없습니다.' });
         return;
       }
       if (isUnauthorizedShelter(req.user, dog.shelterId)) {
-        cleanupUploaded();
         res.status(403).json({ error: '해당 보호소에 접근할 권한이 없습니다.' });
         return;
       }
@@ -1341,14 +1537,29 @@ router.post(
         res.status(400).json({ error: '업로드할 파일을 선택해 주세요.' });
         return;
       }
-      const uploaded = files.map((f) => ({
-        url: `/uploads/medical/${f.filename}`,
-        name: Buffer.from(f.originalname, 'latin1').toString('utf8'),
-        type: f.mimetype === 'application/pdf' ? 'pdf' : 'image',
-      }));
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(dog.id)) {
+        res.status(400).json({ error: '잘못된 강아지 ID입니다.' });
+        return;
+      }
+      const dogMedicalDir = path.join(uploadsBaseDir, 'dogs', dog.id, 'medical');
+      if (!fs.existsSync(dogMedicalDir)) {
+        fs.mkdirSync(dogMedicalDir, { recursive: true });
+      }
+      const uploaded = files.map((f) => {
+        const ext = path.extname(f.originalname).toLowerCase() || '.jpg';
+        const filename = `${uuidv4()}${ext}`;
+        const destPath = path.join(dogMedicalDir, filename);
+        fs.writeFileSync(destPath, f.buffer);
+        writtenPaths.push(destPath);
+        return {
+          url: `/uploads/dogs/${dog.id}/medical/${filename}`,
+          name: Buffer.from(f.originalname, 'latin1').toString('utf8'),
+          type: f.mimetype === 'application/pdf' ? 'pdf' : 'image',
+        };
+      });
       res.status(201).json({ files: uploaded });
     } catch (error) {
-      cleanupUploaded();
+      cleanupWritten();
       console.error('Medical file upload error:', error);
       res.status(500).json({ error: '파일 업로드에 실패했습니다.' });
     }
@@ -1386,6 +1597,12 @@ router.post(
         attachments,
       } = req.body || {};
 
+      const validatedAttachments = validateMedicalAttachments(attachments, id);
+      if (!validatedAttachments.valid) {
+        res.status(400).json({ error: '허용되지 않는 첨부파일 경로입니다.' });
+        return;
+      }
+
       const created = await prisma.hospitalRecord.create({
         data: {
           id: uuidv4(),
@@ -1400,7 +1617,7 @@ router.post(
           diagnosis: diagnosis ? String(diagnosis).trim() : null,
           treatment: treatment ? String(treatment).trim() : null,
           notes: notes ? String(notes).trim() : null,
-          attachments: JSON.stringify(Array.isArray(attachments) ? attachments : []),
+          attachments: JSON.stringify(validatedAttachments.attachments),
         } as any,
       });
 
@@ -1447,6 +1664,30 @@ router.put(
         attachments,
       } = req.body || {};
 
+      let validatedAttachmentsJson: string | undefined;
+      if (attachments !== undefined) {
+        const existingLegacyUrls = new Set<string>();
+        try {
+          const prev = JSON.parse((existing as any).attachments || '[]');
+          if (Array.isArray(prev)) {
+            for (const att of prev) {
+              const rawUrl = typeof att === 'string' ? att : att?.url;
+              if (typeof rawUrl === 'string' && rawUrl.startsWith('/uploads/medical/')) {
+                existingLegacyUrls.add(path.posix.normalize(rawUrl.trim().replace(/\\/g, '/')));
+              }
+            }
+          }
+        } catch {
+          // ignore malformed legacy JSON
+        }
+        const validated = validateMedicalAttachments(attachments, id, existingLegacyUrls);
+        if (!validated.valid) {
+          res.status(400).json({ error: '허용되지 않는 첨부파일 경로입니다.' });
+          return;
+        }
+        validatedAttachmentsJson = JSON.stringify(validated.attachments);
+      }
+
       const updated = await prisma.hospitalRecord.update({
         where: { id: recordId },
         data: {
@@ -1460,7 +1701,7 @@ router.put(
           ...(diagnosis !== undefined && { diagnosis: diagnosis ? String(diagnosis).trim() : null }),
           ...(treatment !== undefined && { treatment: treatment ? String(treatment).trim() : null }),
           ...(notes !== undefined && { notes: notes ? String(notes).trim() : null }),
-          ...(attachments !== undefined && { attachments: JSON.stringify(Array.isArray(attachments) ? attachments : []) }),
+          ...(validatedAttachmentsJson !== undefined && { attachments: validatedAttachmentsJson }),
         } as any,
       });
 
@@ -1496,13 +1737,36 @@ router.delete(
       try {
         const attachments = JSON.parse((existing as any).attachments || '[]');
         if (Array.isArray(attachments)) {
+          const dogMedicalDir = path.join(uploadsBaseDir, 'dogs', id, 'medical');
+          const realUploadsBase = fs.realpathSync(uploadsBaseDir);
           for (const att of attachments) {
             const rawUrl = typeof att === 'string' ? att : att?.url;
-            if (typeof rawUrl === 'string' && rawUrl.startsWith('/uploads/medical/')) {
+            if (typeof rawUrl !== 'string') continue;
+            let targetDir: string | null = null;
+            if (rawUrl.startsWith('/uploads/medical/')) {
+              const otherRefCount = await (prisma.hospitalRecord as any).count({
+                where: {
+                  id: { not: recordId },
+                  attachments: { contains: rawUrl },
+                },
+              });
+              if (otherRefCount > 0) continue;
+              targetDir = medicalUploadsDir;
+            } else if (rawUrl.startsWith(`/uploads/dogs/${id}/medical/`)) {
+              targetDir = dogMedicalDir;
+            }
+            if (targetDir && fs.existsSync(targetDir)) {
               const safeFilename = path.basename(rawUrl);
-              const filePath = path.join(medicalUploadsDir, safeFilename);
+              const filePath = path.join(targetDir, safeFilename);
               if (fs.existsSync(filePath)) {
-                try { fs.unlinkSync(filePath); } catch {}
+                const realFile = fs.realpathSync(filePath);
+                const realTargetDir = fs.realpathSync(targetDir);
+                if (
+                  realFile.startsWith(realUploadsBase + path.sep) &&
+                  realFile.startsWith(realTargetDir + path.sep)
+                ) {
+                  try { fs.unlinkSync(realFile); } catch {}
+                }
               }
             }
           }

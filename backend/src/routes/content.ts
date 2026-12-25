@@ -40,7 +40,8 @@ const INTERNAL_ONLY_SECTIONS = new Set([
 ]);
 
 function isInternalSection(section: string): boolean {
-  return INTERNAL_ONLY_SECTIONS.has(section) || section.startsWith('shelter_medications_');
+  const s = section.trim();
+  return INTERNAL_ONLY_SECTIONS.has(s) || s.startsWith('shelter_medications_');
 }
 
 function sanitizeContentUrl(raw: unknown, allowLocalUploads = true): string | undefined {
@@ -124,28 +125,29 @@ router.post('/', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole.S
       return;
     }
 
-    if (!section) {
+    const trimmedSection = typeof section === 'string' ? section.trim() : String(section ?? '').trim();
+    if (!trimmedSection) {
       res.status(400).json({ error: '섹션은 필수입니다.' });
       return;
     }
 
-    if (isInternalSection(String(section)) && req.user?.role !== UserRole.SUPER_ADMIN) {
+    if (isInternalSection(trimmedSection) && req.user?.role !== UserRole.SUPER_ADMIN) {
       res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
       return;
     }
 
-    const sanitizedContent = sanitizeFooterContent(String(section), content) as string | undefined;
+    const sanitizedContent = sanitizeFooterContent(trimmedSection, content) as string | undefined;
     const sanitizedImageUrl = imageUrl !== undefined ? sanitizeContentUrl(imageUrl) : undefined;
 
     const item = await prisma.websiteContent.create({
       data: {
         id: uuidv4(),
-        section,
+        section: trimmedSection,
         title,
         content: sanitizedContent,
         imageUrl: sanitizedImageUrl,
         order: order || 0,
-        isVisible: isInternalSection(String(section)) ? false : isVisible !== false,
+        isVisible: isInternalSection(trimmedSection) ? false : isVisible !== false,
       },
     });
 
@@ -185,15 +187,20 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
       res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
       return;
     }
+    const trimmedSection = section !== undefined ? String(section).trim() : undefined;
+    if (trimmedSection !== undefined && !trimmedSection) {
+      res.status(400).json({ error: '섹션은 비워둘 수 없습니다.' });
+      return;
+    }
     if (
-      (isInternalSection(existing.section) || (section && isInternalSection(String(section)))) &&
+      (isInternalSection(existing.section) || (trimmedSection && isInternalSection(trimmedSection))) &&
       req.user?.role !== UserRole.SUPER_ADMIN
     ) {
       res.status(403).json({ error: '시스템 내부 설정은 최고 관리자만 변경할 수 있습니다.' });
       return;
     }
 
-    const targetSection = section ? String(section) : existing.section;
+    const targetSection = trimmedSection || existing.section.trim();
     const sanitizedContent =
       content !== undefined
         ? (sanitizeFooterContent(targetSection, content) as string)
@@ -203,7 +210,7 @@ router.put('/:id', authenticateToken, requireRole(UserRole.SUPER_ADMIN, UserRole
     const item = await prisma.websiteContent.update({
       where: { id },
       data: {
-        section,
+        ...(trimmedSection !== undefined && { section: trimmedSection }),
         title,
         content: sanitizedContent,
         imageUrl: sanitizedImageUrl,

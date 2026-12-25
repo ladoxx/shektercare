@@ -63,21 +63,48 @@ export async function sendBackupEmail(filename: string): Promise<void> {
   const filePath = path.join(BACKUP_DIR, filename);
   const fileExists = fs.existsSync(filePath);
 
+  let tempDbZipPath: string | null = null;
   try {
     const tmpl = await prisma.websiteContent.findFirst({ where: { section: 'email_backup_notification' } });
     const tData = tmpl?.content ? (() => { try { return JSON.parse(tmpl.content!); } catch { return {}; } })() : {};
     const subject = ((tData.subject as string) || '[ShelterCare] 백업 완료 — {{filename}}')
       .replace(/\{\{filename\}\}/g, filename)
       .replace(/[\r\n]+/g, ' ');
-    const html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
+    let html = ((tData.body as string) || DEFAULT_BACKUP_BODY)
       .replace(/\{\{filename\}\}/g, escapeHtml(filename));
-    // Avoid attaching huge ZIPs (>20MB) that SMTP relays reject
+
+    // Gmail/Naver SMTP limit is ~25MB (~18MB raw before base64 overhead).
+    // If full ZIP exceeds 18MB, attach a compact DB-only ZIP (~1-3MB) so the admin ALWAYS receives a backup file!
+    const MAX_EMAIL_ATTACHMENT_BYTES = 18 * 1024 * 1024;
     const fileSize = fileExists ? fs.statSync(filePath).size : 0;
-    const attachments = fileExists && fileSize <= 20 * 1024 * 1024 ? [{ filename, path: filePath }] : undefined;
+    let attachments: { filename: string; path: string }[] | undefined;
+
+    if (fileExists && fileSize <= MAX_EMAIL_ATTACHMENT_BYTES) {
+      attachments = [{ filename, path: filePath }];
+    } else if (fileExists && fs.existsSync(DB_PATH)) {
+      const sizeMb = (fileSize / (1024 * 1024)).toFixed(1);
+      const dbOnlyName = filename.replace(/\.zip$/i, '_db_only.zip');
+      tempDbZipPath = path.join(BACKUP_DIR, `.tmp_${crypto.randomBytes(4).toString('hex')}_${dbOnlyName}`);
+      const dbZip = new AdmZip();
+      dbZip.addLocalFile(DB_PATH, '', 'database.db');
+      dbZip.writeZip(tempDbZipPath);
+      const dbZipSize = fs.statSync(tempDbZipPath).size;
+      if (dbZipSize <= MAX_EMAIL_ATTACHMENT_BYTES) {
+        attachments = [{ filename: dbOnlyName, path: tempDbZipPath }];
+        html += `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;" /><p style="font-size:13px;color:#4b5563;">※ 전체 백업 파일(DB + 사진/영상 포함 <b>${sizeMb}MB</b>)은 메일 첨부 용량(18MB)을 초과하여 서버에 안전하게 보관되었으며, <b>데이터베이스(.db) 백업 파일(${(dbZipSize / (1024 * 1024)).toFixed(2)}MB)</b>을 대신 첨부해 드립니다.<br/>전체 파일은 관리자 페이지 <b>[시스템 관리 → 백업]</b>에서 언제든 다운로드할 수 있습니다.</p>`;
+      } else {
+        html += `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;" /><p style="font-size:13px;color:#4b5563;">※ 백업 파일 크기(<b>${sizeMb}MB</b>)가 메일 첨부 제한을 초과하여 서버에 저장되었습니다. 관리자 페이지 <b>[시스템 관리 → 백업]</b>에서 다운로드해 주세요.</p>`;
+      }
+    }
+
     await sendMail({ to: backupEmail, subject, html, attachments });
-    console.log(`[Backup] 이메일 발송 완료 → ${backupEmail}`);
+    console.log(`[Backup] 이메일 발송 완료 → ${backupEmail} (첨부: ${attachments?.[0]?.filename || '없음'})`);
   } catch (e) {
     console.error('[Backup] 이메일 발송 실패:', e);
+  } finally {
+    if (tempDbZipPath && fs.existsSync(tempDbZipPath)) {
+      try { fs.unlinkSync(tempDbZipPath); } catch {}
+    }
   }
 }
 
@@ -118,6 +145,11 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
   const zip = new AdmZip(zipPath);
   const entries = zip.getEntries();
 
+  const MAX_ENTRIES = 10_000;
+  if (entries.length > MAX_ENTRIES) {
+    throw new Error('ZIP 파일 내 항목 수가 허용 한도를 초과했습니다.');
+  }
+
   // 1. Find & validate database.db (or any top-level .db)
   const dbEntry =
     entries.find((e) => !e.isDirectory && e.entryName.replace(/\\/g, '/') === 'database.db') ||
@@ -133,7 +165,7 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
   }
 
   // 2. Auto-backup current DB before overwriting
-  const preRestoreName = `before_restore_${Date.now()}.db`;
+  const preRestoreName = `before_restore_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.db`;
   if (fs.existsSync(DB_PATH)) {
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, preRestoreName));
   }
@@ -148,13 +180,8 @@ function restoreFromZipFile(zipPath: string): { restoredFiles: number } {
     '.pdf', '.doc', '.docx',
     '.mp4', '.webm', '.mov',
   ]);
-  const MAX_ENTRIES = 10_000;
   const MAX_TOTAL_UNCOMPRESSED = 1024 * 1024 * 1024; // 1GB
   const MAX_SINGLE_FILE = 25 * 1024 * 1024; // 25MB
-
-  if (entries.length > MAX_ENTRIES) {
-    throw new Error('ZIP 파일 내 항목 수가 허용 한도를 초과했습니다.');
-  }
 
   if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   const realUploadsDir = fs.realpathSync(UPLOADS_DIR);
@@ -201,7 +228,8 @@ const uploadStorage = multer.diskStorage({
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const ext = file.originalname.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
-    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${ext}`;
+    const rand = crypto.randomBytes(2).toString('hex');
+    const name = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${rand}${ext}`;
     cb(null, name);
   },
 });
@@ -246,7 +274,8 @@ function getBackupList() {
 export function createBackup(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`;
+  const rand = crypto.randomBytes(2).toString('hex');
+  const filename = `backup_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${rand}.zip`;
   const dest = path.join(BACKUP_DIR, filename);
 
   const zip = new AdmZip();
@@ -387,7 +416,7 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
       res.status(400).json({ error: '유효한 SQLite 데이터베이스 파일이 아닙니다.' });
       return;
     }
-    const tempName = `before_restore_${Date.now()}.db`;
+    const tempName = `before_restore_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.db`;
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
     cleanupSqliteWal(DB_PATH);
     fs.copyFileSync(filePath, DB_PATH);
@@ -433,7 +462,7 @@ router.post('/upload-restore',
         return;
       }
 
-      const safeName = `before_upload_restore_${Date.now()}.db`;
+      const safeName = `before_upload_restore_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.db`;
       fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
       cleanupSqliteWal(DB_PATH);
       fs.copyFileSync(uploadedPath, DB_PATH);
@@ -473,9 +502,22 @@ router.post(
         res.status(400).json({ error: '청크 데이터가 없습니다.' });
         return;
       }
+      const MAX_CHUNK_UPLOAD_BYTES = 500 * 1024 * 1024;
       const chunkDir = path.join(BACKUP_DIR, '.chunks', uploadId);
       fs.mkdirSync(chunkDir, { recursive: true });
-      fs.writeFileSync(path.join(chunkDir, String(chunkIndex)), req.file.buffer);
+      const chunkFile = path.join(chunkDir, String(chunkIndex));
+      let currentTotal = 0;
+      for (const name of fs.readdirSync(chunkDir)) {
+        if (name === String(chunkIndex)) continue;
+        try {
+          currentTotal += fs.statSync(path.join(chunkDir, name)).size;
+        } catch {}
+      }
+      if (currentTotal + req.file.buffer.length > MAX_CHUNK_UPLOAD_BYTES) {
+        res.status(413).json({ error: '업로드 용량이 최대 허용 한도(500MB)를 초과했습니다.' });
+        return;
+      }
+      fs.writeFileSync(chunkFile, req.file.buffer);
       res.json({ ok: true, chunkIndex });
     } catch (error) {
       console.error('Upload chunk error:', error);
@@ -494,6 +536,7 @@ router.post(
     const originalName = String(req.body.filename || 'backup.zip');
     const totalChunks = Number(req.body.totalChunks);
     const chunkDir = path.join(BACKUP_DIR, '.chunks', uploadId);
+    let mergedPath: string | null = null;
 
     try {
       if (!/^[a-zA-Z0-9_-]{8,64}$/.test(uploadId) || !Number.isInteger(totalChunks) || totalChunks <= 0 || totalChunks > 200) {
@@ -508,8 +551,9 @@ router.post(
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const ext = originalName.toLowerCase().endsWith('.zip') ? '.zip' : '.db';
-      const mergedName = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${ext}`;
-      const mergedPath = path.join(BACKUP_DIR, mergedName);
+      const rand = crypto.randomBytes(2).toString('hex');
+      const mergedName = `uploaded_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${rand}${ext}`;
+      mergedPath = path.join(BACKUP_DIR, mergedName);
 
       // Merge chunks in order
       const fd = fs.openSync(mergedPath, 'w');
@@ -549,7 +593,7 @@ router.post(
         return;
       }
 
-      const safeName = `before_upload_restore_${Date.now()}.db`;
+      const safeName = `before_upload_restore_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.db`;
       fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, safeName));
       cleanupSqliteWal(DB_PATH);
       fs.copyFileSync(mergedPath, DB_PATH);
@@ -560,6 +604,9 @@ router.post(
         savedBackup: safeName,
       });
     } catch (error: any) {
+      if (mergedPath) {
+        try { if (fs.existsSync(mergedPath)) fs.unlinkSync(mergedPath); } catch {}
+      }
       try { fs.rmSync(chunkDir, { recursive: true, force: true }); } catch {}
       console.error('Upload complete error:', error);
       res.status(500).json({ error: '복원에 실패했습니다.' });

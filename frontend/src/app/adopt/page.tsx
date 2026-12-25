@@ -219,6 +219,7 @@ export default function CareAdoptPublicPage() {
     if (typeof window !== 'undefined' && !activeAnimal) {
       savedScrollY.current = window.scrollY;
     }
+    activeAnimalRef.current = animal;
     setActiveAnimal(animal);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);

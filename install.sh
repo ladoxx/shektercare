@@ -63,6 +63,7 @@ events {
 }
 
 http {
+  server_tokens off;
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
 
@@ -72,6 +73,31 @@ http {
   server {
     listen 80;
     server_name _;
+
+    location ~* ^/api/backup/create-from-shell(/|$) {
+      return 403;
+    }
+
+    location = /api/backup/upload-restore {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      client_max_body_size 512m;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
+    location = /api/backup/upload-complete {
+      proxy_pass         http://backend;
+      proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
 
     location /api/ {
       proxy_pass         http://backend;
@@ -85,6 +111,8 @@ http {
     location /uploads/ {
       proxy_pass         http://backend;
       proxy_set_header   Host $host;
+      proxy_set_header   X-Real-IP $remote_addr;
+      proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto $scheme;
     }
 
@@ -93,6 +121,8 @@ http {
       proxy_set_header   Host $host;
       proxy_set_header   X-Real-IP $remote_addr;
       proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto $scheme;
+      proxy_set_header   x-middleware-subrequest "";
       proxy_http_version 1.1;
       proxy_set_header   Upgrade $http_upgrade;
       proxy_set_header   Connection 'upgrade';
@@ -579,6 +609,7 @@ SMTP_PASS=${SMTP_PASS}
 SMTP_FROM=${SMTP_FROM:-noreply@example.com}
 BACKUP_EMAIL=${BACKUP_EMAIL}
 EOF
+  chmod 600 .env
 
   ok ".env 파일 생성 완료"
 
@@ -670,6 +701,7 @@ events {
 }
 
 http {
+  server_tokens off;
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
 
@@ -691,6 +723,34 @@ http {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location ~* ^/api/backup/create-from-shell(/|\$) {
+      return 403;
+    }
+
+    location = /api/backup/upload-restore {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 512m;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
+    location = /api/backup/upload-complete {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
 
     location /api/ {
       proxy_pass         http://backend;
@@ -704,6 +764,8 @@ http {
     location /uploads/ {
       proxy_pass         http://backend;
       proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
@@ -712,6 +774,8 @@ http {
       proxy_set_header   Host \$host;
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_set_header   x-middleware-subrequest "";
       proxy_http_version 1.1;
       proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';
@@ -1181,6 +1245,7 @@ events {
 }
 
 http {
+  server_tokens off;
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
 
@@ -1202,6 +1267,34 @@ ${_ip_rule}
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location ~* ^/api/backup/create-from-shell(/|\$) {
+      return 403;
+    }
+
+    location = /api/backup/upload-restore {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 512m;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
+    location = /api/backup/upload-complete {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
 
     location /api/ {
       proxy_pass         http://backend;
@@ -1215,6 +1308,8 @@ ${_ip_rule}
     location /uploads/ {
       proxy_pass         http://backend;
       proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
@@ -1223,6 +1318,8 @@ ${_ip_rule}
       proxy_set_header   Host \$host;
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_set_header   x-middleware-subrequest "";
       proxy_http_version 1.1;
       proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';
@@ -1246,6 +1343,7 @@ events {
 }
 
 http {
+  server_tokens off;
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
 
@@ -1256,6 +1354,31 @@ http {
     listen 80;
     server_name _;
 ${_ip_rule}
+    location ~* ^/api/backup/create-from-shell(/|\$) {
+      return 403;
+    }
+
+    location = /api/backup/upload-restore {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 512m;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
+    location = /api/backup/upload-complete {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
     location /api/ {
       proxy_pass         http://backend;
       proxy_set_header   Host \$host;
@@ -1268,6 +1391,8 @@ ${_ip_rule}
     location /uploads/ {
       proxy_pass         http://backend;
       proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
@@ -1276,6 +1401,8 @@ ${_ip_rule}
       proxy_set_header   Host \$host;
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_set_header   x-middleware-subrequest "";
       proxy_http_version 1.1;
       proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';
@@ -1411,6 +1538,7 @@ events {
 }
 
 http {
+  server_tokens off;
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
 
@@ -1434,6 +1562,34 @@ http {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location ~* ^/api/backup/create-from-shell(/|\$) {
+      return 403;
+    }
+
+    location = /api/backup/upload-restore {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      client_max_body_size 512m;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
+
+    location = /api/backup/upload-complete {
+      proxy_pass         http://backend;
+      proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_read_timeout   300s;
+      proxy_send_timeout   300s;
+    }
 
     location /api/ {
       proxy_pass         http://backend;
@@ -1447,6 +1603,8 @@ http {
     location /uploads/ {
       proxy_pass         http://backend;
       proxy_set_header   Host \$host;
+      proxy_set_header   X-Real-IP \$remote_addr;
+      proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
       proxy_set_header   X-Forwarded-Proto \$scheme;
     }
 
@@ -1455,6 +1613,8 @@ http {
       proxy_set_header   Host \$host;
       proxy_set_header   X-Real-IP \$remote_addr;
       proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_set_header   x-middleware-subrequest "";
       proxy_http_version 1.1;
       proxy_set_header   Upgrade \$http_upgrade;
       proxy_set_header   Connection 'upgrade';

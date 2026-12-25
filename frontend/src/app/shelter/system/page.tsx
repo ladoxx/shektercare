@@ -66,6 +66,8 @@ export default function SystemPage() {
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [scheduleDayOfWeek, setScheduleDayOfWeek] = useState(1); // 0=일 1=월 ... 6=토
   const [scheduleHour, setScheduleHour] = useState(3);
+  const [scheduleMaxBackups, setScheduleMaxBackups] = useState(12);
+  const [pruningBackups, setPruningBackups] = useState(false);
   const [scheduleSaving, setScheduleSaving] = useState(false);
 
   // Email template state
@@ -305,6 +307,7 @@ export default function SystemPage() {
           if (typeof d.enabled === 'boolean') setScheduleEnabled(d.enabled);
           if (typeof d.dayOfWeek === 'number') setScheduleDayOfWeek(d.dayOfWeek);
           if (typeof d.hour === 'number') setScheduleHour(d.hour);
+          if (typeof d.maxBackups === 'number') setScheduleMaxBackups(d.maxBackups);
         } catch { setScheduleId(item.id); }
       } else {
         const created = await api.post('/content', {
@@ -323,9 +326,16 @@ export default function SystemPage() {
     setScheduleSaving(true);
     try {
       await api.put(`/content/${scheduleId}`, {
-        content: JSON.stringify({ enabled: scheduleEnabled, dayOfWeek: scheduleDayOfWeek, hour: scheduleHour }),
+        content: JSON.stringify({
+          enabled: scheduleEnabled,
+          dayOfWeek: scheduleDayOfWeek,
+          hour: scheduleHour,
+          maxBackups: scheduleMaxBackups,
+        }),
       });
-      toast.success('자동 백업 스케줄이 저장되었습니다.');
+      await backupApi.prune().catch(() => {});
+      await loadBackups();
+      toast.success('자동 백업 스케줄과 보관 정책이 저장되었습니다.');
     } catch { toast.error('저장에 실패했습니다.'); }
     finally { setScheduleSaving(false); }
   };
@@ -782,7 +792,38 @@ export default function SystemPage() {
             ))}
           </div>
         )}
-        <p className="text-xs text-gray-400 mt-3">최대 12개 백업 보관 (약 3개월치). 오래된 백업은 자동 삭제됩니다.</p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+          <p>
+            보관 중 <b>{backups.length} / {scheduleMaxBackups}개</b> · 총{' '}
+            <b>{(backups.reduce((s, b) => s + (b.size || 0), 0) / (1024 * 1024)).toFixed(1)} MB</b>{' '}
+            <span className="text-gray-400">(90일 초과 · 초과 개수 자동 삭제)</span>
+          </p>
+          <button
+            type="button"
+            disabled={pruningBackups}
+            onClick={async () => {
+              setPruningBackups(true);
+              try {
+                const res = await backupApi.prune();
+                await loadBackups();
+                if (res.deletedCount > 0) {
+                  toast.success(
+                    `오래된 백업 ${res.deletedCount}개 삭제 (${(res.freedBytes / (1024 * 1024)).toFixed(1)}MB 확보)`
+                  );
+                } else {
+                  toast.success('정리할 오래된 백업이 없습니다.');
+                }
+              } catch {
+                toast.error('백업 정리에 실패했습니다.');
+              } finally {
+                setPruningBackups(false);
+              }
+            }}
+            className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold transition-colors disabled:opacity-50"
+          >
+            {pruningBackups ? '정리 중...' : '오래된 백업 지금 정리'}
+          </button>
+        </div>
 
         {/* 자동 백업 스케줄 — SUPER_ADMIN only */}
         {user?.role === UserRole.SUPER_ADMIN && (
@@ -799,7 +840,7 @@ export default function SystemPage() {
                 </button>
               </div>
               {scheduleEnabled && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">요일</label>
                     <select value={scheduleDayOfWeek} onChange={e => setScheduleDayOfWeek(Number(e.target.value))}
@@ -812,6 +853,15 @@ export default function SystemPage() {
                     <select value={scheduleHour} onChange={e => setScheduleHour(Number(e.target.value))}
                       className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent">
                       {Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">최대 보관 개수</label>
+                    <select value={scheduleMaxBackups} onChange={e => setScheduleMaxBackups(Number(e.target.value))}
+                      className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-korean-500 focus:border-transparent">
+                      <option value={4}>최근 4개 (약 1개월)</option>
+                      <option value={8}>최근 8개 (약 2개월)</option>
+                      <option value={12}>최근 12개 (약 3개월)</option>
                     </select>
                   </div>
                 </div>

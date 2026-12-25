@@ -338,6 +338,7 @@ export const sponsorPortalApi = {
 export const backupApi = {
   list: () => api.get('/backup/list').then(r => r.data),
   create: () => api.post('/backup/create').then(r => r.data),
+  prune: () => api.post('/backup/prune').then(r => r.data),
   download: (filename: string) =>
     downloadBlob(`${getApiUrl()}/backup/download/${encodeURIComponent(filename)}`, filename),
   restore: (filename: string) => api.post(`/backup/restore/${encodeURIComponent(filename)}`).then(r => r.data),

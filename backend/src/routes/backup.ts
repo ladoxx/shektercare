@@ -30,7 +30,81 @@ export const BACKUP_DIR_PATH = BACKUP_DIR;
 
 // 업로드 파일 디렉토리 (backend/uploads)
 const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
-const MAX_BACKUPS = 12; // 최대 12개 보관
+const MAX_BACKUPS = 12; // 기본 최대 12개 보관 (약 3개월)
+const MAX_BACKUP_AGE_DAYS = 90; // 90일(3개월) 초과 백업 자동 삭제
+
+async function getConfiguredMaxBackups(): Promise<number> {
+  try {
+    const row = await prisma.websiteContent.findFirst({ where: { section: 'backup_schedule' } });
+    if (row?.content) {
+      const parsed = JSON.parse(row.content);
+      const n = Number(parsed?.maxBackups);
+      if (Number.isInteger(n) && n >= 2 && n <= 24) return n;
+    }
+  } catch {}
+  return MAX_BACKUPS;
+}
+
+export function pruneOldBackups(maxKeep = MAX_BACKUPS): {
+  deletedCount: number;
+  freedBytes: number;
+  remainingCount: number;
+  totalSize: number;
+} {
+  let deletedCount = 0;
+  let freedBytes = 0;
+  const nowMs = Date.now();
+  const maxAgeMs = MAX_BACKUP_AGE_DAYS * 24 * 60 * 60 * 1000;
+
+  // 1. Clean up abandoned chunk dirs (>1h old) and leftover .tmp_ files
+  try {
+    const chunksRoot = path.join(BACKUP_DIR, '.chunks');
+    if (fs.existsSync(chunksRoot)) {
+      for (const entry of fs.readdirSync(chunksRoot)) {
+        const p = path.join(chunksRoot, entry);
+        try {
+          const st = fs.statSync(p);
+          if (nowMs - st.mtimeMs > 60 * 60 * 1000) {
+            fs.rmSync(p, { recursive: true, force: true });
+          }
+        } catch {}
+      }
+    }
+    if (fs.existsSync(BACKUP_DIR)) {
+      for (const entry of fs.readdirSync(BACKUP_DIR)) {
+        if (!entry.startsWith('.tmp_')) continue;
+        const p = path.join(BACKUP_DIR, entry);
+        try {
+          const st = fs.statSync(p);
+          if (nowMs - st.mtimeMs > 60 * 60 * 1000) {
+            fs.unlinkSync(p);
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+
+  // 2. Prune backups exceeding maxKeep OR older than 90 days (always keep at least newest 1)
+  const all = getBackupList();
+  all.forEach((b, idx) => {
+    if (idx === 0) return; // never delete the newest backup
+    const ageMs = nowMs - new Date(b.createdAt).getTime();
+    if (idx >= maxKeep || ageMs > maxAgeMs) {
+      try {
+        fs.unlinkSync(path.join(BACKUP_DIR, b.filename));
+        deletedCount++;
+        freedBytes += b.size;
+      } catch {}
+    }
+  });
+
+  const remaining = getBackupList();
+  const totalSize = remaining.reduce((sum, b) => sum + b.size, 0);
+  if (deletedCount > 0) {
+    console.log(`[Backup] 오래된 백업 ${deletedCount}개 자동 삭제 (${(freedBytes / (1024 * 1024)).toFixed(1)}MB 확보)`);
+  }
+  return { deletedCount, freedBytes, remainingCount: remaining.length, totalSize };
+}
 
 const SQLITE_MAGIC = Buffer.from('53514c69746520666f726d6174203300', 'hex');
 
@@ -285,15 +359,13 @@ export function createBackup(): string {
   }
   zip.writeZip(dest);
 
-  // 오래된 백업 자동 삭제
-  const all = getBackupList();
-  if (all.length > MAX_BACKUPS) {
-    all.slice(MAX_BACKUPS).forEach((b) => {
-      try {
-        fs.unlinkSync(path.join(BACKUP_DIR, b.filename));
-      } catch {}
-    });
-  }
+  // 오래된 백업 자동 삭제 (최대 보관 개수 + 90일 초과 + 임시 청크 정리)
+  pruneOldBackups(MAX_BACKUPS);
+  getConfiguredMaxBackups()
+    .then((limit) => {
+      if (limit < MAX_BACKUPS) pruneOldBackups(limit);
+    })
+    .catch(() => {});
 
   console.log(`[Backup] 전체 백업 생성 (DB+사진): ${filename}`);
   return filename;
@@ -302,10 +374,26 @@ export function createBackup(): string {
 // GET /api/backup/list
 router.get('/list', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const backups = getBackupList();
-    res.json({ backups });
+    const [backups, maxBackups] = await Promise.all([
+      Promise.resolve(getBackupList()),
+      getConfiguredMaxBackups(),
+    ]);
+    const totalSize = backups.reduce((sum, b) => sum + b.size, 0);
+    res.json({ backups, totalSize, maxBackups, maxAgeDays: MAX_BACKUP_AGE_DAYS });
   } catch (error) {
     res.status(500).json({ error: '백업 목록을 불러오지 못했습니다.' });
+  }
+});
+
+// POST /api/backup/prune — 설정된 보관 개수 및 90일 초과 백업 즉시 정리
+router.post('/prune', authenticateToken, requireRole(UserRole.SUPER_ADMIN), async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const maxBackups = await getConfiguredMaxBackups();
+    const result = pruneOldBackups(maxBackups);
+    res.json({ success: true, maxBackups, maxAgeDays: MAX_BACKUP_AGE_DAYS, ...result });
+  } catch (error) {
+    console.error('Prune backups error:', error);
+    res.status(500).json({ error: '오래된 백업 정리에 실패했습니다.' });
   }
 });
 
@@ -405,6 +493,7 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
 
     if (filename.toLowerCase().endsWith('.zip')) {
       const { restoredFiles } = restoreFromZipFile(filePath);
+      getConfiguredMaxBackups().then((n) => pruneOldBackups(n)).catch(() => {});
       res.json({
         success: true,
         message: `${filename} 으로 전체 복원(DB + 사진 ${restoredFiles}개)이 완료되었습니다. 서버를 재시작하면 적용됩니다.`,
@@ -420,6 +509,7 @@ router.post('/restore/:filename', authenticateToken, requireRole(UserRole.SUPER_
     fs.copyFileSync(DB_PATH, path.join(BACKUP_DIR, tempName));
     cleanupSqliteWal(DB_PATH);
     fs.copyFileSync(filePath, DB_PATH);
+    getConfiguredMaxBackups().then((n) => pruneOldBackups(n)).catch(() => {});
     res.json({ success: true, message: `${filename} 으로 복원되었습니다. 서버를 재시작하면 적용됩니다.` });
   } catch (error: any) {
     console.error('Restore error:', error);
@@ -443,6 +533,7 @@ router.post('/upload-restore',
       if (req.file.filename.toLowerCase().endsWith('.zip')) {
         try {
           const { restoredFiles } = restoreFromZipFile(uploadedPath);
+          getConfiguredMaxBackups().then((n) => pruneOldBackups(n)).catch(() => {});
           res.json({
             success: true,
             message: `전체 백업 복원 완료! (DB + 사진/파일 ${restoredFiles}개) 서버를 재시작하면 적용됩니다.`,

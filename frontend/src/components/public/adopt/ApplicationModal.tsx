@@ -213,10 +213,13 @@ export default function ApplicationModal({
     };
   }, [mode]);
 
-  // Scroll modal body to top on step change
+  // Scroll modal body to top on step change & clamp stepIdx if remote config has fewer steps
   useEffect(() => {
+    if (formGroups.length > 0 && stepIdx >= formGroups.length) {
+      setStepIdx(formGroups.length - 1);
+    }
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [stepIdx, mode]);
+  }, [stepIdx, mode, formGroups.length]);
 
   // Track mobile visualViewport so the modal shrinks cleanly above the virtual keyboard
   // (Must be declared BEFORE early `if (!mode) return null;` to obey React Rules of Hooks)

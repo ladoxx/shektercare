@@ -193,7 +193,7 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
         ? input.answers
         : input.reason
         ? [{ label: '신청 사유 / 문의 내용', value: input.reason }]
-        : [{ label: '안내', value: '기재된 답변이 없습니다.' }]).slice(0, 60);
+        : [{ label: '안내', value: '기재된 답변이 없습니다.' }]).slice(0, 100);
 
       const labelColW = Math.round(pageWidth * 0.38);
       const valueColW = pageWidth - labelColW;
@@ -214,8 +214,8 @@ export async function generateAdoptApplicationPdf(input: AdoptPdfInput): Promise
       drawTableHeader();
 
       for (let i = 0; i < answers.length; i++) {
-        const label = String(answers[i]?.label || `항목 ${i + 1}`).trim().slice(0, 200);
-        const value = (String(answers[i]?.value || '-').trim() || '-').slice(0, 1000);
+        const label = String(answers[i]?.label || `항목 ${i + 1}`).trim().slice(0, 600);
+        const value = (String(answers[i]?.value || '-').trim() || '-').slice(0, 1500);
 
         doc.font(FONT_BOLD).fontSize(8.8);
         const labelH = doc.heightOfString(label, { width: labelColW - cellPadX * 2, lineGap: 2 });

@@ -233,24 +233,6 @@ router.get('/public/animals', async (_req, res: Response): Promise<void> => {
   }
 });
 
-// GET /api/adopt-portal/public/form-config
-router.get('/public/form-config', async (_req, res: Response): Promise<void> => {
-  try {
-    const rows = await prisma.websiteContent.findMany({
-      where: { section: 'adopt_form_config' },
-    });
-    const adoptRow = rows.find((r) => r.title === 'adopt');
-    const fosterRow = rows.find((r) => r.title === 'foster');
-    res.json({
-      adopt: adoptRow?.content ? safeJson<any>(adoptRow.content, null) : null,
-      foster: fosterRow?.content ? safeJson<any>(fosterRow.content, null) : null,
-    });
-  } catch (error) {
-    console.error('Public form-config error:', error);
-    res.status(500).json({ error: '신청서 질문 구성을 불러오지 못했습니다.' });
-  }
-});
-
 // GET /api/adopt-portal/public/animals/:id
 router.get('/public/animals/:id', async (req, res: Response): Promise<void> => {
   try {
@@ -301,16 +283,16 @@ router.post('/public/applications', publicApplyLimiter, async (req, res: Respons
     }
 
     const sanitizedAnswers = (Array.isArray(answers) ? answers : [])
-      .slice(0, 60)
+      .slice(0, 100)
       .map((item: any) => ({
-        label: String(item?.label || '').trim().slice(0, 200),
-        value: String(item?.value || '').trim().slice(0, 1000),
+        label: String(item?.label || '').trim().slice(0, 600),
+        value: String(item?.value || '').trim().slice(0, 1500),
       }))
       .filter((item) => item.label || item.value);
 
     const serializedAnswers = JSON.stringify(sanitizedAnswers);
     const serializedValues = JSON.stringify(values && typeof values === 'object' ? values : {});
-    if (serializedAnswers.length > 32768 || serializedValues.length > 32768) {
+    if (serializedAnswers.length > 65536 || serializedValues.length > 65536) {
       res.status(400).json({ error: '신청서 데이터 크기가 허용 한도를 초과했습니다.' });
       return;
     }

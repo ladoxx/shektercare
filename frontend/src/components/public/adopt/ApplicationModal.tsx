@@ -31,7 +31,6 @@ interface ApplicationModalProps {
 const REQUIRED_AGREE_KEYS = new Set([
   'lifetimeCommitment',
   'neuterAgree',
-  'ownershipAgree',
   'noRehomeAgree',
   'lostReportAgree',
   'pottyTrainingAgree',

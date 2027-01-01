@@ -5,6 +5,7 @@ export interface AdoptQuestion {
   opts?: string[];
   req?: boolean;
   allowOther?: boolean;
+  requireAgree?: boolean;
   placeholder?: string;
 }
 
@@ -13,14 +14,44 @@ export interface AdoptQuestionGroup {
   questions: AdoptQuestion[];
 }
 
+export interface AdoptFormConfigData {
+  intro?: string;
+  groups: AdoptQuestionGroup[];
+  updatedAt?: string;
+}
+
+export const CORE_PROTECTED_QUESTION_KEYS = new Set(['person', 'phone', 'animalName']);
+
+export const DEFAULT_REQUIRED_AGREE_KEYS = new Set([
+  'lifetimeCommitment',
+  'neuterAgree',
+  'noRehomeAgree',
+  'lostReportAgree',
+  'pottyTrainingAgree',
+  'legalResponsibilityAgree',
+  'arrivalPhotoAgree',
+  'followupAgree',
+  'returnRestrictionAgree',
+  'idCopyAgree',
+  'idAgreement',
+]);
+
 const q = (
   key: string,
   label: string,
   kind: AdoptQuestion['kind'] = 'text',
   opts: string[] = [],
   req = true,
-  extra: Partial<Pick<AdoptQuestion, 'allowOther' | 'placeholder'>> = {}
-): AdoptQuestion => ({ key, label, kind, opts, req, ...extra });
+  extra: Partial<Pick<AdoptQuestion, 'allowOther' | 'placeholder' | 'requireAgree'>> = {}
+): AdoptQuestion => ({
+  key,
+  label,
+  kind,
+  opts,
+  req,
+  ...(DEFAULT_REQUIRED_AGREE_KEYS.has(key) && kind === 'radio' ? { requireAgree: true } : {}),
+  ...extra,
+});
 
 export const ADOPT_FORM_INTRO = `케어의 입양 명예 회원 가입에 감사드립니다. 질문 내용에 솔직하게 답변하여 주시고 동의를 묻는 질문에는 체크를 해주십시오. 추가적으로 내용이나 코멘트를 적어주셔도 됩니다. 답할 수 없는 내용은 "해당 없음"으로 적어주세요. 또한 작성해 주신 개인정보는 명예 회원 관리 이외의 용도로는 사용되지 않습니다.
 

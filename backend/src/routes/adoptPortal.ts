@@ -198,6 +198,24 @@ async function ensureSampleAnimal() {
 // PUBLIC ENDPOINTS (No login required)
 // ═══════════════════════════════════════════════════════════════
 
+// GET /api/adopt-portal/public/form-config
+router.get('/public/form-config', async (_req, res: Response): Promise<void> => {
+  try {
+    const rows = await prisma.websiteContent.findMany({
+      where: { section: 'adopt_form_config' },
+    });
+    const adoptRow = rows.find((r) => r.title === 'adopt');
+    const fosterRow = rows.find((r) => r.title === 'foster');
+    res.json({
+      adopt: adoptRow?.content ? safeJson<any>(adoptRow.content, null) : null,
+      foster: fosterRow?.content ? safeJson<any>(fosterRow.content, null) : null,
+    });
+  } catch (error) {
+    console.error('Public form-config error:', error);
+    res.status(500).json({ error: '신청서 질문 구성을 불러오지 못했습니다.' });
+  }
+});
+
 // GET /api/adopt-portal/public/animals
 router.get('/public/animals', async (_req, res: Response): Promise<void> => {
   try {
@@ -212,6 +230,24 @@ router.get('/public/animals', async (_req, res: Response): Promise<void> => {
   } catch (error) {
     console.error('Public adopt animals error:', error);
     res.status(500).json({ error: '동물 목록을 불러오지 못했습니다.' });
+  }
+});
+
+// GET /api/adopt-portal/public/form-config
+router.get('/public/form-config', async (_req, res: Response): Promise<void> => {
+  try {
+    const rows = await prisma.websiteContent.findMany({
+      where: { section: 'adopt_form_config' },
+    });
+    const adoptRow = rows.find((r) => r.title === 'adopt');
+    const fosterRow = rows.find((r) => r.title === 'foster');
+    res.json({
+      adopt: adoptRow?.content ? safeJson<any>(adoptRow.content, null) : null,
+      foster: fosterRow?.content ? safeJson<any>(fosterRow.content, null) : null,
+    });
+  } catch (error) {
+    console.error('Public form-config error:', error);
+    res.status(500).json({ error: '신청서 질문 구성을 불러오지 못했습니다.' });
   }
 });
 
@@ -1202,6 +1238,195 @@ router.get(
     } catch (error) {
       console.error('Download application PDF error:', error);
       res.status(500).json({ error: 'PDF 생성 중 오류가 발생했습니다.' });
+    }
+  }
+);
+
+// ═══════════════════════════════════════════════════════════════
+// FORM CONFIG MANAGEMENT (입양 / 임시보호 신청서 질문 관리)
+// ═══════════════════════════════════════════════════════════════
+
+const ALLOWED_QUESTION_KINDS = new Set([
+  'text',
+  'tel',
+  'email',
+  'date',
+  'select',
+  'radio',
+  'checkboxes',
+  'area',
+  'check',
+]);
+
+const CORE_REQUIRED_KEYS = ['person', 'phone', 'animalName'];
+
+function sanitizeFormConfigPayload(body: any): {
+  error?: string;
+  config?: { intro: string; groups: any[]; updatedAt: string };
+} {
+  const intro = typeof body?.intro === 'string' ? body.intro.slice(0, 4000) : '';
+  const rawGroups = body?.groups;
+  if (!Array.isArray(rawGroups) || rawGroups.length === 0) {
+    return { error: '최소 1개 이상의 질문 섹션이 필요합니다.' };
+  }
+  if (rawGroups.length > 15) {
+    return { error: '질문 섹션은 최대 15개까지 설정할 수 있습니다.' };
+  }
+
+  const seenKeys = new Set<string>();
+  let totalQuestions = 0;
+  const groups: any[] = [];
+
+  for (let gi = 0; gi < rawGroups.length; gi++) {
+    const rawGroup = rawGroups[gi];
+    const title = typeof rawGroup?.title === 'string' ? rawGroup.title.trim().slice(0, 120) : '';
+    if (!title) {
+      return { error: `${gi + 1}번째 섹션의 제목을 입력해 주세요.` };
+    }
+    const rawQuestions = Array.isArray(rawGroup?.questions) ? rawGroup.questions : [];
+    const questions: any[] = [];
+
+    for (let qi = 0; qi < rawQuestions.length; qi++) {
+      const rq = rawQuestions[qi];
+      totalQuestions += 1;
+      if (totalQuestions > 100) {
+        return { error: '질문은 최대 100개까지 등록할 수 있습니다.' };
+      }
+
+      const label = typeof rq?.label === 'string' ? rq.label.trim().slice(0, 600) : '';
+      if (!label) {
+        return { error: `"${title}" 섹션의 ${qi + 1}번째 질문 내용을 입력해 주세요.` };
+      }
+
+      let key = typeof rq?.key === 'string' ? rq.key.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+      if (!key) key = `q_${uuidv4().slice(0, 8)}`;
+      if (seenKeys.has(key)) {
+        key = `${key}_${qi + 1}`;
+      }
+      seenKeys.add(key);
+
+      const kind = ALLOWED_QUESTION_KINDS.has(rq?.kind) ? rq.kind : 'text';
+      const rawOpts = Array.isArray(rq?.opts) ? rq.opts : [];
+      const opts = rawOpts
+        .map((o: unknown) => String(o ?? '').trim().slice(0, 200))
+        .filter(Boolean)
+        .slice(0, 30);
+
+      if (['radio', 'checkboxes', 'select'].includes(kind) && opts.length === 0) {
+        return { error: `"${label.slice(0, 30)}" 질문의 선택 항목을 1개 이상 입력해 주세요.` };
+      }
+
+      const reqFlag = CORE_REQUIRED_KEYS.includes(key) ? true : Boolean(rq?.req);
+      const allowOther = kind === 'radio' ? Boolean(rq?.allowOther) : false;
+      const requireAgree = kind === 'radio' ? Boolean(rq?.requireAgree) : false;
+      const placeholder =
+        typeof rq?.placeholder === 'string' ? rq.placeholder.trim().slice(0, 200) : '';
+
+      questions.push({
+        key,
+        label,
+        kind,
+        opts,
+        req: reqFlag,
+        ...(allowOther ? { allowOther: true } : {}),
+        ...(requireAgree ? { requireAgree: true } : {}),
+        ...(placeholder ? { placeholder } : {}),
+      });
+    }
+
+    if (questions.length === 0) {
+      return { error: `"${title}" 섹션에 최소 1개 이상의 질문이 필요합니다.` };
+    }
+    groups.push({ title, questions });
+  }
+
+  for (const coreKey of CORE_REQUIRED_KEYS) {
+    if (!seenKeys.has(coreKey)) {
+      return { error: `기본 필수 항목(${coreKey})은 삭제할 수 없습니다.` };
+    }
+  }
+
+  return {
+    config: {
+      intro,
+      groups,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+// PUT /api/adopt-portal/form-config/:type ('adopt' | 'foster')
+router.put(
+  '/form-config/:type',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const formType = req.params.type;
+      if (formType !== 'adopt' && formType !== 'foster') {
+        res.status(400).json({ error: '지원하지 않는 신청서 유형입니다.' });
+        return;
+      }
+
+      const { error, config } = sanitizeFormConfigPayload(req.body);
+      if (error || !config) {
+        res.status(400).json({ error: error || '잘못된 질문 구성입니다.' });
+        return;
+      }
+
+      const existing = await prisma.websiteContent.findFirst({
+        where: { section: 'adopt_form_config', title: formType },
+      });
+
+      if (existing) {
+        await prisma.websiteContent.update({
+          where: { id: existing.id },
+          data: {
+            content: JSON.stringify(config),
+            isVisible: false,
+          },
+        });
+      } else {
+        await prisma.websiteContent.create({
+          data: {
+            section: 'adopt_form_config',
+            title: formType,
+            content: JSON.stringify(config),
+            order: formType === 'adopt' ? 1 : 2,
+            isVisible: false,
+          },
+        });
+      }
+
+      res.json({ type: formType, config });
+    } catch (error) {
+      console.error('Save adopt form-config error:', error);
+      res.status(500).json({ error: '신청서 질문 구성을 저장하지 못했습니다.' });
+    }
+  }
+);
+
+// DELETE /api/adopt-portal/form-config/:type (reset to built-in default)
+router.delete(
+  '/form-config/:type',
+  authenticateToken,
+  checkPermission('adopt_portal_manage'),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const formType = req.params.type;
+      if (formType !== 'adopt' && formType !== 'foster') {
+        res.status(400).json({ error: '지원하지 않는 신청서 유형입니다.' });
+        return;
+      }
+
+      await prisma.websiteContent.deleteMany({
+        where: { section: 'adopt_form_config', title: formType },
+      });
+
+      res.json({ message: '기본 질문 구성으로 초기화되었습니다.' });
+    } catch (error) {
+      console.error('Reset adopt form-config error:', error);
+      res.status(500).json({ error: '초기화 중 오류가 발생했습니다.' });
     }
   }
 );

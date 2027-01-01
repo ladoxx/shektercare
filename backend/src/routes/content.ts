@@ -31,6 +31,7 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
 const INTERNAL_ONLY_SECTIONS = new Set([
   'role_permissions',
   'sponsor_portal_settings',
+  'adopt_form_config',
   'email_password_reset',
   'email_backup_notification',
   'email_adopt_application',

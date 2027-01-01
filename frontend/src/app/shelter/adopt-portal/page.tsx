@@ -35,8 +35,9 @@ import ImportDogModal from '@/components/shelter/adopt-portal/ImportDogModal';
 import ApplicationCasePanel from '@/components/shelter/adopt-portal/ApplicationCasePanel';
 import ConsultTab from '@/components/shelter/adopt-portal/ConsultTab';
 import ScheduleTab from '@/components/shelter/adopt-portal/ScheduleTab';
+import FormConfigTab from '@/components/shelter/adopt-portal/FormConfigTab';
 
-type WorkspaceTab = 'applications' | 'animals' | 'schedule' | 'consult';
+type WorkspaceTab = 'applications' | 'animals' | 'schedule' | 'consult' | 'form-config';
 
 export default function UnifiedAdoptPortalPage() {
   const { user } = useAuth();
@@ -320,8 +321,8 @@ export default function UnifiedAdoptPortalPage() {
         ))}
       </div>
 
-      {/* Standard Shelter Segmented Tabs — 2x2 Grid on Mobile (ZERO horizontal scroll), inline-flex on Desktop */}
-      <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-gray-100 rounded-xl p-1">
+      {/* Standard Shelter Segmented Tabs */}
+      <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-gray-100 rounded-xl p-1 flex-wrap">
         {(
           [
             {
@@ -348,6 +349,12 @@ export default function UnifiedAdoptPortalPage() {
               badge: notes.length,
               badgeCls: 'bg-blue-100 text-blue-700',
             },
+            {
+              key: 'form-config',
+              label: '신청서 질문 관리',
+              badge: null,
+              badgeCls: '',
+            },
           ] as const
         ).map((t) => {
           const active = tab === t.key;
@@ -357,13 +364,17 @@ export default function UnifiedAdoptPortalPage() {
               type="button"
               onClick={() => setTab(t.key)}
               className={`px-3 sm:px-4 py-2.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-all flex items-center justify-center gap-1.5 ${
+                t.key === 'form-config' ? 'col-span-2 sm:col-span-1 ' : ''
+              }${
                 active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
               }`}
             >
               <span className="truncate">{t.label}</span>
-              <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${t.badgeCls}`}>
-                {t.badge}
-              </span>
+              {t.badge !== null && (
+                <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${t.badgeCls}`}>
+                  {t.badge}
+                </span>
+              )}
             </button>
           );
         })}
@@ -701,6 +712,9 @@ export default function UnifiedAdoptPortalPage() {
           onRefresh={loadWorkspace}
         />
       )}
+
+      {/* ── TAB 5: 신청서 질문 관리 ── */}
+      {tab === 'form-config' && <FormConfigTab canManagePortal={canManagePortal} />}
 
       {/* Mobile Case Detail Modal */}
       <Modal

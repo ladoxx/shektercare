@@ -286,9 +286,14 @@ export const adoptPortalApi = {
   // Public
   getPublicAnimals: () => api.get('/adopt-portal/public/animals').then(r => r.data),
   getPublicAnimal: (id: string) => api.get(`/adopt-portal/public/animals/${encodeURIComponent(id)}`).then(r => r.data),
+  getPublicFormConfig: () => api.get('/adopt-portal/public/form-config').then(r => r.data),
   submitApplication: (data: any) => api.post('/adopt-portal/public/applications', data).then(r => r.data),
   // Workspace (Auth required)
   getWorkspace: () => api.get('/adopt-portal/workspace').then(r => r.data),
+  saveFormConfig: (type: 'adopt' | 'foster', data: { intro: string; groups: any[] }) =>
+    api.put(`/adopt-portal/form-config/${type}`, data).then(r => r.data),
+  resetFormConfig: (type: 'adopt' | 'foster') =>
+    api.delete(`/adopt-portal/form-config/${type}`).then(r => r.data),
   createAnimal: (data: any) => api.post('/adopt-portal/animals', data).then(r => r.data),
   importDog: (dogId: string, selectedPhotos?: string[]) =>
     api.post('/adopt-portal/animals/import-dog', {

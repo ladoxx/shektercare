@@ -4,6 +4,8 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { adoptPortalApi } from '@/lib/api';
 import {
   ADOPT_FORM_INTRO,
+  AdoptFormConfigData,
+  DEFAULT_REQUIRED_AGREE_KEYS,
   FAQ_ITEMS,
   getFormGroups,
   isQuestionVisible,
@@ -28,19 +30,7 @@ interface ApplicationModalProps {
   onSwitchMode: (mode: PublicModalMode) => void;
 }
 
-const REQUIRED_AGREE_KEYS = new Set([
-  'lifetimeCommitment',
-  'neuterAgree',
-  'noRehomeAgree',
-  'lostReportAgree',
-  'pottyTrainingAgree',
-  'legalResponsibilityAgree',
-  'arrivalPhotoAgree',
-  'followupAgree',
-  'returnRestrictionAgree',
-  'idCopyAgree',
-  'idAgreement',
-]);
+const REQUIRED_AGREE_KEYS = DEFAULT_REQUIRED_AGREE_KEYS;
 
 export default function ApplicationModal({
   mode,
@@ -58,6 +48,10 @@ export default function ApplicationModal({
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [viewportStyle, setViewportStyle] = useState<{ height: string; top: string } | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [remoteFormConfigs, setRemoteFormConfigs] = useState<{
+    adopt: AdoptFormConfigData | null;
+    foster: AdoptFormConfigData | null;
+  }>({ adopt: null, foster: null });
 
   // Consult state
   const [consultName, setConsultName] = useState('');
@@ -70,12 +64,54 @@ export default function ApplicationModal({
     ? `care_adopt_draft_${mode}_${activeAnimal?.id || 'general'}`
     : '';
 
+  // Fetch live form questions whenever an application modal opens
+  useEffect(() => {
+    if (!isMultiStep) return;
+    let cancelled = false;
+    adoptPortalApi
+      .getPublicFormConfig()
+      .then((data) => {
+        if (cancelled) return;
+        setRemoteFormConfigs({
+          adopt: data?.adopt || null,
+          foster: data?.foster || null,
+        });
+      })
+      .catch(() => {
+        // Fallback silently to built-in adoptConfig defaults
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMultiStep, mode]);
+
+  const activeRemoteConfig =
+    mode === '입양'
+      ? remoteFormConfigs.adopt
+      : mode === '임시보호'
+      ? remoteFormConfigs.foster
+      : null;
+
   const formGroups = useMemo(() => {
     if (mode === '입양' || mode === '임시보호') {
+      if (
+        activeRemoteConfig &&
+        Array.isArray(activeRemoteConfig.groups) &&
+        activeRemoteConfig.groups.length > 0
+      ) {
+        return activeRemoteConfig.groups;
+      }
       return getFormGroups(mode);
     }
     return [];
-  }, [mode]);
+  }, [mode, activeRemoteConfig]);
+
+  const resolvedFormIntro =
+    activeRemoteConfig && typeof activeRemoteConfig.intro === 'string'
+      ? activeRemoteConfig.intro
+      : mode === '입양'
+      ? ADOPT_FORM_INTRO
+      : '';
 
   const buildInitialValues = (): Record<string, any> => {
     if (mode === '임시보호' && activeAnimal?.name) {
@@ -318,8 +354,12 @@ export default function ApplicationModal({
         return;
       }
 
+      const mustAgree =
+        typeof q.requireAgree === 'boolean'
+          ? q.requireAgree
+          : REQUIRED_AGREE_KEYS.has(q.key);
       if (
-        REQUIRED_AGREE_KEYS.has(q.key) &&
+        mustAgree &&
         typeof formValues[q.key] === 'string' &&
         formValues[q.key].startsWith('아니')
       ) {
@@ -778,16 +818,16 @@ export default function ApplicationModal({
               )}
 
               {stepIdx === 0 && (
-                mode === '입양' ? (
+                resolvedFormIntro.trim() ? (
                   <div className="bg-[#faf9f6] border border-[#e8e6ee] rounded-xl p-3.5 text-xs text-[#4b4c5e] whitespace-pre-line leading-relaxed">
-                    {ADOPT_FORM_INTRO}
+                    {resolvedFormIntro}
                   </div>
-                ) : (
+                ) : mode === '임시보호' ? (
                   <p className="text-xs text-[#676877] bg-[#faf9f6] border border-[#e8e6ee] rounded-xl p-3">
                     가정환경 사진은 전화상담 후 제출합니다. 최종 결정 후 케어 활동가가 직접
                     인계하며 가정방문을 합니다.
                   </p>
-                )
+                ) : null
               )}
 
               <div className="space-y-4">

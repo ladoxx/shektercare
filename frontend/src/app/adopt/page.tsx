@@ -17,6 +17,8 @@ import Reveal from '@/components/ui/Reveal';
 
 type FilterType = 'all' | 'foster' | 'adopt' | 'urgent' | 'dog' | 'cat';
 
+const ANIMALS_PER_PAGE = 16;
+
 export default function CareAdoptPublicPage() {
   const [animals, setAnimals] = useState<PublicAnimal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -24,6 +26,7 @@ export default function CareAdoptPublicPage() {
 
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [processTab, setProcessTab] = useState<'입양' | '임시보호'>('입양');
   const [faqCategory, setFaqCategory] = useState<'전체' | FaqCategory>('전체');
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
@@ -214,6 +217,42 @@ export default function CareAdoptPublicPage() {
       return aUrg - bUrg;
     });
   }, [animals, filter, search]);
+
+  // Reset to page 1 whenever filter or search changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredAnimals.length / ANIMALS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedAnimals = useMemo(() => {
+    const start = (safePage - 1) * ANIMALS_PER_PAGE;
+    return filteredAnimals.slice(start, start + ANIMALS_PER_PAGE);
+  }, [filteredAnimals, safePage]);
+
+  const goToPage = (page: number) => {
+    const next = Math.max(1, Math.min(totalPages, page));
+    if (next === safePage) return;
+    setCurrentPage(next);
+    if (typeof window !== 'undefined') {
+      document.getElementById('animals')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const paginationItems = useMemo<(number | 'ellipsis')[]>(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: (number | 'ellipsis')[] = [1];
+    if (safePage > 3) pages.push('ellipsis');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (safePage < totalPages - 2) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, safePage]);
 
   const openDetail = (animal: PublicAnimal) => {
     if (typeof window !== 'undefined' && !activeAnimal) {
@@ -834,67 +873,131 @@ export default function CareAdoptPublicPage() {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-5">
-                {filteredAnimals.map((animal, idx) => {
-                  const isDone = animal.status === '입양 완료';
-                  return (
-                    <Reveal key={animal.id} delay={Math.min((idx % 6) * 55, 275)} className="h-full">
-                    <button
-                      type="button"
-                      onClick={() => openDetail(animal)}
-                      className={`group w-full h-full text-left bg-white border border-[#e8e6ee] rounded-[18px] overflow-hidden hover:border-[#2d3082]/30 hover:-translate-y-1.5 hover:shadow-[0_14px_30px_rgba(45,48,130,0.10)] transition-all duration-300 flex flex-col ${
-                        isDone ? 'opacity-75 grayscale-[20%]' : ''
-                      }`}
-                    >
-                      <div className="relative aspect-square sm:aspect-[4/3.5] bg-[#efedf8] overflow-hidden">
-                        {animal.photos?.[0] && !brokenImages[animal.id] ? (
-                          <img
-                            src={animal.photos[0]}
-                            alt={animal.name}
-                            loading="lazy"
-                            onError={() =>
-                              setBrokenImages((prev) => ({ ...prev, [animal.id]: true }))
-                            }
-                            className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[#2d3082]/50 font-bold">
-                            {animal.name}
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+                  {paginatedAnimals.map((animal, idx) => {
+                    const isDone = animal.status === '입양 완료';
+                    return (
+                      <Reveal key={animal.id} delay={Math.min((idx % 8) * 45, 270)} className="h-full">
+                      <button
+                        type="button"
+                        onClick={() => openDetail(animal)}
+                        className={`group w-full h-full text-left bg-white border border-[#e8e6ee] rounded-[18px] overflow-hidden hover:border-[#2d3082]/30 hover:-translate-y-1.5 hover:shadow-[0_14px_30px_rgba(45,48,130,0.10)] transition-all duration-300 flex flex-col ${
+                          isDone ? 'opacity-75 grayscale-[20%]' : ''
+                        }`}
+                      >
+                        <div className="relative aspect-square sm:aspect-[4/3.5] bg-[#efedf8] overflow-hidden">
+                          {animal.photos?.[0] && !brokenImages[animal.id] ? (
+                            <img
+                              src={animal.photos[0]}
+                              alt={animal.name}
+                              loading="lazy"
+                              onError={() =>
+                                setBrokenImages((prev) => ({ ...prev, [animal.id]: true }))
+                              }
+                              className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[#2d3082]/50 font-bold">
+                              {animal.name}
+                            </div>
+                          )}
+                          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1">
+                            <StatusTag status={animal.status} compact />
                           </div>
-                        )}
-                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1">
-                          <StatusTag status={animal.status} compact />
+                          {animal.photos?.length > 1 && (
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-sm text-white text-[10px] font-bold">
+                              <Images className="w-3 h-3" /> {animal.photos.length}
+                            </span>
+                          )}
                         </div>
-                        {animal.photos?.length > 1 && (
-                          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-sm text-white text-[10px] font-bold">
-                            <Images className="w-3 h-3" /> {animal.photos.length}
-                          </span>
-                        )}
-                      </div>
 
-                      <div className="p-3.5 sm:p-4 flex-1 flex flex-col">
-                        <div className="flex items-center justify-between gap-1">
-                          <h3 className="text-base sm:text-lg font-extrabold text-[#24243a] truncate">
-                            {animal.name}
-                          </h3>
-                          <span className="hidden sm:inline text-[#2d3082] opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-sm font-bold">
-                            →
-                          </span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-[#676877] mt-0.5 truncate">
-                          {[animal.sex, animal.age, animal.weight].filter(Boolean).join(' · ')}
-                        </p>
-                        {animal.lead && (
-                          <p className="text-xs sm:text-sm text-[#5a5b6e] mt-1.5 line-clamp-2 leading-snug">
-                            {animal.lead}
+                        <div className="p-3.5 sm:p-4 flex-1 flex flex-col">
+                          <div className="flex items-center justify-between gap-1">
+                            <h3 className="text-base sm:text-lg font-extrabold text-[#24243a] truncate">
+                              {animal.name}
+                            </h3>
+                            <span className="hidden sm:inline text-[#2d3082] opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-sm font-bold">
+                              →
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm text-[#676877] mt-0.5 truncate">
+                            {[animal.sex, animal.age, animal.weight].filter(Boolean).join(' · ')}
                           </p>
-                        )}
-                      </div>
-                    </button>
-                    </Reveal>
-                  );
-                })}
-              </div>
+                          {animal.lead && (
+                            <p className="text-xs sm:text-sm text-[#5a5b6e] mt-1.5 line-clamp-2 leading-snug">
+                              {animal.lead}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                      </Reveal>
+                    );
+                  })}
+                </div>
+
+                {totalPages > 1 && (
+                  <nav
+                    aria-label="동물 목록 페이지 이동"
+                    className="mt-8 sm:mt-10 flex flex-col items-center gap-3"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => goToPage(safePage - 1)}
+                        aria-label="이전 페이지"
+                        className="min-w-[40px] h-10 px-3 rounded-xl border border-[#e8e6ee] bg-white text-xs sm:text-sm font-bold text-[#24243a] hover:bg-[#efedf8]/60 disabled:opacity-35 disabled:hover:bg-white inline-flex items-center justify-center gap-1 transition"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span className="hidden sm:inline">이전</span>
+                      </button>
+
+                      {paginationItems.map((item, idx) =>
+                        item === 'ellipsis' ? (
+                          <span
+                            key={`e-${idx}`}
+                            className="w-8 h-10 inline-flex items-center justify-center text-xs text-[#676877]"
+                          >
+                            …
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => goToPage(item)}
+                            aria-current={item === safePage ? 'page' : undefined}
+                            className={`min-w-[40px] h-10 px-3 rounded-xl text-sm font-bold transition ${
+                              item === safePage
+                                ? 'bg-[#2d3082] text-white shadow-sm'
+                                : 'border border-[#e8e6ee] bg-white text-[#24243a] hover:bg-[#efedf8]/60'
+                            }`}
+                          >
+                            {item}
+                          </button>
+                        )
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => goToPage(safePage + 1)}
+                        aria-label="다음 페이지"
+                        className="min-w-[40px] h-10 px-3 rounded-xl border border-[#e8e6ee] bg-white text-xs sm:text-sm font-bold text-[#24243a] hover:bg-[#efedf8]/60 disabled:opacity-35 disabled:hover:bg-white inline-flex items-center justify-center gap-1 transition"
+                      >
+                        <span className="hidden sm:inline">다음</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-[#676877]">
+                      총 <strong className="text-[#24243a]">{filteredAnimals.length}</strong>마리 중{' '}
+                      {(safePage - 1) * ANIMALS_PER_PAGE + 1}–
+                      {Math.min(safePage * ANIMALS_PER_PAGE, filteredAnimals.length)}번째 표시 ({safePage} / {totalPages}페이지)
+                    </p>
+                  </nav>
+                )}
+              </>
             )}
           </section>
 
